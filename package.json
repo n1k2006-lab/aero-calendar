@@ -1,0 +1,25 @@
+{
+  "name": "aero-calendar",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Aero Calendar — календарь, будильники и ИИ-ассистент в стиле Windows Aero Glass",
+  "scripts": {
+    "dev": "vite --host",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test:ai": "node scripts/ai-smoke-test.mjs",
+    "test:voice": "node scripts/voice-smoke-test.mjs"
+  },
+  "devDependencies": {
+    "@capacitor/android": "^8.7.2",
+    "@capacitor/cli": "^8.7.2",
+    "vite": "^6.3.5"
+  },
+  "dependencies": {
+    "@capacitor-community/speech-recognition": "^8.0.0",
+    "@capacitor-community/text-to-speech": "^8.0.2",
+    "@capacitor/core": "^8.7.2",
+    "@capacitor/local-notifications": "^8.3.2"
+  }
+}

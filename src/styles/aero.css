@@ -1,0 +1,2772 @@
+/* =========================================================
+   Aero Calendar — aero.css
+   Базовый слой: переменные темы, фон, стекло, кнопки, бейджи.
+   ========================================================= */
+
+/* ===== Переменные ===== */
+:root {
+  --font-ui: 'Segoe UI', 'Segoe UI Variable', 'Inter', system-ui, -apple-system, 'Helvetica Neue', Arial, sans-serif;
+
+  --aero-panel-bg: rgba(255, 255, 255, 0.16);
+  --aero-panel-border-top: rgba(255, 255, 255, 0.55);
+  --aero-panel-border-side: rgba(255, 255, 255, 0.25);
+  --aero-panel-border-bottom: rgba(255, 255, 255, 0.14);
+  --aero-gloss: linear-gradient(180deg, rgba(255, 255, 255, 0.46), rgba(255, 255, 255, 0.1) 62%, rgba(255, 255, 255, 0));
+  --aero-shadow: 0 12px 32px rgba(0, 0, 0, 0.25);
+  --aero-shadow-hover: 0 18px 46px rgba(0, 0, 0, 0.32);
+
+  --aero-radius: 20px;
+  --aero-radius-sm: 12px;
+  --aero-radius-pill: 999px;
+
+  --aero-accent: #9fe2ff;
+  --aero-accent-2: #b9a7ff;
+  --aero-glow: rgba(150, 220, 255, 0.55);
+
+  --aero-text: #ffffff;
+  --aero-text-dim: rgba(255, 255, 255, 0.76);
+  --aero-text-soft: rgba(255, 255, 255, 0.58);
+  --aero-text-shadow: 0 1px 3px rgba(0, 0, 0, 0.45);
+
+  --aero-transition: 220ms cubic-bezier(0.22, 1, 0.36, 1);
+  --dock-height: 74px;
+}
+
+/* ===== Сброс и база ===== */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  min-height: 100dvh;
+  font-family: var(--font-ui);
+  font-size: 16px;
+  color: var(--aero-text);
+  background: #071019;
+  text-shadow: var(--aero-text-shadow);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+
+h1,
+h2,
+h3,
+p,
+figure,
+ul,
+ol,
+pre {
+  margin: 0;
+}
+
+ul,
+ol {
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-shadow: inherit;
+  -webkit-tap-highlight-color: transparent;
+}
+
+svg {
+  display: block;
+}
+
+::selection {
+  background: rgba(143, 216, 255, 0.35);
+}
+
+/* ===== Фоновые слои сезонов и canvas частиц ===== */
+.seasons-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: -3;
+  overflow: hidden;
+  background: #071019;
+  pointer-events: none;
+}
+
+.season-layer {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transition: opacity 900ms ease;
+  will-change: opacity;
+}
+
+/* Лёгкая виньетка, чтобы текст на стекле читался на любом сезоне */
+.seasons-backdrop::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(125% 95% at 50% -10%, transparent 38%, rgba(3, 10, 18, 0.55) 100%);
+}
+
+#season-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* ===== Стеклянная панель ===== */
+.aero-panel {
+  position: relative;
+  border-radius: var(--aero-radius);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.1) 45%, rgba(255, 255, 255, 0.14) 100%),
+    var(--aero-panel-bg);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border-top: 1px solid var(--aero-panel-border-top);
+  border-left: 1px solid var(--aero-panel-border-side);
+  border-right: 1px solid var(--aero-panel-border-side);
+  border-bottom: 1px solid var(--aero-panel-border-bottom);
+  box-shadow: var(--aero-shadow), inset 0 1px 0 rgba(255, 255, 255, 0.32), inset 0 -26px 46px -34px rgba(0, 0, 0, 0.5);
+  color: var(--aero-text);
+}
+
+/* Глянцевый блик в верхней трети панели */
+.aero-panel::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 42%;
+  border-radius: inherit;
+  background: var(--aero-gloss);
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.aero-panel > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ===== Кнопки ===== */
+.aero-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 8px 18px;
+  border-radius: var(--aero-radius-pill);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0.12));
+  border-top: 1px solid rgba(255, 255, 255, 0.62);
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
+  border-right: 1px solid rgba(255, 255, 255, 0.28);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  font-size: 0.86rem;
+  font-weight: 600;
+  color: var(--aero-text);
+  text-shadow: var(--aero-text-shadow);
+  overflow: hidden;
+  transition: transform var(--aero-transition), box-shadow var(--aero-transition), background var(--aero-transition);
+}
+
+.aero-btn::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 55%;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 255, 255, 0));
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.aero-btn > * {
+  position: relative;
+  z-index: 1;
+}
+
+.aero-btn:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.46), rgba(255, 255, 255, 0.18));
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.28), 0 0 22px var(--aero-glow), inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  transform: translateY(-1px);
+}
+
+.aero-btn:active {
+  transform: translateY(0) scale(0.98);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3), inset 0 2px 6px rgba(0, 0, 0, 0.2);
+}
+
+.aero-btn:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+.aero-btn--ghost {
+  background: rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+}
+
+.aero-btn--ghost:hover {
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.aero-btn--accent {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), var(--aero-glow));
+  border-top-color: rgba(255, 255, 255, 0.85);
+  color: #06131f;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.aero-btn--danger {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 120, 120, 0.28));
+  border-top-color: rgba(255, 200, 200, 0.6);
+}
+
+.aero-btn--icon {
+  width: 38px;
+  height: 38px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  flex: none;
+}
+
+.aero-btn--icon svg {
+  width: 17px;
+  height: 17px;
+}
+
+/* ===== Бейджи ===== */
+.aero-badge {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: var(--aero-radius-pill);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0.14));
+  border-top: 1px solid rgba(255, 255, 255, 0.58);
+  border-left: 1px solid rgba(255, 255, 255, 0.24);
+  border-right: 1px solid rgba(255, 255, 255, 0.24);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 4px 12px rgba(0, 0, 0, 0.18);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--aero-text);
+  white-space: nowrap;
+  text-shadow: var(--aero-text-shadow);
+}
+
+.aero-badge--soft {
+  background: rgba(255, 255, 255, 0.1);
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--aero-text-dim);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.aero-badge--event {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(143, 216, 255, 0.38));
+}
+
+.aero-badge--reminder {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.42), rgba(255, 207, 110, 0.4));
+}
+
+/* ===== Поля ввода ===== */
+.aero-input {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: var(--aero-radius-sm);
+  background: rgba(8, 18, 28, 0.34);
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(0, 0, 0, 0.25);
+  color: var(--aero-text);
+  text-shadow: var(--aero-text-shadow);
+  transition: box-shadow var(--aero-transition), background var(--aero-transition), border-color var(--aero-transition);
+}
+
+.aero-input::placeholder {
+  color: rgba(255, 255, 255, 0.42);
+}
+
+.aero-input:focus {
+  outline: none;
+  background: rgba(8, 18, 28, 0.48);
+  border-top-color: var(--aero-accent);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.35), 0 0 0 2px rgba(255, 255, 255, 0.1), 0 0 18px var(--aero-glow);
+}
+
+/* ===== Скроллбары ===== */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ===== Анимации ===== */
+@keyframes aeroFadeUp {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes aeroShimmer {
+  from {
+    transform: translateX(-110%);
+  }
+  to {
+    transform: translateX(110%);
+  }
+}
+
+@keyframes aeroFloat {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-4px);
+  }
+}
+
+/* =========================================================
+   Календарь
+   ========================================================= */
+.calendar-panel {
+  padding: 4px 0 0;
+}
+
+.calendar-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 14px 16px 10px;
+}
+
+.calendar-nav {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.calendar-title {
+  min-width: 9.5em;
+  text-align: center;
+  font-size: clamp(1rem, 2.4vw, 1.2rem);
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+}
+
+.calendar-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0 16px 8px;
+}
+
+.calendar-weekday {
+  text-align: center;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--aero-text-soft);
+}
+
+.calendar-weekday:nth-child(6),
+.calendar-weekday:nth-child(7) {
+  color: var(--aero-accent);
+  opacity: 0.85;
+}
+
+.calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0 16px 16px;
+}
+
+.cal-day {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  min-height: clamp(46px, 8.4vw, 66px);
+  padding: 7px 4px 6px;
+  border-radius: var(--aero-radius-sm);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0.03));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  color: var(--aero-text);
+  transition: transform var(--aero-transition), background var(--aero-transition), box-shadow var(--aero-transition), border-color var(--aero-transition);
+}
+
+.cal-day:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08));
+  border-color: rgba(255, 255, 255, 0.3);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  transform: translateY(-1px);
+}
+
+.cal-day:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 1px;
+}
+
+.cal-day__num {
+  font-size: clamp(0.82rem, 2vw, 0.95rem);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.1;
+}
+
+.cal-day.is-weekend:not(.is-selected) .cal-day__num {
+  color: var(--aero-accent);
+}
+
+.cal-day.is-outside {
+  opacity: 0.36;
+}
+
+.cal-day.is-outside .cal-day__num {
+  font-weight: 500;
+}
+
+.cal-day.is-today {
+  border-color: rgba(255, 255, 255, 0.46);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.5), inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 18px var(--aero-glow);
+}
+
+.cal-day.is-today .cal-day__num {
+  font-weight: 800;
+}
+
+.cal-day.is-today::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--aero-accent);
+  box-shadow: 0 0 8px var(--aero-glow);
+}
+
+.cal-day.is-selected {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62), var(--aero-glow));
+  border-color: rgba(255, 255, 255, 0.8);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.3), 0 0 22px var(--aero-glow), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  color: #04121d;
+  text-shadow: none;
+  transform: translateY(-1px);
+}
+
+.cal-day.is-selected .cal-day__num {
+  color: #04121d;
+}
+
+.cal-day__dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-height: 7px;
+}
+
+.cal-day__dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--aero-accent);
+  box-shadow: 0 0 6px var(--aero-glow);
+}
+
+.cal-day__dot--reminder {
+  background: #ffcf6e;
+  box-shadow: 0 0 6px rgba(255, 207, 110, 0.75);
+}
+
+.cal-day__dot.is-done {
+  opacity: 0.4;
+  box-shadow: none;
+}
+
+.cal-day__more {
+  font-size: 0.58rem;
+  font-weight: 700;
+  color: var(--aero-text-dim);
+}
+
+.cal-day.is-selected .cal-day__dot {
+  background: #06202e;
+  box-shadow: none;
+}
+
+.cal-day.is-selected .cal-day__more {
+  color: #06202e;
+}
+
+/* =========================================================
+   Панель выбранного дня
+   ========================================================= */
+.day-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+  min-height: 240px;
+}
+
+.day-panel__kicker,
+.panel-block__kicker {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--aero-text-soft);
+}
+
+.day-panel__date {
+  margin-top: 4px;
+  font-size: clamp(1.02rem, 2.2vw, 1.16rem);
+  font-weight: 700;
+  line-height: 1.25;
+  text-transform: capitalize;
+}
+
+.day-panel__meta {
+  margin-top: 3px;
+  font-size: 0.8rem;
+  color: var(--aero-text-dim);
+}
+
+.event-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: min(48vh, 440px);
+  padding-right: 2px;
+  overflow-y: auto;
+}
+
+.event-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.07));
+  border-top: 1px solid rgba(255, 255, 255, 0.42);
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  border-right: 1px solid rgba(255, 255, 255, 0.18);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.event-item.is-done {
+  opacity: 0.6;
+}
+
+.event-item.is-done .event-item__title {
+  text-decoration: line-through;
+  text-decoration-color: rgba(255, 255, 255, 0.55);
+}
+
+.event-item__time {
+  padding: 3px 8px;
+  border-radius: 9px;
+  background: rgba(0, 0, 0, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  font-size: 0.84rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.event-item__body {
+  min-width: 0;
+}
+
+.event-item__title {
+  font-size: 0.92rem;
+  font-weight: 600;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+
+.event-item__notes {
+  margin-top: 3px;
+  font-size: 0.76rem;
+  line-height: 1.35;
+  color: var(--aero-text-dim);
+  overflow-wrap: anywhere;
+}
+
+.event-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.event-item__actions {
+  display: flex;
+  gap: 6px;
+}
+
+.event-item__actions .aero-btn--icon {
+  width: 30px;
+  height: 30px;
+}
+
+.event-item__actions .aero-btn--icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 26px 16px;
+  border-radius: 16px;
+  border: 1px dashed rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.06);
+  text-align: center;
+  color: var(--aero-text-dim);
+}
+
+.empty-state svg {
+  width: 40px;
+  height: 40px;
+  opacity: 0.7;
+}
+
+.empty-state p {
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+
+/* =========================================================
+   Виджеты верхнего ряда
+   ========================================================= */
+.weather-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 18px;
+}
+
+.weather-card__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, rgba(255, 255, 255, 0.7), rgba(255, 255, 255, 0.14) 62%, rgba(255, 255, 255, 0.05));
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.7);
+  color: var(--aero-accent);
+  animation: aeroFloat 6s ease-in-out infinite;
+}
+
+.weather-card__body {
+  min-width: 0;
+}
+
+.weather-card__label {
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--aero-text-soft);
+}
+
+.weather-card__status {
+  margin-top: 3px;
+  font-size: clamp(0.98rem, 2vw, 1.1rem);
+  font-weight: 700;
+}
+
+.weather-card__hint {
+  margin-top: 2px;
+  font-size: 0.74rem;
+  color: var(--aero-text-dim);
+}
+
+.weather-card__right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.weather-skeleton {
+  position: relative;
+  width: 90px;
+  height: 10px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.weather-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+  animation: aeroShimmer 1.9s ease-in-out infinite;
+}
+
+.hero-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px;
+}
+
+.hero-card__date {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.hero-card__day {
+  font-size: clamp(2.4rem, 6vw, 3.2rem);
+  font-weight: 200;
+  line-height: 0.9;
+  letter-spacing: -0.03em;
+  background: linear-gradient(180deg, #ffffff, rgba(255, 255, 255, 0.6));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 4px 14px rgba(0, 0, 0, 0.35));
+}
+
+.hero-card__weekday {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.hero-card__month {
+  display: block;
+  margin-top: 2px;
+  font-size: 0.78rem;
+  color: var(--aero-text-dim);
+  text-transform: capitalize;
+}
+
+.hero-card__footer {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+  text-align: right;
+}
+
+.hero-card__events {
+  font-size: 0.78rem;
+  color: var(--aero-text-dim);
+}
+
+/* =========================================================
+   Панели разделов (будильники, ИИ, настройки)
+   ========================================================= */
+.panel-block {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+}
+
+.panel-block__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.panel-block__title {
+  margin-top: 4px;
+  font-size: 1.15rem;
+  font-weight: 700;
+}
+
+.panel-block__note {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--aero-text-dim);
+}
+
+.stub-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.stub-item {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgba(255, 255, 255, 0.32);
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.stub-item__time {
+  font-size: 1rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.stub-item .panel-block__note {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* =========================================================
+   Настройки
+   ========================================================= */
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 520px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.field__label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--aero-text-soft);
+}
+
+.settings-form__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.settings-note {
+  font-size: 0.74rem;
+  line-height: 1.5;
+  color: var(--aero-text-soft);
+}
+
+.settings-status {
+  min-height: 1.1em;
+  font-size: 0.8rem;
+  color: var(--aero-accent);
+  opacity: 0;
+  transition: opacity 250ms ease;
+}
+
+.settings-status.is-visible {
+  opacity: 1;
+}
+
+/* =========================================================
+   ИИ-ассистент и голос
+   ========================================================= */
+.ai-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ai-contract {
+  padding: 14px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.24);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: 'Cascadia Code', 'Consolas', 'Courier New', monospace;
+  font-size: 0.76rem;
+  line-height: 1.55;
+  color: rgba(255, 255, 255, 0.84);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.voice-status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* =========================================================
+   Модальные окна и формы (Этап 2)
+   ========================================================= */
+body.has-modal,
+body.has-alarm {
+  overflow: hidden;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+.aero-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: max(12px, env(safe-area-inset-top, 0px)) 12px calc(12px + env(safe-area-inset-bottom, 0px));
+}
+
+.aero-modal__backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(3, 9, 16, 0.55);
+  backdrop-filter: blur(7px) saturate(140%);
+  -webkit-backdrop-filter: blur(7px) saturate(140%);
+  animation: aeroFadeIn 200ms ease both;
+}
+
+.aero-modal__window {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  width: min(560px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow: hidden;
+  border-radius: 22px;
+  animation: aeroModalIn 320ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.aero-modal__window--wide {
+  width: min(740px, calc(100vw - 24px));
+}
+
+.aero-modal.is-closing .aero-modal__window {
+  opacity: 0;
+  transform: scale(0.97);
+  transition: opacity 150ms ease, transform 150ms ease;
+}
+
+.aero-modal__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 18px 18px 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.aero-modal__heading {
+  flex: 1;
+  min-width: 0;
+}
+
+.aero-modal__kicker {
+  font-size: 0.62rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--aero-text-soft);
+}
+
+.aero-modal__title {
+  margin-top: 3px;
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.aero-modal__close {
+  margin-left: auto;
+  flex: none;
+}
+
+.aero-modal__body {
+  padding: 16px 18px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.aero-modal__footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px calc(14px + env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+.modal-footer-spacer {
+  flex: 1;
+}
+
+.aero-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.field--full {
+  grid-column: 1 / -1;
+}
+
+.field--grow {
+  flex: 1 1 180px;
+}
+
+.field em {
+  font-style: normal;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  opacity: 0.65;
+}
+
+.aero-textarea {
+  min-height: 82px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+select.aero-input {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 34px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ffffff' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 12px center;
+  background-size: 14px;
+}
+
+select.aero-input option {
+  background: #0d2234;
+  color: #ffffff;
+}
+
+.form-hint {
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--aero-text-soft);
+}
+
+.form-error {
+  min-height: 1em;
+  font-size: 0.78rem;
+  line-height: 1.35;
+  color: #ffb4ab;
+  text-shadow: none;
+}
+
+.form-error:empty {
+  min-height: 0;
+}
+
+.is-hidden {
+  display: none !important;
+}
+
+.segmented {
+  display: inline-flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(0, 0, 0, 0.22);
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.segmented__btn {
+  padding: 7px 14px;
+  border-radius: var(--aero-radius-pill);
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--aero-text-dim);
+  transition: background var(--aero-transition), color var(--aero-transition), box-shadow var(--aero-transition);
+}
+
+.segmented__btn:hover {
+  color: var(--aero-text);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.segmented__btn[aria-checked='true'] {
+  color: #06131f;
+  background: linear-gradient(180deg, #ffffff, rgba(255, 255, 255, 0.7));
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.25), inset 0 1px 0 #ffffff;
+  text-shadow: none;
+}
+
+.day-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chip-btn {
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+  border-left: 1px solid rgba(255, 255, 255, 0.12);
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--aero-text-dim);
+  transition: background var(--aero-transition), color var(--aero-transition), box-shadow var(--aero-transition);
+}
+
+.chip-btn:hover {
+  color: var(--aero-text);
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.chip-btn[aria-pressed='true'] {
+  color: #06131f;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62), var(--aero-glow));
+  border-color: rgba(255, 255, 255, 0.6);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  text-shadow: none;
+}
+
+.chip-btn:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+.aero-switch {
+  position: relative;
+  flex: none;
+  width: 50px;
+  height: 28px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(0, 0, 0, 0.32);
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.35);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.4);
+  transition: background var(--aero-transition), box-shadow var(--aero-transition);
+}
+
+.aero-switch::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #ffffff, rgba(255, 255, 255, 0.68));
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4), inset 0 1px 0 #ffffff;
+  transition: transform var(--aero-transition);
+}
+
+.aero-switch[aria-checked='true'] {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), var(--aero-glow));
+  border-top-color: rgba(255, 255, 255, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 0 12px var(--aero-glow);
+}
+
+.aero-switch[aria-checked='true']::after {
+  transform: translateX(22px);
+}
+
+.aero-switch:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+@keyframes aeroFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes aeroModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* =========================================================
+   Будильники: список, тумблеры, оверлей
+   ========================================================= */
+.alarm-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.alarm-toolbar__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.alarm-notify {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 0.74rem;
+}
+
+.alarm-notify:disabled {
+  opacity: 0.75;
+  cursor: default;
+  transform: none;
+}
+
+.alarm-notify.is-granted {
+  color: var(--aero-accent);
+}
+
+.alarm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 4px;
+}
+
+.alarm-item {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.06));
+  border-top: 1px solid rgba(255, 255, 255, 0.4);
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 6px 18px rgba(0, 0, 0, 0.16);
+  transition: opacity var(--aero-transition), background var(--aero-transition);
+}
+
+.alarm-item.is-off {
+  opacity: 0.55;
+}
+
+.alarm-item__main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  padding: 4px;
+  border-radius: 12px;
+  text-align: left;
+  transition: background var(--aero-transition);
+}
+
+.alarm-item__main:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.alarm-item__main:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 1px;
+}
+
+.alarm-item__time {
+  font-size: clamp(1.4rem, 3.6vw, 1.9rem);
+  font-weight: 200;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.alarm-item__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.alarm-item__label {
+  overflow: hidden;
+  font-size: 0.92rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.alarm-item__meta {
+  overflow-wrap: anywhere;
+  font-size: 0.72rem;
+  color: var(--aero-text-dim);
+}
+
+.alarm-form__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 12px;
+}
+
+.alarm-form__time {
+  flex: 0 0 140px;
+}
+
+.alarm-time-input {
+  font-size: 1.5rem;
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+}
+
+.alarm-test {
+  justify-content: flex-start;
+}
+
+/* Полноэкранный сигнал */
+.alarm-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 140;
+  display: grid;
+  place-items: center;
+  padding: max(16px, env(safe-area-inset-top, 0px)) 16px max(16px, env(safe-area-inset-bottom, 0px));
+}
+
+.alarm-overlay__backdrop {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 35%, rgba(116, 196, 255, 0.4), rgba(3, 8, 14, 0.94) 72%);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  animation: alarmBreath 3.4s ease-in-out infinite;
+}
+
+.alarm-overlay__card {
+  position: relative;
+  width: min(460px, 100%);
+  padding: 30px 24px calc(24px + env(safe-area-inset-bottom, 0px));
+  border-radius: 28px;
+  text-align: center;
+  animation: aeroModalIn 350ms cubic-bezier(0.22, 1, 0.36, 1) both,
+    alarmCardPulse 2.4s ease-in-out infinite;
+}
+
+.alarm-overlay__kicker {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+  color: var(--aero-text-soft);
+}
+
+.alarm-overlay__time {
+  display: block;
+  margin-top: 8px;
+  font-size: clamp(3rem, 14vw, 4.6rem);
+  font-weight: 200;
+  line-height: 0.95;
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, #ffffff, rgba(255, 255, 255, 0.6));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  text-shadow: none;
+  filter: drop-shadow(0 6px 30px rgba(0, 0, 0, 0.4));
+}
+
+.alarm-overlay__title {
+  margin-top: 10px;
+  font-size: clamp(1.15rem, 4vw, 1.5rem);
+  font-weight: 700;
+}
+
+.alarm-overlay__hint {
+  margin-top: 6px;
+  font-size: 0.84rem;
+  color: var(--aero-text-dim);
+}
+
+.alarm-overlay__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.alarm-overlay__actions .aero-btn {
+  min-height: 52px;
+  font-size: 0.9rem;
+}
+
+@keyframes alarmBreath {
+  0%,
+  100% {
+    opacity: 0.9;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.03);
+  }
+}
+
+@keyframes alarmCardPulse {
+  0%,
+  100% {
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4), 0 0 0 0 rgba(150, 220, 255, 0.22);
+  }
+  50% {
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.4), 0 0 0 18px rgba(150, 220, 255, 0);
+  }
+}
+
+/* =========================================================
+   Погода: интерактивный виджет, детали, поиск города
+   ========================================================= */
+.weather-card[role='button'] {
+  cursor: pointer;
+  transition: transform var(--aero-transition), box-shadow var(--aero-transition), background var(--aero-transition);
+}
+
+.weather-card[role='button']:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--aero-shadow-hover), 0 0 24px var(--aero-glow), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+}
+
+.weather-card[role='button']:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+.weather-card__chevron {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  color: var(--aero-text-dim);
+}
+
+.weather-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.weather-current {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 16px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.05));
+  border-top: 1px solid rgba(255, 255, 255, 0.35);
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+}
+
+.weather-current__main {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-width: 0;
+}
+
+.weather-current__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 74px;
+  height: 74px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.08) 65%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 10px 24px rgba(0, 0, 0, 0.28);
+  color: var(--aero-accent);
+}
+
+.weather-current__temp {
+  display: block;
+  font-size: clamp(2.2rem, 7vw, 3rem);
+  font-weight: 200;
+  line-height: 1;
+  letter-spacing: -0.03em;
+}
+
+.weather-current__cond {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.86rem;
+  color: var(--aero-text-dim);
+}
+
+.weather-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.forecast-title {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--aero-text-soft);
+}
+
+.forecast-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.forecast-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  padding: 10px 4px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.09);
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  text-align: center;
+}
+
+.forecast-day__name {
+  overflow: hidden;
+  max-width: 100%;
+  font-size: 0.66rem;
+  color: var(--aero-text-dim);
+  text-overflow: ellipsis;
+  text-transform: capitalize;
+  white-space: nowrap;
+}
+
+.forecast-day__icon {
+  color: var(--aero-accent);
+}
+
+/* =========================================================
+   ИИ-ассистент: чат, пузыри, бейджи действий (Этап 3)
+   ========================================================= */
+.ai-panel {
+  min-width: 0;
+}
+
+.ai-panel__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.ai-clear {
+  min-height: 34px;
+  padding: 6px 14px;
+  font-size: 0.74rem;
+}
+
+.ai-chat {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 260px;
+  max-height: min(56vh, 540px);
+  padding: 4px 2px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.ai-msg {
+  display: flex;
+  min-width: 0;
+}
+
+.ai-msg--user {
+  justify-content: flex-end;
+}
+
+.ai-bubble {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+  max-width: min(620px, 88%);
+  padding: 11px 14px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.26), rgba(255, 255, 255, 0.1));
+  border-top: 1px solid rgba(255, 255, 255, 0.5);
+  border-left: 1px solid rgba(255, 255, 255, 0.2);
+  border-right: 1px solid rgba(255, 255, 255, 0.2);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  overflow-wrap: anywhere;
+}
+
+.ai-bubble--user {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.62), var(--aero-glow));
+  border-top-color: rgba(255, 255, 255, 0.85);
+  color: #04121d;
+  text-shadow: none;
+}
+
+.ai-bubble--user .ai-bubble__text {
+  font-weight: 600;
+}
+
+.ai-bubble--error {
+  background: linear-gradient(180deg, rgba(255, 190, 180, 0.3), rgba(255, 120, 110, 0.16));
+  border-top-color: rgba(255, 225, 220, 0.6);
+}
+
+.ai-bubble--typing {
+  max-width: 100%;
+}
+
+.ai-bubble__text {
+  font-size: 0.9rem;
+  line-height: 1.5;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.ai-raw {
+  max-height: 240px;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.28);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  font-family: 'Cascadia Code', 'Consolas', 'Courier New', monospace;
+  font-size: 0.76rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Бейджи выполненных действий и кнопки под ответом */
+.ai-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(0, 0, 0, 0.24);
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  font-size: 0.7rem;
+  line-height: 1.35;
+  color: var(--aero-text);
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.ai-tag--muted {
+  opacity: 0.68;
+}
+
+.ai-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ai-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 28px;
+  padding: 4px 11px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(255, 255, 255, 0.12);
+  border-top: 1px solid rgba(255, 255, 255, 0.34);
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--aero-text-dim);
+  transition: background var(--aero-transition), color var(--aero-transition), box-shadow var(--aero-transition);
+}
+
+.ai-tool:hover {
+  color: var(--aero-text);
+  background: rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34), 0 6px 16px rgba(0, 0, 0, 0.2);
+}
+
+.ai-tool:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+.ai-tool--accent {
+  color: #06131f;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.72), var(--aero-glow));
+  border-top-color: rgba(255, 255, 255, 0.9);
+  text-shadow: none;
+}
+
+.ai-tool--accent:hover {
+  color: #04121d;
+  background: linear-gradient(180deg, #ffffff, var(--aero-glow));
+}
+
+/* «Печатает…» */
+.ai-typing {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--aero-text-dim);
+}
+
+.ai-typing__dots {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.ai-typing__dots span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--aero-accent);
+  box-shadow: 0 0 8px var(--aero-glow);
+  animation: aiTyping 1.2s ease-in-out infinite;
+}
+
+.ai-typing__dots span:nth-child(2) {
+  animation-delay: 0.15s;
+}
+
+.ai-typing__dots span:nth-child(3) {
+  animation-delay: 0.3s;
+}
+
+@keyframes aiTyping {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0);
+  }
+  50% {
+    opacity: 1;
+    transform: translateY(-3px);
+  }
+}
+
+.forecast-day__icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.forecast-day__max {
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.forecast-day__min {
+  font-size: 0.72rem;
+  color: var(--aero-text-soft);
+}
+
+.weather-city-block {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+}
+
+/* В модалке список городов раскрывается вверх, чтобы не обрезался низом окна */
+.weather-city-block .city-suggestions {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.city-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.city-search .aero-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.city-search__geo {
+  flex: none;
+}
+
+.city-suggestions {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 8;
+  display: none;
+  max-height: 220px;
+  margin: 0;
+  padding: 6px;
+  overflow-y: auto;
+  list-style: none;
+  border-radius: 14px;
+  background: rgba(9, 20, 32, 0.96);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.city-suggestions.is-open {
+  display: block;
+}
+
+.city-suggestion {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  width: 100%;
+  padding: 9px 10px;
+  border-radius: 10px;
+  text-align: left;
+  transition: background var(--aero-transition);
+}
+
+.city-suggestion:hover,
+.city-suggestion:focus-visible {
+  background: rgba(255, 255, 255, 0.12);
+  outline: none;
+}
+
+.city-suggestion strong {
+  font-size: 0.84rem;
+  font-weight: 600;
+}
+
+.city-suggestion span {
+  font-size: 0.7rem;
+  color: var(--aero-text-dim);
+}
+
+.city-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.city-chip {
+  padding: 5px 10px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  font-size: 0.72rem;
+  color: var(--aero-text-dim);
+  transition: background var(--aero-transition), color var(--aero-transition);
+}
+
+.city-chip:hover {
+  color: var(--aero-text);
+  background: rgba(255, 255, 255, 0.18);
+}
+
+/* =========================================================
+   Панель дня: кнопка добавления и кликабельные записи
+   ========================================================= */
+.day-panel__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.day-panel__heading {
+  min-width: 0;
+}
+
+.day-panel__add {
+  flex: none;
+  padding: 8px 12px;
+  font-size: 0.78rem;
+}
+
+.event-item {
+  cursor: pointer;
+  transition: background var(--aero-transition), box-shadow var(--aero-transition);
+}
+
+.event-item:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.1));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+
+.event-item:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 1px;
+}
+
+.event-item__time--none {
+  opacity: 0.65;
+}
+
+/* =========================================================
+   Адаптивность Этапа 2
+   ========================================================= */
+@media (max-width: 640px) {
+  .forecast-grid {
+    display: flex;
+    padding-bottom: 4px;
+    overflow-x: auto;
+    scroll-snap-type: x proximity;
+  }
+
+  .forecast-day {
+    flex: 0 0 82px;
+    min-width: 82px;
+    scroll-snap-align: start;
+  }
+
+  .weather-current {
+    align-items: flex-start;
+  }
+
+  .weather-current__icon {
+    width: 60px;
+    height: 60px;
+  }
+
+  .weather-current__icon svg {
+    width: 48px;
+    height: 48px;
+  }
+
+  .alarm-item {
+    gap: 8px;
+    padding: 11px 12px;
+  }
+
+  .alarm-item__main {
+    gap: 10px;
+  }
+
+  .alarm-toolbar {
+    align-items: flex-start;
+  }
+}
+
+@media (max-width: 420px) {
+  .form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .aero-modal__head {
+    padding: 15px 14px 10px;
+  }
+
+  .aero-modal__body {
+    padding: 14px;
+  }
+
+  .aero-modal__footer {
+    padding: 10px 14px calc(12px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .aero-modal__footer .aero-btn {
+    flex: 1 1 auto;
+  }
+
+  .modal-footer-spacer {
+    display: none;
+  }
+
+  .alarm-form__time {
+    flex: 1 1 120px;
+  }
+
+  .day-panel__add {
+    width: 38px;
+    height: 38px;
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  .day-panel__add span {
+    display: none;
+  }
+
+  .alarm-overlay__actions {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 360px) {
+  .chip-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .alarm-item__time {
+    font-size: 1.3rem;
+  }
+
+  .alarm-item__label {
+    font-size: 0.86rem;
+  }
+}
+
+/* Пустое состояние и карточка настройки ключа */
+.ai-empty,
+.ai-setup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 18px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06));
+  border-top: 1px solid rgba(255, 255, 255, 0.4);
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28), 0 8px 22px rgba(0, 0, 0, 0.16);
+}
+
+.ai-empty {
+  align-items: center;
+  text-align: center;
+}
+
+.ai-empty__icon,
+.ai-setup__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0.08) 68%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 8px 20px rgba(0, 0, 0, 0.24);
+  color: var(--aero-accent);
+}
+
+.ai-setup__icon {
+  width: 42px;
+  height: 42px;
+}
+
+.ai-empty__title,
+.ai-setup__title {
+  font-size: 0.96rem;
+  font-weight: 700;
+}
+
+.ai-empty__text,
+.ai-setup__text {
+  max-width: 52ch;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--aero-text-dim);
+  overflow-wrap: anywhere;
+}
+
+.ai-setup .aero-btn {
+  align-self: flex-start;
+  min-height: 36px;
+  padding: 7px 16px;
+  font-size: 0.8rem;
+}
+
+/* Быстрые команды-чипсы */
+.ai-chips {
+  display: flex;
+  gap: 8px;
+  max-width: 100%;
+  padding: 2px 2px 4px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+
+.ai-chips::-webkit-scrollbar {
+  display: none;
+}
+
+.ai-chip {
+  flex: none;
+  padding: 8px 15px;
+  border-radius: var(--aero-radius-pill);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.1));
+  border-top: 1px solid rgba(255, 255, 255, 0.55);
+  border-left: 1px solid rgba(255, 255, 255, 0.22);
+  border-right: 1px solid rgba(255, 255, 255, 0.22);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 6px 16px rgba(0, 0, 0, 0.18);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--aero-text);
+  white-space: nowrap;
+  transition: background var(--aero-transition), box-shadow var(--aero-transition), transform var(--aero-transition);
+}
+
+.ai-chip:hover {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.44), rgba(255, 255, 255, 0.16));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.55), 0 10px 22px rgba(0, 0, 0, 0.24);
+  transform: translateY(-1px);
+}
+
+.ai-chip:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+/* Поле ввода */
+.ai-composer {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  padding: 12px;
+  border-radius: 20px;
+  background: rgba(8, 18, 28, 0.3);
+  border-top: 1px solid rgba(255, 255, 255, 0.3);
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
+}
+
+.ai-composer__input {
+  min-height: 44px;
+  max-height: 140px;
+  padding: 10px 12px;
+  font-size: 0.9rem;
+  line-height: 1.45;
+  resize: none;
+  overflow-y: auto;
+}
+
+.ai-composer__actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ai-composer__spacer {
+  flex: 1;
+}
+
+.ai-mic {
+  color: var(--aero-accent);
+  flex: none;
+}
+
+.ai-send {
+  min-width: 138px;
+}
+
+.ai-send:disabled {
+  opacity: 0.55;
+  cursor: default;
+  transform: none;
+}
+
+.ai-note {
+  min-height: 1.1em;
+}
+
+
+/* =========================================================
+   Настройки ИИ: ключ, расширенные параметры, автоозвучка
+   ========================================================= */
+.key-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.key-field .aero-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.key-field__toggle {
+  width: 40px;
+  height: 40px;
+  color: var(--aero-accent);
+}
+
+.settings-advanced {
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.07);
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.settings-advanced__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  font-size: 0.74rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--aero-text-dim);
+  cursor: pointer;
+  list-style: none;
+  transition: color var(--aero-transition), background var(--aero-transition);
+}
+
+.settings-advanced__summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-advanced__summary:hover {
+  color: var(--aero-text);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.settings-advanced__summary:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+.settings-advanced__chevron {
+  flex: none;
+  transition: transform var(--aero-transition);
+}
+
+.settings-advanced[open] .settings-advanced__summary {
+  color: var(--aero-text);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.settings-advanced[open] .settings-advanced__chevron {
+  transform: rotate(180deg);
+}
+
+.settings-advanced__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 14px 14px;
+}
+
+.settings-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.07);
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  border-left: 1px solid rgba(255, 255, 255, 0.1);
+  border-right: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.settings-toggle__text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.settings-status.is-error {
+  color: #ffb4ab;
+}
+
+/* ===== Мобильная адаптация ИИ-чата ===== */
+@media (max-width: 860px) {
+  .ai-chat {
+    max-height: min(52vh, 460px);
+  }
+
+  .ai-bubble {
+    max-width: 92%;
+  }
+}
+
+@media (max-width: 560px) {
+  .ai-panel .panel-block__head {
+    flex-wrap: wrap;
+  }
+
+  .ai-panel__tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .ai-clear {
+    min-height: 32px;
+    padding: 6px 12px;
+  }
+
+  .ai-chat {
+    min-height: 200px;
+    max-height: min(48vh, 400px);
+    gap: 10px;
+  }
+
+  .ai-bubble {
+    max-width: 94%;
+    padding: 10px 12px;
+    border-radius: 16px;
+  }
+
+  .ai-bubble__text {
+    font-size: 0.86rem;
+  }
+
+  .ai-chip {
+    padding: 7px 12px;
+    font-size: 0.72rem;
+  }
+
+  .ai-composer {
+    padding: 10px;
+    border-radius: 18px;
+  }
+
+  .ai-composer__input {
+    font-size: 0.86rem;
+  }
+
+  .ai-send {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 14px;
+  }
+
+  .ai-setup .aero-btn {
+    align-self: stretch;
+    justify-content: center;
+  }
+
+  .settings-toggle {
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .settings-toggle .aero-switch {
+    margin-top: 2px;
+  }
+}
+
+@media (max-width: 380px) {
+  .ai-bubble {
+    max-width: 100%;
+  }
+
+  .ai-send span {
+    display: none;
+  }
+}
+
+
+/* =========================================================
+   Голосовой контур (Этап 4): оверлей прослушивания и «Говорю…»
+   ========================================================= */
+body.has-voice {
+  overflow: hidden;
+}
+
+.voice-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 130;
+  display: grid;
+  place-items: center;
+  padding: max(16px, env(safe-area-inset-top, 0px)) 16px max(16px, env(safe-area-inset-bottom, 0px));
+}
+
+.voice-overlay[hidden] {
+  display: none;
+}
+
+.voice-overlay__backdrop {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 35%, rgba(116, 196, 255, 0.34), rgba(3, 8, 14, 0.9) 74%);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  animation: aeroFadeIn 200ms ease both;
+}
+
+.voice-overlay__card {
+  position: relative;
+  width: min(430px, 100%);
+  padding: 28px 22px 22px;
+  border-radius: 26px;
+  text-align: center;
+  animation: aeroModalIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.voice-overlay__mic {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 86px;
+  height: 86px;
+  margin: 0 auto 14px;
+  border-radius: 50%;
+  color: var(--aero-accent);
+  background: radial-gradient(circle at 35% 25%, rgba(255, 255, 255, 0.62), rgba(255, 255, 255, 0.1) 62%, rgba(255, 255, 255, 0.04));
+  border-top: 1px solid rgba(255, 255, 255, 0.7);
+  border-left: 1px solid rgba(255, 255, 255, 0.28);
+  border-right: 1px solid rgba(255, 255, 255, 0.28);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.75), 0 0 34px var(--aero-glow);
+}
+
+.voice-overlay__ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(159, 226, 255, 0.55);
+  animation: voicePulse 2.4s ease-out infinite;
+  pointer-events: none;
+}
+
+.voice-overlay__ring:nth-child(2) {
+  animation-delay: 1.2s;
+}
+
+@keyframes voicePulse {
+  0% {
+    transform: scale(0.92);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+.voice-overlay__state {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--aero-text-soft);
+}
+
+.voice-overlay__transcript {
+  min-height: 3.4em;
+  margin-top: 8px;
+  font-size: clamp(1rem, 3.4vw, 1.16rem);
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.voice-overlay__final {
+  color: var(--aero-text);
+}
+
+.voice-overlay__interim {
+  color: var(--aero-text-soft);
+  font-weight: 500;
+}
+
+/* Подсказка, пока ничего не распознано */
+.voice-overlay__transcript .voice-overlay__final:empty + .voice-overlay__interim:empty::before {
+  content: 'Скажите команду…';
+  color: var(--aero-text-soft);
+  font-weight: 500;
+}
+
+.voice-overlay__hint {
+  margin-top: 4px;
+  font-size: 0.74rem;
+  line-height: 1.45;
+  color: var(--aero-text-soft);
+}
+
+.voice-overlay__actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 20px;
+}
+
+.voice-overlay__actions .aero-btn {
+  min-height: 48px;
+}
+
+
+/* ===== Индикатор «Говорю…» ===== */
+.voice-speaking {
+  position: fixed;
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: calc(var(--dock-height) + 26px + env(safe-area-inset-bottom, 0px));
+  z-index: 45;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px 8px 14px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(8, 18, 28, 0.5);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border-top: 1px solid rgba(255, 255, 255, 0.5);
+  border-left: 1px solid rgba(255, 255, 255, 0.22);
+  border-right: 1px solid rgba(255, 255, 255, 0.22);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  font-size: 0.76rem;
+  animation: aeroFadeUp 220ms ease both;
+}
+
+.voice-speaking[hidden] {
+  display: none;
+}
+
+.voice-speaking__icon {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+  color: var(--aero-accent);
+  animation: aeroFloat 2.6s ease-in-out infinite;
+}
+
+.voice-speaking__text {
+  color: var(--aero-text-dim);
+  white-space: nowrap;
+}
+
+.voice-speaking__stop {
+  padding: 5px 13px;
+  border-radius: var(--aero-radius-pill);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.55), var(--aero-glow));
+  border-top: 1px solid rgba(255, 255, 255, 0.8);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.75);
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: #06131f;
+  text-shadow: none;
+}
+
+.voice-speaking__stop:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+/* ===== Состояния кнопок голоса ===== */
+#ai-mic-btn.is-listening {
+  color: #06131f;
+  background: linear-gradient(180deg, #ffffff, var(--aero-glow));
+  animation: micListening 1.6s ease-in-out infinite;
+}
+
+@keyframes micListening {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgba(159, 226, 255, 0.5), 0 8px 20px rgba(0, 0, 0, 0.24);
+  }
+  50% {
+    box-shadow: 0 0 0 9px rgba(159, 226, 255, 0), 0 8px 20px rgba(0, 0, 0, 0.24);
+  }
+}
+
+.dock__btn--mic {
+  touch-action: manipulation;
+}
+
+/* Ошибки голоса в бейдже статуса чата */
+#ai-status {
+  max-width: 100%;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+
+#ai-status.is-error {
+  color: #ffc9c2;
+  background: rgba(255, 120, 110, 0.22);
+}
+
+/* ===== Кнопки в шапке панели дня ===== */
+.day-panel__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: flex-end;
+  gap: 8px;
+  flex: none;
+}
+
+.day-panel__speak {
+  padding: 8px 12px;
+  font-size: 0.78rem;
+}
+
+@media (max-width: 420px) {
+  .day-panel__speak {
+    width: 38px;
+    height: 38px;
+    min-height: 0;
+    padding: 0;
+    border-radius: 50%;
+  }
+
+  .day-panel__speak span {
+    display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .voice-overlay__card {
+    padding: 22px 16px 18px;
+    border-radius: 22px;
+  }
+
+  .voice-overlay__mic {
+    width: 74px;
+    height: 74px;
+  }
+
+  .voice-overlay__mic svg {
+    width: 26px;
+    height: 26px;
+  }
+
+  .voice-overlay__actions {
+    margin-top: 16px;
+  }
+
+  .voice-speaking {
+    left: max(12px, env(safe-area-inset-left, 0px));
+    right: max(12px, env(safe-area-inset-right, 0px));
+    justify-content: space-between;
+  }
+}
+
+/* Уважение к prefers-reduced-motion: пульсации не нужны */
+@media (prefers-reduced-motion: reduce) {
+  .voice-overlay__ring,
+  #ai-mic-btn.is-listening,
+  .voice-speaking__icon {
+    animation: none !important;
+  }
+}
+

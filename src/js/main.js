@@ -1,0 +1,388 @@
+/**
+ * main.js — точка входа Aero Calendar.
+ * Подключает стили и связывает модули: сезоны, календарь, погоду,
+ * будильники, ИИ-ассистента и голос. Логики рендера здесь минимум.
+ */
+
+import '../styles/aero.css';
+import '../styles/seasons.css';
+import '../styles/layout.css';
+
+import {
+  DEFAULT_AI_BASE_URL,
+  DEFAULT_AI_MODEL,
+  getEventsByDate,
+  getState,
+  parseISODate,
+  resetState,
+  setAiSettings,
+  setApiKey,
+  subscribe,
+  todayISO,
+} from './state.js';
+import { initSeasons, getEffectiveSeason, SEASON_TITLES } from './seasons.js';
+import { initCalendar } from './calendar.js';
+import { initWeather, clearWeatherCache } from './weather.js';
+import { initAlarms } from './alarms.js';
+import { initAssistant, checkConnection } from './ai-assistant.js';
+import { initVoice, getRussianVoices, onVoicesChanged } from './voice.js';
+
+const WEEKDAYS_FULL = [
+  'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье',
+];
+
+const MONTHS_GENITIVE = [
+  'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
+  'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
+];
+
+const VIEWS = ['calendar', 'alarms', 'ai', 'settings'];
+
+/* ===== Запуск ===== */
+
+function init() {
+  initSeasons();
+  initWeather();
+  initCalendar();
+  initAlarms();
+  initAssistant();
+  initVoice();
+  initClock();
+  initHero();
+  initDock();
+  initSettingsForm();
+}
+
+/* ===== Часы и дата в шапке ===== */
+
+function initClock() {
+  const clockEl = document.querySelector('#header-clock');
+  const dateEl = document.querySelector('#header-date');
+
+  const tick = () => {
+    const now = new Date();
+    if (clockEl) {
+      clockEl.textContent = now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+    }
+    if (dateEl) {
+      const weekday = WEEKDAYS_FULL[(now.getDay() + 6) % 7];
+      dateEl.textContent = `${weekday}, ${now.getDate()} ${MONTHS_GENITIVE[now.getMonth()]}`;
+    }
+  };
+
+  tick();
+  window.setInterval(tick, 15000);
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden) tick();
+  });
+}
+
+/* ===== Карточка «Сегодня» ===== */
+
+function initHero() {
+  const dayEl = document.querySelector('#hero-day');
+  const weekdayEl = document.querySelector('#hero-weekday');
+  const monthEl = document.querySelector('#hero-month');
+  const eventsEl = document.querySelector('#hero-events');
+  const seasonEl = document.querySelector('#hero-season');
+
+  if (!dayEl || !weekdayEl || !monthEl || !eventsEl) return;
+
+  const render = () => {
+    const today = todayISO();
+    const date = parseISODate(today);
+    const weekdayIndex = (date.getDay() + 6) % 7;
+    const count = getEventsByDate(today).length;
+
+    dayEl.textContent = String(date.getDate()).padStart(2, '0');
+    weekdayEl.textContent = WEEKDAYS_FULL[weekdayIndex];
+    monthEl.textContent = `${MONTHS_GENITIVE[date.getMonth()]} ${date.getFullYear()}`;
+    eventsEl.textContent = count
+      ? `${count} ${pluralize(count, ['событие', 'события', 'событий'])} сегодня`
+      : 'На сегодня событий нет';
+    if (seasonEl) seasonEl.textContent = SEASON_TITLES[getEffectiveSeason()] ?? 'Сезон';
+  };
+
+  render();
+  subscribe(render);
+  document.addEventListener('aero:season-change', render);
+}
+
+/* ===== Док-навигация ===== */
+
+function initDock() {
+  const dock = document.querySelector('#dock');
+  if (!dock) return;
+
+  const panels = Array.from(document.querySelectorAll('[data-view-panel]'));
+  const buttons = Array.from(dock.querySelectorAll('[data-view]'));
+
+  const setView = (view, { updateHash = true } = {}) => {
+    const target = VIEWS.includes(view) ? view : 'calendar';
+
+    panels.forEach((panel) => {
+      panel.classList.toggle('is-active', panel.dataset.viewPanel === target);
+    });
+
+    buttons.forEach((button) => {
+      const active = button.dataset.view === target;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+
+    if (updateHash) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${target}`);
+    }
+  };
+
+  dock.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-view]');
+    if (button) setView(button.dataset.view);
+  });
+
+  setupSmartMic(dock, setView, () => {
+    const active = panels.find((panel) => panel.classList.contains('is-active'));
+    return active?.dataset.viewPanel ?? 'calendar';
+  });
+
+  const initial = window.location.hash.replace('#', '');
+  setView(VIEWS.includes(initial) ? initial : 'calendar', { updateHash: false });
+
+  window.addEventListener('hashchange', () => {
+    const view = window.location.hash.replace('#', '');
+    if (VIEWS.includes(view)) setView(view, { updateHash: false });
+  });
+}
+
+/* ===== Умная кнопка «ИИ-Микрофон» в доке ===== */
+
+const LONG_PRESS_MS = 500;
+
+/**
+ * Клик с другой вкладки — переход на #ai,
+ * повторный клик на #ai или удержание 500 мс — мгновенная диктовка.
+ */
+function setupSmartMic(dock, setView, getActiveView) {
+  const button = dock.querySelector('.dock__btn--mic') ?? dock.querySelector('[data-view="ai"]');
+  if (!button) return;
+
+  let longPressTimer = 0;
+  let longPressFired = false;
+
+  const clearTimer = () => window.clearTimeout(longPressTimer);
+  const startDictation = () => {
+    setView('ai');
+    // Голосовой модуль подписан на это событие и запускает STT
+    document.dispatchEvent(new CustomEvent('aero:ai-mic', { detail: { source: 'dock' } }));
+  };
+
+  button.addEventListener('pointerdown', () => {
+    longPressFired = false;
+    clearTimer();
+    longPressTimer = window.setTimeout(() => {
+      longPressFired = true;
+      startDictation();
+    }, LONG_PRESS_MS);
+  });
+
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((type) => {
+    button.addEventListener(type, clearTimer);
+  });
+
+  button.addEventListener('contextmenu', (event) => {
+    event.preventDefault();
+    clearTimer();
+  });
+
+  button.addEventListener('click', (event) => {
+    // Док-навигация не должна перехватывать клик по микрофону
+    event.stopPropagation();
+    clearTimer();
+
+    if (longPressFired) {
+      longPressFired = false;
+      return;
+    }
+
+    if (getActiveView() === 'ai') startDictation();
+    else setView('ai');
+  });
+
+  button.setAttribute('title', 'ИИ-микрофон: клик — чат, повторный клик или удержание — диктовка');
+}
+
+/* ===== Настройки ===== */
+
+function initSettingsForm() {
+  const form = document.querySelector('#settings-form');
+  if (!form) return;
+
+  const keyInput = form.querySelector('#deepseek-key');
+  const keyToggle = form.querySelector('#deepseek-key-toggle');
+  const baseUrlInput = form.querySelector('#ai-base-url');
+  const modelInput = form.querySelector('#ai-model');
+  const autoSpeakSwitch = form.querySelector('#ai-auto-speak');
+  const rateSelect = form.querySelector('#ai-speech-rate');
+  const voiceSelect = form.querySelector('#ai-voice');
+  const testButton = form.querySelector('#ai-test-connection');
+  const resetButton = document.querySelector('#reset-data');
+  const statusEl = document.querySelector('#settings-status');
+  let statusTimer = 0;
+  let autoSpeak = false;
+  let keyVisible = false;
+
+  const showStatus = (message, { error = false, hold = 3200 } = {}) => {
+    if (!statusEl) return;
+    statusEl.textContent = message;
+    statusEl.classList.toggle('is-error', error);
+    statusEl.classList.add('is-visible');
+    window.clearTimeout(statusTimer);
+    statusTimer = window.setTimeout(() => statusEl.classList.remove('is-visible'), hold);
+  };
+
+  const syncAutoSpeak = () => {
+    if (!autoSpeakSwitch) return;
+    autoSpeakSwitch.setAttribute('aria-checked', String(autoSpeak));
+  };
+
+  const sync = () => {
+    const state = getState();
+    if (keyInput && document.activeElement !== keyInput) keyInput.value = state.deepseekApiKey ?? '';
+    if (baseUrlInput && document.activeElement !== baseUrlInput) {
+      baseUrlInput.value = state.aiBaseUrl ?? DEFAULT_AI_BASE_URL;
+    }
+    if (modelInput && document.activeElement !== modelInput) {
+      modelInput.value = state.aiModel ?? DEFAULT_AI_MODEL;
+    }
+    if (rateSelect && document.activeElement !== rateSelect) {
+      rateSelect.value = String(state.aiSpeechRate ?? 1);
+    }
+    autoSpeak = Boolean(state.aiAutoSpeak);
+    syncAutoSpeak();
+  };
+
+  // Список русских голосов зависит от браузера и приходит асинхронно (voiceschanged)
+  const syncVoiceOptions = () => {
+    if (!voiceSelect || typeof document.createElement !== 'function') return;
+
+    const voices = getRussianVoices();
+    voiceSelect.innerHTML = '';
+
+    const autoOption = document.createElement('option');
+    autoOption.value = '';
+    autoOption.textContent = 'Авто — лучший русский голос';
+    voiceSelect.append(autoOption);
+
+    voices.forEach((voice) => {
+      const option = document.createElement('option');
+      option.value = voice.voiceURI || voice.name;
+      option.textContent = `${voice.name}${voice.lang ? ` · ${voice.lang}` : ''}`;
+      voiceSelect.append(option);
+    });
+
+    const stored = getState().aiVoiceUri || '';
+    const exists = voices.some((voice) => (voice.voiceURI || voice.name) === stored);
+    voiceSelect.value = exists ? stored : '';
+    voiceSelect.disabled = voices.length === 0;
+    voiceSelect.title = voices.length ? 'Выберите голос озвучки' : 'Русские голоса ещё не загрузились';
+  };
+
+  // Показ/скрытие API-ключа
+  keyToggle?.addEventListener('click', () => {
+    keyVisible = !keyVisible;
+    if (keyInput) keyInput.type = keyVisible ? 'text' : 'password';
+    keyToggle.setAttribute('aria-pressed', String(keyVisible));
+    keyToggle.setAttribute('aria-label', keyVisible ? 'Скрыть ключ' : 'Показать ключ');
+    keyToggle.title = keyVisible ? 'Скрыть ключ' : 'Показать ключ';
+    keyInput?.focus({ preventScroll: true });
+  });
+
+  // Тумблер автоозвучки сохраняется сразу — так понятнее обратная связь
+  autoSpeakSwitch?.addEventListener('click', () => {
+    autoSpeak = !autoSpeak;
+    setAiSettings({ autoSpeak });
+    syncAutoSpeak();
+    showStatus(autoSpeak ? 'Ответы ассистента будут озвучиваться' : 'Автоозвучка выключена');
+  });
+
+  rateSelect?.addEventListener('change', () => {
+    setAiSettings({ speechRate: Number(rateSelect.value) });
+    showStatus(`Скорость озвучки: ${String(rateSelect.value).replace('.', ',')}×`);
+  });
+
+  voiceSelect?.addEventListener('change', () => {
+    setAiSettings({ voiceUri: voiceSelect.value });
+    const label = voiceSelect.selectedOptions?.[0]?.textContent ?? '';
+    showStatus(label ? `Голос озвучки: ${label}` : 'Голос озвучки: авто');
+  });
+
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    setApiKey(keyInput?.value ?? '');
+    setAiSettings({
+      baseUrl: baseUrlInput?.value ?? '',
+      model: modelInput?.value ?? '',
+      autoSpeak,
+      speechRate: Number(rateSelect?.value ?? 1),
+      voiceUri: voiceSelect?.value ?? '',
+    });
+    sync();
+    showStatus('Настройки сохранены локально');
+  });
+
+  testButton?.addEventListener('click', async () => {
+    if (testButton.disabled) return;
+
+    const key = (keyInput?.value ?? '').trim();
+    if (!key) {
+      showStatus('Сначала укажите ключ DeepSeek API', { error: true });
+      keyInput?.focus();
+      return;
+    }
+
+    // Проверяем именно введённые значения — сохраняем их до запроса
+    setApiKey(key);
+    setAiSettings({ baseUrl: baseUrlInput?.value ?? '', model: modelInput?.value ?? '' });
+    sync();
+
+    const label = testButton.textContent;
+    testButton.disabled = true;
+    testButton.textContent = 'Проверяем…';
+    showStatus('Проверяем подключение к DeepSeek…', { hold: 20000 });
+
+    try {
+      const result = await checkConnection();
+      showStatus(result.message, { error: !result.ok, hold: 6000 });
+    } finally {
+      testButton.disabled = false;
+      testButton.textContent = label;
+    }
+  });
+
+  resetButton?.addEventListener('click', () => {
+    const confirmed = window.confirm('Удалить все события, будильники и настройки? Действие необратимо.');
+    if (!confirmed) return;
+    resetState();
+    clearWeatherCache();
+    sync();
+    syncVoiceOptions();
+    showStatus('Данные сброшены к исходным');
+  });
+
+  subscribe(sync);
+  sync();
+  syncVoiceOptions();
+  onVoicesChanged(syncVoiceOptions);
+}
+
+/* ===== Вспомогательные функции ===== */
+
+function pluralize(count, forms) {
+  const mod10 = count % 10;
+  const mod100 = count % 100;
+  if (mod10 === 1 && mod100 !== 11) return forms[0];
+  if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return forms[1];
+  return forms[2];
+}
+
+init();

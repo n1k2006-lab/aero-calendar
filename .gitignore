@@ -1,0 +1,28 @@
+# Зависимости и сборка
+node_modules/
+dist/
+
+# Capacitor / Android: исходники android/ индексируются, артефакты и ключи — нет
+android/app/build/
+android/build/
+android/.gradle/
+android/local.properties
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json
+*.keystore
+*.jks
+*.apk
+*.aab
+
+# Временные файлы и логи
+*.log
+npm-debug.log*
+
+# Системные файлы
+.DS_Store
+Thumbs.db
+
+# Редакторы
+.vscode/
+.idea/

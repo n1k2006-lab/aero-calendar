@@ -1,0 +1,339 @@
+/**
+ * state.js — единое хранилище Aero Calendar.
+ *
+ * Контракт данных (см. .clinerules):
+ *  - даты — ISO (YYYY-MM-DD), время — HH:MM;
+ *  - ключ localStorage — aero_calendar_v1;
+ *  - любое изменение сразу сохраняется и рассылает событие перерисовки UI
+ *    (подписчикам через subscribe() и глобально как 'aero:state-change').
+ */
+
+export const STORAGE_KEY = 'aero_calendar_v1';
+export const STATE_EVENT = 'aero:state-change';
+export const SEASON_MODES = ['auto', 'winter', 'spring', 'summer', 'autumn'];
+export const ALARM_MELODY_IDS = ['crystal', 'aero', 'soft', 'chime'];
+
+/* ===== Настройки ИИ-ассистента (Этап 3) ===== */
+export const DEFAULT_AI_BASE_URL = 'https://api.deepseek.com/v1';
+export const DEFAULT_AI_MODEL = 'deepseek-chat';
+
+/* ===== Голосовые настройки (Этап 4) ===== */
+export const AI_SPEECH_RATES = [0.9, 1, 1.15, 1.3];
+export const DEFAULT_AI_SPEECH_RATE = 1;
+
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+const WEEKDAY_NUMBERS = [1, 2, 3, 4, 5, 6, 7];
+
+/* ===== Работа с датами ===== */
+
+export function formatISODate(value = new Date()) {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return formatISODate(new Date());
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+export function parseISODate(iso) {
+  const [year, month, day] = String(iso ?? '').split('-').map(Number);
+  if (!year || !month || !day) return new Date();
+  return new Date(year, month - 1, day);
+}
+
+export const todayISO = () => formatISODate(new Date());
+
+/* ===== Идентификаторы и нормализация ===== */
+
+function createId(prefix) {
+  return `${prefix}_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+export function createDefaultState() {
+  const today = todayISO();
+  return {
+    selectedDate: today,
+    seasonMode: 'auto', // "auto" | "winter" | "spring" | "summer" | "autumn"
+    city: { name: 'Авто', lat: null, lon: null },
+    deepseekApiKey: '',
+    aiBaseUrl: DEFAULT_AI_BASE_URL,
+    aiModel: DEFAULT_AI_MODEL,
+    aiAutoSpeak: false,
+    aiSpeechRate: DEFAULT_AI_SPEECH_RATE,
+    aiVoiceUri: '',
+    events: [
+      // Тестовые события на сегодня — для проверки вёрстки на этапе 1
+      {
+        id: createId('evt'),
+        title: 'Планёрка команды',
+        date: today,
+        time: '09:30',
+        type: 'event',
+        completed: false,
+        notes: 'Обсудить релиз Aero Calendar',
+      },
+      {
+        id: createId('evt'),
+        title: 'Позвонить по работе',
+        date: today,
+        time: '18:00',
+        type: 'reminder',
+        completed: false,
+        notes: '',
+      },
+    ],
+    alarms: [],
+  };
+}
+
+function normalizeSpeechRate(value) {
+  const rate = Number(value);
+  return AI_SPEECH_RATES.includes(rate) ? rate : DEFAULT_AI_SPEECH_RATE;
+}
+
+function normalizeEvent(raw) {
+  const event = raw && typeof raw === 'object' ? raw : {};
+  return {
+    id: typeof event.id === 'string' && event.id ? event.id : createId('evt'),
+    title: typeof event.title === 'string' && event.title.trim() ? event.title.trim() : 'Без названия',
+    date: ISO_DATE_RE.test(event.date) ? event.date : todayISO(),
+    // Время необязательно: пустая строка = запись без времени («весь день»).
+    time: typeof event.time === 'string' && TIME_RE.test(event.time) ? event.time : '',
+    type: event.type === 'reminder' ? 'reminder' : 'event',
+    completed: Boolean(event.completed),
+    notes: typeof event.notes === 'string' ? event.notes : '',
+  };
+}
+
+function normalizeAlarm(raw) {
+  const alarm = raw && typeof raw === 'object' ? raw : {};
+  const days = Array.isArray(alarm.days)
+    ? [...new Set(alarm.days.map(Number).filter((day) => WEEKDAY_NUMBERS.includes(day)))].sort((a, b) => a - b)
+    : [];
+  return {
+    id: typeof alarm.id === 'string' && alarm.id ? alarm.id : createId('alm'),
+    time: TIME_RE.test(alarm.time) ? alarm.time : '07:00',
+    label: typeof alarm.label === 'string' && alarm.label.trim() ? alarm.label.trim() : 'Будильник',
+    days,
+    enabled: alarm.enabled !== false,
+    date: ISO_DATE_RE.test(alarm.date) ? alarm.date : null,
+    melody: ALARM_MELODY_IDS.includes(alarm.melody) ? alarm.melody : 'crystal',
+  };
+}
+
+function normalizeState(raw) {
+  const fallback = createDefaultState();
+  if (!raw || typeof raw !== 'object') return fallback;
+
+  return {
+    selectedDate: ISO_DATE_RE.test(raw.selectedDate) ? raw.selectedDate : fallback.selectedDate,
+    seasonMode: SEASON_MODES.includes(raw.seasonMode) ? raw.seasonMode : 'auto',
+    city: {
+      name: typeof raw.city?.name === 'string' && raw.city.name.trim() ? raw.city.name.trim() : 'Авто',
+      lat: Number.isFinite(raw.city?.lat) ? raw.city.lat : null,
+      lon: Number.isFinite(raw.city?.lon) ? raw.city.lon : null,
+    },
+    deepseekApiKey: typeof raw.deepseekApiKey === 'string' ? raw.deepseekApiKey : '',
+    aiBaseUrl: typeof raw.aiBaseUrl === 'string' && raw.aiBaseUrl.trim()
+      ? raw.aiBaseUrl.trim()
+      : DEFAULT_AI_BASE_URL,
+    aiModel: typeof raw.aiModel === 'string' && raw.aiModel.trim()
+      ? raw.aiModel.trim()
+      : DEFAULT_AI_MODEL,
+    aiAutoSpeak: Boolean(raw.aiAutoSpeak),
+    aiSpeechRate: normalizeSpeechRate(raw.aiSpeechRate),
+    aiVoiceUri: typeof raw.aiVoiceUri === 'string' ? raw.aiVoiceUri.trim() : '',
+    events: Array.isArray(raw.events) ? raw.events.map(normalizeEvent) : [],
+    alarms: Array.isArray(raw.alarms) ? raw.alarms.map(normalizeAlarm) : [],
+  };
+}
+
+/* ===== Хранилище ===== */
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return createDefaultState();
+    return normalizeState(JSON.parse(raw));
+  } catch (error) {
+    console.warn('[state] Не удалось прочитать сохранённые данные:', error);
+    return createDefaultState();
+  }
+}
+
+let state = loadState();
+const listeners = new Set();
+
+function persist() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+  } catch (error) {
+    console.warn('[state] Не удалось сохранить данные в localStorage:', error);
+  }
+}
+
+function emit(meta = {}) {
+  listeners.forEach((listener) => {
+    try {
+      listener(state, meta);
+    } catch (error) {
+      console.error('[state] Ошибка в подписчике:', error);
+    }
+  });
+
+  if (typeof document !== 'undefined') {
+    document.dispatchEvent(new CustomEvent(STATE_EVENT, { detail: { state, meta } }));
+  }
+}
+
+/** Актуальное состояние (только для чтения). */
+export function getState() {
+  return state;
+}
+
+/** Подписка на изменения. Возвращает функцию отписки. */
+export function subscribe(listener) {
+  if (typeof listener !== 'function') return () => {};
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function commit(mutate, meta = {}) {
+  const draft = JSON.parse(JSON.stringify(state));
+  mutate(draft);
+  state = normalizeState(draft);
+  persist();
+  emit(meta);
+  return state;
+}
+
+/* ===== Действия ===== */
+
+export function setSelectedDate(date) {
+  const next = ISO_DATE_RE.test(date) ? date : todayISO();
+  return commit((draft) => {
+    draft.selectedDate = next;
+  }, { type: 'selected-date', date: next });
+}
+
+export function setSeasonMode(mode) {
+  const next = SEASON_MODES.includes(mode) ? mode : 'auto';
+  return commit((draft) => {
+    draft.seasonMode = next;
+  }, { type: 'season-mode', mode: next });
+}
+
+export function setCity(city = {}) {
+  return commit((draft) => {
+    draft.city = {
+      name: typeof city.name === 'string' ? city.name : draft.city.name,
+      lat: Number.isFinite(city.lat) ? city.lat : draft.city.lat,
+      lon: Number.isFinite(city.lon) ? city.lon : draft.city.lon,
+    };
+  }, { type: 'city' });
+}
+
+export function setApiKey(key) {
+  return commit((draft) => {
+    draft.deepseekApiKey = typeof key === 'string' ? key.trim() : '';
+  }, { type: 'api-key' });
+}
+
+/**
+ * Настройки ИИ-ассистента: базовый адрес API, модель, автоозвучка,
+ * скорость речи и выбранный голос. Пустые значения возвращают дефолты.
+ */
+export function setAiSettings({ baseUrl, model, autoSpeak, speechRate, voiceUri } = {}) {
+  return commit((draft) => {
+    if (typeof baseUrl === 'string') draft.aiBaseUrl = baseUrl.trim() || DEFAULT_AI_BASE_URL;
+    if (typeof model === 'string') draft.aiModel = model.trim() || DEFAULT_AI_MODEL;
+    if (typeof autoSpeak === 'boolean') draft.aiAutoSpeak = autoSpeak;
+    if (speechRate !== undefined) draft.aiSpeechRate = normalizeSpeechRate(speechRate);
+    if (typeof voiceUri === 'string') draft.aiVoiceUri = voiceUri.trim();
+  }, { type: 'ai-settings' });
+}
+
+/**
+ * Восстанавливает снимок событий и будильников (кнопка «Отменить изменения» ИИ).
+ * Проходит через commit(), поэтому данные сразу сохраняются и UI перерисовывается.
+ */
+export function restoreEventsAndAlarms(snapshot = {}) {
+  return commit((draft) => {
+    if (Array.isArray(snapshot.events)) draft.events = JSON.parse(JSON.stringify(snapshot.events));
+    if (Array.isArray(snapshot.alarms)) draft.alarms = JSON.parse(JSON.stringify(snapshot.alarms));
+  }, { type: 'restore-snapshot' });
+}
+
+export function addEvent(input = {}) {
+  const event = normalizeEvent(input);
+  commit((draft) => {
+    draft.events.push(event);
+  }, { type: 'event-add', id: event.id });
+  return event;
+}
+
+export function updateEvent(id, patch = {}) {
+  return commit((draft) => {
+    draft.events = draft.events.map((event) => (event.id === id ? { ...event, ...patch } : event));
+  }, { type: 'event-update', id });
+}
+
+export function removeEvent(id) {
+  return commit((draft) => {
+    draft.events = draft.events.filter((event) => event.id !== id);
+  }, { type: 'event-remove', id });
+}
+
+export function toggleEventCompleted(id) {
+  return commit((draft) => {
+    draft.events = draft.events.map((event) => (
+      event.id === id ? { ...event, completed: !event.completed } : event
+    ));
+  }, { type: 'event-toggle', id });
+}
+
+export function addAlarm(input = {}) {
+  const alarm = normalizeAlarm(input);
+  commit((draft) => {
+    draft.alarms.push(alarm);
+  }, { type: 'alarm-add', id: alarm.id });
+  return alarm;
+}
+
+export function updateAlarm(id, patch = {}) {
+  return commit((draft) => {
+    draft.alarms = draft.alarms.map((alarm) => (alarm.id === id ? { ...alarm, ...patch } : alarm));
+  }, { type: 'alarm-update', id });
+}
+
+export function removeAlarm(id) {
+  return commit((draft) => {
+    draft.alarms = draft.alarms.filter((alarm) => alarm.id !== id);
+  }, { type: 'alarm-remove', id });
+}
+
+export function resetState() {
+  state = createDefaultState();
+  persist();
+  emit({ type: 'reset' });
+  return state;
+}
+
+/* ===== Селекторы ===== */
+
+/** События дня, отсортированные по времени. */
+export function getEventsByDate(date) {
+  return state.events
+    .filter((event) => event.date === date)
+    .sort((a, b) => a.time.localeCompare(b.time) || a.title.localeCompare(b.title, 'ru'));
+}
+
+/** Все события, сгруппированные по дате (для сетки месяца). */
+export function getEventsMap() {
+  const map = new Map();
+  state.events.forEach((event) => {
+    if (!map.has(event.date)) map.set(event.date, []);
+    map.get(event.date).push(event);
+  });
+  return map;
+}

@@ -1,0 +1,397 @@
+/* =========================================================
+   Aero Calendar — layout.css
+   Каркас: шапка, верхний ряд, виды, док, адаптивность.
+   ========================================================= */
+
+/* ===== Оболочка приложения ===== */
+.app-shell {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: clamp(12px, 2vw, 18px);
+  min-height: 100dvh;
+  padding: 12px clamp(10px, 2.4vw, 26px) 0;
+}
+
+/* ===== Шапка ===== */
+.app-header {
+  position: sticky;
+  top: 10px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: var(--aero-radius);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand__mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, rgba(255, 255, 255, 0.55), rgba(255, 255, 255, 0.1));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.8), 0 8px 18px rgba(0, 0, 0, 0.28);
+  color: var(--aero-accent);
+}
+
+.brand__text {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.brand__title {
+  display: block;
+  font-size: 0.95rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.brand__date {
+  display: block;
+  margin-top: 1px;
+  overflow: hidden;
+  font-size: 0.72rem;
+  color: var(--aero-text-dim);
+  text-transform: capitalize;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.brand__clock {
+  flex: none;
+  padding: 4px 12px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.18);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  font-size: clamp(0.95rem, 2.4vw, 1.15rem);
+  font-weight: 300;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+/* ===== Переключатель сезонов ===== */
+.season-switch {
+  display: flex;
+  gap: 3px;
+  padding: 4px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(0, 0, 0, 0.22);
+  border-top: 1px solid rgba(255, 255, 255, 0.22);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.3);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.3);
+}
+
+.season-switch__btn {
+  padding: 6px 12px;
+  border-radius: var(--aero-radius-pill);
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--aero-text-dim);
+  white-space: nowrap;
+  transition: background var(--aero-transition), color var(--aero-transition), box-shadow var(--aero-transition);
+}
+
+.season-switch__btn:hover {
+  color: var(--aero-text);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.season-switch__btn[aria-pressed='true'] {
+  color: #06131f;
+  background: linear-gradient(180deg, #ffffff, rgba(255, 255, 255, 0.72));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.25), inset 0 1px 0 #ffffff;
+  text-shadow: none;
+}
+
+.season-switch__btn:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 1px;
+}
+
+/* ===== Контент ===== */
+.app-main {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(12px, 2vw, 18px);
+  flex: 1;
+  width: 100%;
+  max-width: 1320px;
+  margin: 0 auto;
+  padding-bottom: calc(var(--dock-height) + 40px + env(safe-area-inset-bottom, 0px));
+}
+
+.hud {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: clamp(10px, 1.6vw, 16px);
+}
+
+.view {
+  display: none;
+}
+
+.view.is-active {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
+  align-items: start;
+  gap: clamp(12px, 1.8vw, 18px);
+  animation: aeroFadeUp 420ms ease both;
+}
+
+.view--single.is-active {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.view.is-active .calendar-panel {
+  min-width: 0;
+}
+
+/* Панель дня прилипает к экрану на широких мониторах */
+.view.is-active .day-panel {
+  position: sticky;
+  top: calc(82px + env(safe-area-inset-top, 0px));
+}
+
+/* ===== Плавающий Aero-док ===== */
+.dock {
+  position: fixed;
+  left: 50%;
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  width: min(560px, calc(100% - 24px));
+  padding: 8px;
+  border-radius: 22px;
+  transform: translateX(-50%);
+}
+
+.dock__btn {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  min-width: 0;
+  padding: 7px 6px;
+  border-radius: 16px;
+  font-size: 0.66rem;
+  font-weight: 600;
+  color: var(--aero-text-dim);
+  transition: background var(--aero-transition), color var(--aero-transition), box-shadow var(--aero-transition);
+}
+
+.dock__btn svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+
+.dock__btn:hover {
+  color: var(--aero-text);
+  background: rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.3);
+}
+
+.dock__btn:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+.dock__btn.is-active {
+  color: #06131f;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.6), var(--aero-glow));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  text-shadow: none;
+}
+
+/* Кнопка микрофона выделяется как главный акцент дока */
+.dock__btn--mic {
+  color: var(--aero-accent);
+}
+
+.dock__btn--mic.is-active {
+  color: #06131f;
+}
+
+/* ===== Адаптивность ===== */
+@media (max-width: 1024px) {
+  .view.is-active {
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 320px);
+  }
+}
+
+@media (max-width: 860px) {
+  .hud {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .view.is-active {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .view.is-active .day-panel {
+    position: static;
+  }
+
+  .app-header {
+    gap: 8px;
+  }
+
+  .season-switch {
+    order: 3;
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .season-switch__btn {
+    flex: 1;
+    padding: 7px 6px;
+    text-align: center;
+  }
+}
+
+@media (max-width: 560px) {
+  .app-shell {
+    padding: 8px 8px 0;
+  }
+
+  .app-header {
+    top: 6px;
+    padding: 8px 10px;
+    border-radius: 16px;
+  }
+
+  .brand__mark {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .brand__title {
+    font-size: 0.88rem;
+  }
+
+  .brand__clock {
+    padding: 3px 9px;
+  }
+
+  .calendar-toolbar,
+  .calendar-weekdays,
+  .calendar-grid {
+    padding-left: 10px;
+    padding-right: 10px;
+  }
+
+  .calendar-nav {
+    flex: 1;
+  }
+
+  .calendar-title {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .calendar-toolbar .aero-btn--ghost {
+    padding: 8px 12px;
+    font-size: 0.76rem;
+  }
+
+  .calendar-grid,
+  .calendar-weekdays {
+    gap: 4px;
+  }
+
+  .cal-day {
+    min-height: 44px;
+    padding: 6px 2px 5px;
+    border-radius: 10px;
+  }
+
+  .dock {
+    width: calc(100% - 16px);
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
+    padding: 6px;
+    border-radius: 18px;
+  }
+
+  .dock__btn {
+    padding: 6px 2px;
+    font-size: 0.58rem;
+    border-radius: 13px;
+  }
+
+  .dock__btn svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .weather-card,
+  .hero-card {
+    padding: 14px 16px;
+  }
+
+  .panel-block,
+  .day-panel {
+    padding: 16px;
+  }
+
+  .event-list {
+    max-height: none;
+  }
+}
+
+@media (max-width: 380px) {
+  .brand__date {
+    font-size: 0.66rem;
+  }
+
+  .brand__title {
+    font-size: 0.82rem;
+  }
+
+  .dock__btn span {
+    font-size: 0.54rem;
+  }
+}
+
+/* ===== Уважение к системным настройкам движения ===== */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+  }
+}
+
+/* ===== Fallback без JavaScript ===== */
+noscript {
+  display: block;
+  max-width: 560px;
+  margin: 20px auto;
+  padding: 16px 20px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.16);
+  color: #ffffff;
+  text-align: center;
+}

@@ -1,0 +1,129 @@
+/* =========================================================
+   Aero Calendar — seasons.css
+   Четыре атмосферные палитры + погодные оверлеи.
+   Слои .season-layer переключаются через opacity (плавный переход).
+   ========================================================= */
+
+/* ===== Зима: ледяные синие тона ===== */
+.season-layer[data-season-layer='winter'] {
+  background:
+    radial-gradient(900px 620px at 12% 2%, rgba(160, 214, 255, 0.5), transparent 62%),
+    radial-gradient(720px 540px at 88% 8%, rgba(178, 158, 255, 0.32), transparent 60%),
+    radial-gradient(1000px 720px at 50% 108%, rgba(74, 186, 226, 0.38), transparent 70%),
+    linear-gradient(164deg, #081422 0%, #0e2a41 34%, #17506f 68%, #6fb3d6 100%);
+}
+
+/* ===== Весна: свежая зелень и розовые блики ===== */
+.season-layer[data-season-layer='spring'] {
+  background:
+    radial-gradient(880px 600px at 16% 0%, rgba(255, 214, 236, 0.42), transparent 62%),
+    radial-gradient(760px 560px at 86% 10%, rgba(190, 255, 214, 0.32), transparent 62%),
+    radial-gradient(1000px 700px at 50% 108%, rgba(146, 214, 132, 0.34), transparent 72%),
+    linear-gradient(164deg, #0a1f18 0%, #14503a 34%, #2f7f52 68%, #a8d86b 100%);
+}
+
+/* ===== Лето: тёплое золото и бирюза ===== */
+.season-layer[data-season-layer='summer'] {
+  background:
+    radial-gradient(900px 620px at 18% 0%, rgba(255, 226, 161, 0.42), transparent 60%),
+    radial-gradient(820px 560px at 88% 6%, rgba(126, 240, 255, 0.3), transparent 62%),
+    radial-gradient(1100px 760px at 52% 108%, rgba(255, 196, 110, 0.36), transparent 72%),
+    linear-gradient(164deg, #0a1a2a 0%, #0f4b6e 34%, #2f8fbf 68%, #ffcf8f 100%);
+}
+
+/* ===== Осень: янтарные и медные оттенки ===== */
+.season-layer[data-season-layer='autumn'] {
+  background:
+    radial-gradient(920px 620px at 14% 0%, rgba(255, 186, 110, 0.44), transparent 62%),
+    radial-gradient(780px 560px at 88% 8%, rgba(255, 132, 104, 0.3), transparent 62%),
+    radial-gradient(1040px 720px at 50% 108%, rgba(214, 122, 54, 0.4), transparent 72%),
+    linear-gradient(164deg, #1a1108 0%, #4a2412 34%, #93451c 68%, #e0a24a 100%);
+}
+
+/* ===== Переключение слоёв: плавно проявляется только активный сезон ===== */
+body.season-winter .season-layer[data-season-layer='winter'],
+body.season-spring .season-layer[data-season-layer='spring'],
+body.season-summer .season-layer[data-season-layer='summer'],
+body.season-autumn .season-layer[data-season-layer='autumn'] {
+  opacity: 1;
+}
+
+/* ===== Акценты сезонов ===== */
+body.season-winter {
+  --aero-accent: #9fe2ff;
+  --aero-accent-2: #b9a7ff;
+  --aero-glow: rgba(150, 220, 255, 0.55);
+}
+
+body.season-spring {
+  --aero-accent: #b6ffcf;
+  --aero-accent-2: #ffd7ef;
+  --aero-glow: rgba(160, 255, 200, 0.5);
+}
+
+body.season-summer {
+  --aero-accent: #ffe2a1;
+  --aero-accent-2: #8ef0ff;
+  --aero-glow: rgba(255, 220, 140, 0.5);
+}
+
+body.season-autumn {
+  --aero-accent: #ffc07a;
+  --aero-accent-2: #ff9f7a;
+  --aero-glow: rgba(255, 170, 110, 0.5);
+}
+
+/* ===== Погодные оверлеи (включаются классами body.weather-*) ===== */
+.weather-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 900ms ease;
+}
+
+.weather-overlay--rain {
+  background-image: repeating-linear-gradient(100deg, rgba(255, 255, 255, 0.16) 0 1px, transparent 1px 14px);
+  animation: aeroRain 700ms linear infinite;
+}
+
+.weather-overlay--snow {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.65) 1px, transparent 1.7px);
+  background-size: 92px 92px;
+  animation: aeroSnow 16s linear infinite;
+}
+
+.weather-overlay--fog {
+  background: radial-gradient(circle at 50% 62%, rgba(255, 255, 255, 0.26), transparent 72%);
+}
+
+body.weather-rain .weather-overlay--rain {
+  opacity: 0.45;
+}
+
+body.weather-snow .weather-overlay--snow {
+  opacity: 0.4;
+}
+
+body.weather-fog .weather-overlay--fog {
+  opacity: 0.5;
+}
+
+@keyframes aeroRain {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 0 14px;
+  }
+}
+
+@keyframes aeroSnow {
+  from {
+    background-position: 0 0;
+  }
+  to {
+    background-position: 46px 92px;
+  }
+}

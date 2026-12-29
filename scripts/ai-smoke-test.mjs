@@ -1,0 +1,297 @@
+/**
+ * ai-smoke-test.mjs — автономная проверка ИИ-ассистента (Этап 3) без браузера.
+ * Подменяет localStorage/DOM/fetch и проверяет: системный промпт, JSON-контракт,
+ * применение действий в state.js и откат «Отменить изменения».
+ *
+ * Запуск: node scripts/ai-smoke-test.mjs
+ */
+
+/* ===== Заглушки браузерного окружения ===== */
+
+const storage = new Map();
+
+globalThis.localStorage = {
+  getItem: (key) => (storage.has(key) ? storage.get(key) : null),
+  setItem: (key, value) => storage.set(key, String(value)),
+  removeItem: (key) => storage.delete(key),
+  clear: () => storage.clear(),
+};
+
+globalThis.CustomEvent = class CustomEvent {
+  constructor(type, options = {}) {
+    this.type = type;
+    this.detail = options.detail;
+  }
+};
+
+globalThis.document = {
+  hidden: false,
+  addEventListener() {},
+  removeEventListener() {},
+  dispatchEvent: () => true,
+  querySelector: () => null,
+};
+
+globalThis.window = globalThis;
+
+let lastRequest = null;
+let nextResponse = null;
+
+globalThis.fetch = async (url, options = {}) => {
+  lastRequest = { url, options };
+  return typeof nextResponse === 'function' ? nextResponse(url, options) : nextResponse;
+};
+
+const okResponse = (content) => ({
+  ok: true,
+  status: 200,
+  json: async () => ({ choices: [{ message: { content } }] }),
+});
+
+const failResponse = (status) => ({
+  ok: false,
+  status,
+  json: async () => ({}),
+});
+
+/* ===== Импорт модулей после заглушек ===== */
+
+const state = await import('../src/js/state.js');
+const assistant = await import('../src/js/ai-assistant.js');
+
+/* ===== Мини-фреймворк ===== */
+
+let passed = 0;
+let failed = 0;
+
+function check(label, condition, extra = '') {
+  if (condition) {
+    passed += 1;
+    console.log(`  + ${label}`);
+  } else {
+    failed += 1;
+    console.error(`  - ${label}${extra ? ` — ${extra}` : ''}`);
+  }
+}
+
+function isoOffset(days) {
+  const date = new Date();
+  date.setDate(date.getDate() + days);
+  return state.formatISODate(date);
+}
+
+function systemPromptOf(request) {
+  try {
+    return JSON.parse(request.options.body).messages[0].content;
+  } catch (error) {
+    return '';
+  }
+}
+
+const today = isoOffset(0);
+const tomorrow = isoOffset(1);
+
+/* ===== Тест 1: команда с будильником и напоминанием ===== */
+
+console.log('\nТест 1 — «будильник на 06:45 по будням + напомни завтра в 14:00»');
+
+state.resetState();
+state.setApiKey('sk-test-key');
+state.setAiSettings({ baseUrl: 'https://api.deepseek.com/v1', model: 'deepseek-chat', autoSpeak: false });
+
+const mainPayload = {
+  reply: 'Ставлю будильник на 06:45 по будням и напоминание на завтра в 14:00.',
+  actions: [
+    { type: 'add_alarm', data: { time: '06:45', label: 'Подъём', days: [1, 2, 3, 4, 5], date: null, melody: 'chord' } },
+    {
+      type: 'add_event',
+      data: { title: 'Проверить почту', date: tomorrow, time: '14:00', eventType: 'reminder', notes: 'после обеда' },
+    },
+  ],
+};
+
+nextResponse = okResponse('```json\n' + JSON.stringify(mainPayload) + '\n```');
+
+const result = await assistant.askAssistant('Поставь будильник на 06:45 по будням и напомни завтра в 14:00 проверить почту');
+
+check('ответ получен', result.ok === true, JSON.stringify(result));
+check('URL содержит /chat/completions', String(lastRequest?.url).endsWith('/v1/chat/completions'), String(lastRequest?.url));
+check('Authorization: Bearer', lastRequest?.options?.headers?.Authorization === 'Bearer sk-test-key');
+
+const body = JSON.parse(lastRequest.options.body);
+check('response_format = json_object', body.response_format?.type === 'json_object');
+check('temperature = 0.3', body.temperature === 0.3);
+check('model = deepseek-chat', body.model === 'deepseek-chat');
+
+const systemPrompt = body.messages[0];
+check('system-промпт первый', systemPrompt.role === 'system');
+check('в промпте текущая дата', systemPrompt.content.includes(today), today);
+check('в промпте день недели по-русски', /понедельник|вторник|среда|четверг|пятница|суббота|воскресенье/.test(systemPrompt.content));
+check('в промпте правило про «завтра»', systemPrompt.content.includes('«завтра»'));
+check('в промпте правило actions: []', systemPrompt.content.includes('actions: []'));
+check('в промпте контракт add_event', systemPrompt.content.includes('add_event'));
+check('в промпте контракт set_season', systemPrompt.content.includes('set_season'));
+check('последнее сообщение — команда пользователя', body.messages.at(-1).content.includes('06:45'));
+
+const alarmsAfter = state.getState().alarms;
+check('будильник добавлен в state.js', alarmsAfter.length === 1, JSON.stringify(alarmsAfter));
+check('время будильника 06:45', alarmsAfter[0]?.time === '06:45');
+check('дни повторения Пн–Пт', JSON.stringify(alarmsAfter[0]?.days) === '[1,2,3,4,5]', JSON.stringify(alarmsAfter[0]?.days));
+check('мелодия chord -> soft', alarmsAfter[0]?.melody === 'soft', alarmsAfter[0]?.melody);
+
+const reminder = state.getState().events.find((event) => event.title === 'Проверить почту');
+check('напоминание добавлено', Boolean(reminder), JSON.stringify(state.getState().events));
+check('напоминание на завтра', reminder?.date === tomorrow, reminder?.date);
+check('время 14:00', reminder?.time === '14:00');
+check('тип reminder', reminder?.type === 'reminder', reminder?.type);
+check('заметка сохранена', reminder?.notes === 'после обеда');
+
+check('бейджи действий в ответе', result.badges.length === 2, JSON.stringify(result.badges));
+check('бейдж будильника', result.badges.some((badge) => badge.includes('⏰ Будильник 06:45') && badge.includes('Пн–Пт')));
+check('бейдж напоминания', result.badges.some((badge) => badge.includes('📌 Напоминание') && badge.includes(tomorrow)));
+
+const storedChat = JSON.parse(storage.get('aero_ai_chat_v1') ?? '[]');
+check('история чата в localStorage', storedChat.length === 2, JSON.stringify(storedChat.map((item) => item.role)));
+check('в истории есть бейджи', Array.isArray(storedChat[1]?.badges) && storedChat[1].badges.length === 2);
+
+/* ===== Тест 2: «Отменить изменения» ===== */
+
+console.log('\nТест 2 — откат изменений (кнопка «Отменить изменения»)');
+
+const undone = assistant.undoAssistantChanges(result.messageId);
+check('откат вернул true', undone === true);
+check('будильники удалены', state.getState().alarms.length === 0, JSON.stringify(state.getState().alarms));
+check('напоминание удалено', !state.getState().events.some((event) => event.title === 'Проверить почту'));
+check('демо-события этапа 1 на месте', state.getState().events.length >= 2, String(state.getState().events.length));
+check('повторный откат недоступен', assistant.undoAssistantChanges(result.messageId) === false);
+check('откат сохранён в localStorage', JSON.parse(storage.get('aero_calendar_v1')).alarms.length === 0);
+
+/* ===== Тест 3: валидация опасных действий ===== */
+
+console.log('\nТест 3 — валидация дат/времени и неизвестных id');
+
+state.resetState();
+state.setApiKey('sk-test-key');
+
+nextResponse = okResponse(JSON.stringify({
+  reply: 'Проверяю данные.',
+  actions: [
+    { type: 'add_event', data: { title: 'Кривая дата', date: '2026-13-45', time: '10:00', eventType: 'event' } },
+    { type: 'add_event', data: { title: 'Кривое время', date: tomorrow, time: '25:99', eventType: 'event' } },
+    { type: 'add_alarm', data: { time: '7:00', label: 'Кривой будильник' } },
+    { type: 'delete_event', id: 'evt_does_not_exist' },
+    { type: 'set_season', mode: 'monsoon' },
+    { type: 'add_event', data: { title: 'Нормальная запись', date: tomorrow, time: '09:15', eventType: 'event' } },
+  ],
+}));
+
+const invalid = await assistant.askAssistant('добавь запись');
+
+check('невалидные id/сезон/формат отброшены (2 изменения)', invalid.changes === 2, JSON.stringify(invalid.badges));
+check('кривая дата не создана', !state.getState().events.some((event) => event.title === 'Кривая дата'));
+const brokenTime = state.getState().events.find((event) => event.title === 'Кривое время');
+check('невалидное время не записано как есть', brokenTime?.time === '', JSON.stringify(brokenTime));
+check('кривой будильник не создан', state.getState().alarms.length === 0);
+check('неизвестный id не удалил запись', state.getState().events.length >= 2, String(state.getState().events.length));
+check('сезон не изменён', state.getState().seasonMode === 'auto', state.getState().seasonMode);
+const normal = state.getState().events.find((event) => event.title === 'Нормальная запись');
+check('валидная запись добавлена', normal?.time === '09:15' && normal?.date === tomorrow, JSON.stringify(normal));
+
+/* ===== Тест 4: вопрос без действий ===== */
+
+console.log('\nТест 4 — вопрос про погоду не меняет данные');
+
+state.resetState();
+state.setApiKey('sk-test-key');
+storage.set('aero_weather_cache_v1', JSON.stringify({
+  key: '55.756,37.617',
+  updatedAt: Date.now(),
+  data: {
+    city: 'Москва',
+    current: { temp: -4, feels: -8, code: 73, wind: 3, isDay: true },
+    daily: [
+      { date: today, code: 73, max: -2, min: -7 },
+      { date: tomorrow, code: 3, max: -1, min: -6 },
+    ],
+  },
+}));
+
+const eventsBefore = JSON.stringify(state.getState().events);
+nextResponse = okResponse(JSON.stringify({ reply: 'Сегодня в Москве минус четыре, снегопад.', actions: [] }));
+
+const question = await assistant.askAssistant('Мой день и погода');
+const weatherPrompt = systemPromptOf(lastRequest);
+check('вопрос не изменил события', JSON.stringify(state.getState().events) === eventsBefore);
+check('нет бейджей и изменений', question.changes === 0 && question.badges.length === 0);
+check('в промпте город из кэша погоды', weatherPrompt.includes('Москва'));
+check('в промпте погодные условия', weatherPrompt.includes('снег'));
+check('в промпте прогноз на 7 дней', weatherPrompt.includes('прогноз на 7 дней'));
+check('в промпте есть события из state.js', weatherPrompt.includes('Планёрка команды'));
+check('в промпте пустой список будильников', weatherPrompt.includes('БУДИЛЬНИКИ: список пуст'));
+
+/* ===== Тест 5: ошибки сети и статусов ===== */
+
+console.log('\nТест 5 — обработка ошибок');
+
+state.resetState();
+state.setApiKey('sk-test-key');
+
+nextResponse = failResponse(401);
+const unauthorized = await assistant.askAssistant('привет');
+check('401 распознан', unauthorized.error === 'unauthorized', unauthorized.error);
+check('401 сообщение по-русски', unauthorized.reply.includes('401') && unauthorized.reply.includes('ключ'));
+
+nextResponse = failResponse(402);
+const payment = await assistant.askAssistant('привет');
+check('402 распознан', payment.error === 'payment', payment.error);
+check('402 сообщение про баланс', payment.reply.toLowerCase().includes('баланс'));
+
+nextResponse = failResponse(429);
+const limited = await assistant.askAssistant('привет');
+check('429 распознан', limited.error === 'rate-limit', limited.error);
+check('429 сообщение про лимит', limited.reply.includes('Слишком много'));
+
+nextResponse = () => { throw new TypeError('Failed to fetch'); };
+const offline = await assistant.askAssistant('привет');
+check('сеть: понятное сообщение', offline.error === 'network' && offline.reply.includes('интернет'));
+
+nextResponse = okResponse('Извините, я не могу ответить в JSON.');
+const broken = await assistant.askAssistant('привет');
+check('не-JSON не падает (parse)', broken.error === 'parse', broken.error);
+check('сырой текст показан как есть', broken.reply.includes('Извините'));
+const rawChat = JSON.parse(storage.get('aero_ai_chat_v1'));
+check('сырой пузырь помечен raw', rawChat[rawChat.length - 1].raw === true);
+
+nextResponse = okResponse(JSON.stringify({ reply: 'Всё готово.', actions: [] }));
+state.setApiKey('');
+const noKey = await assistant.askAssistant('поставь будильник');
+check('без ключа — no-key', noKey.error === 'no-key', noKey.error);
+
+/* ===== Тест 6: лимит истории и контекст из 10 сообщений ===== */
+
+console.log('\nТест 6 — лимит истории и контекст из 10 сообщений');
+
+state.resetState();
+state.setApiKey('sk-test-key');
+storage.delete('aero_ai_chat_v1');
+nextResponse = okResponse(JSON.stringify({ reply: 'Понял.', actions: [] }));
+
+for (let index = 0; index < 23; index += 1) {
+  await assistant.askAssistant(`сообщение ${index}`);
+}
+
+const trimmed = JSON.parse(storage.get('aero_ai_chat_v1'));
+check('в localStorage не больше 40 сообщений', trimmed.length === 40, String(trimmed.length));
+
+const historyRequest = JSON.parse(lastRequest.options.body);
+check('в API уходит system + 10 + текущее', historyRequest.messages.length === 12, String(historyRequest.messages.length));
+check('первое сообщение — system', historyRequest.messages[0].role === 'system');
+check('история начинается с user', historyRequest.messages[1].role === 'user');
+check('предпоследнее сообщение — assistant', historyRequest.messages[10].role === 'assistant');
+
+/* ===== Итог ===== */
+
+console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);
+if (failed > 0) process.exitCode = 1;
+
+
