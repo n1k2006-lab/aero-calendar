@@ -15,6 +15,16 @@
   --native-top-gap: 24px;
 }
 
+/*
+ * Подложка документа: тянется до самой нижней кромки экрана, поэтому под
+ * полосой жестов Android не мелькает ни белая, ни чёрная полоса
+ * (edge-to-edge снизу + прозрачный navigationBarColor в MainActivity).
+ */
+html {
+  min-height: 100%;
+  background-color: #071019;
+}
+
 /* ===== Оболочка приложения ===== */
 .app-shell {
   position: relative;
@@ -22,6 +32,9 @@
   display: flex;
   flex-direction: column;
   gap: clamp(12px, 2vw, 18px);
+  /* 100vh — страховка для старых WebView, 100dvh — точная высота с учётом
+     адресной строки и безопасных зон */
+  min-height: 100vh;
   min-height: 100dvh;
   /* Верхнюю безопасную зону целиком забирает sticky-шапка */
   padding: 0 clamp(10px, 2.4vw, 26px) 0;
@@ -228,6 +241,7 @@ body[data-view='news'] .app-main {
 .dock {
   position: fixed;
   left: 50%;
+  /* Опора строго на безопасную зону снизу: док не заезжает на полосу жестов */
   bottom: calc(14px + var(--safe-bottom));
   z-index: 40;
   display: grid;
@@ -434,7 +448,8 @@ body[data-view='news'] .app-main {
 
   .dock {
     width: calc(100% - 12px);
-    bottom: calc(8px + var(--safe-bottom));
+    /* Минимальный отступ от нижней кромки — 10px + безопасная зона */
+    bottom: calc(10px + var(--safe-bottom));
     padding: 6px;
     border-radius: 18px;
   }

@@ -21,10 +21,20 @@
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowDrawsSystemBarBackgrounds">true</item>
+        <!-- Тёмный фон окна: между сплэшем и загрузкой WebView белый экран
+             не мелькает ни на миллисекунду. -->
+        <item name="android:windowBackground">#081624</item>
     </style>
 
 
+    <!--
+      Тема запуска: тёмный стеклянный splash без белой вспышки.
+      windowBackground — ледяной layer-list, который виден сразу после
+      запуска процесса и до первого кадра WebView.
+    -->
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
-        <item name="android:background">@drawable/splash</item>
+        <item name="android:background">@drawable/aero_splash_bg</item>
+        <item name="android:windowBackground">@drawable/aero_splash_bg</item>
+        <item name="postSplashScreenTheme">@style/AppTheme.NoActionBar</item>
     </style>
 </resources>

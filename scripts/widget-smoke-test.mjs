@@ -676,6 +676,206 @@ check('manifest: deep link aerocalendar', manifest.includes('android:scheme="aer
 check('manifest: MAIN/LAUNCHER на месте', manifest.includes('android.intent.action.MAIN')
   && manifest.includes('android.intent.category.LAUNCHER'));
 
+/* ===== Тест 7: Aero-иконка, тёмный splash screen и edge-to-edge ===== */
+
+console.log('\nТест 7 — иконка Aero Glass, тёмный splash и edge-to-edge');
+
+const iconBackground = readXml(join(resDir, 'drawable', 'ic_launcher_background.xml'));
+const iconForeground = readXml(join(resDir, 'drawable', 'ic_launcher_foreground.xml'));
+const adaptiveIcon = readXml(join(resDir, 'mipmap-anydpi-v26', 'ic_launcher.xml'));
+const adaptiveIconRound = readXml(join(resDir, 'mipmap-anydpi-v26', 'ic_launcher_round.xml'));
+const splashDrawable = readXml(join(resDir, 'drawable', 'aero_splash_bg.xml'));
+const baseStyles = readXml(join(resDir, 'values', 'styles.xml'));
+const stylesV31 = readXml(join(resDir, 'values-v31', 'styles.xml'));
+const favicon = readXml(join(root, 'public', 'favicon.svg'));
+
+const indexHtml = readFileSync(join(root, 'index.html'), 'utf8');
+const aeroCss = readFileSync(join(root, 'src', 'styles', 'aero.css'), 'utf8');
+const layoutCss = readFileSync(join(root, 'src', 'styles', 'layout.css'), 'utf8');
+const assistantSource = readFileSync(join(root, 'src', 'js', 'ai-assistant.js'), 'utf8');
+
+/** Общий контракт вектора иконки: 108dp × 108dp / viewport 108. */
+const isVector108 = (text) => /android:width="108dp"/.test(text)
+  && /android:height="108dp"/.test(text)
+  && /android:viewportWidth="108"/.test(text)
+  && /android:viewportHeight="108"/.test(text);
+
+/* --- Иконка --- */
+
+check(
+  'иконка: фон — валидный VectorDrawable 108×108',
+  iconBackground.ok && iconBackground.text.includes('<vector') && isVector108(iconBackground.text),
+  iconBackground.error,
+);
+check(
+  'иконка: фон — аэро-градиент неба и льда',
+  ['#FF0B2A4A', '#FF125E8A', '#FF071A2F'].every((color) => iconBackground.text.includes(color)),
+);
+check(
+  'иконка: фон — радиальное световое пятно сверху',
+  iconBackground.text.includes('android:type="radial"')
+    && iconBackground.text.includes('android:centerY="8"'),
+);
+check('иконка: фон — диагональный стеклянный блик #33FFFFFF', iconBackground.text.includes('#33FFFFFF'));
+
+check(
+  'иконка: передний план — валидный VectorDrawable 108×108',
+  iconForeground.ok && iconForeground.text.includes('<vector') && isVector108(iconForeground.text),
+  iconForeground.error,
+);
+check(
+  'иконка: контент строго внутри безопасной зоны 24..84',
+  /24\.\.84/.test(iconForeground.text) && iconForeground.text.includes('M40,33 H68'),
+);
+check(
+  'иконка: стеклянная карточка #38FFFFFF с обводкой #D9FFFFFF',
+  iconForeground.text.includes('#38FFFFFF') && iconForeground.text.includes('#D9FFFFFF'),
+);
+check(
+  'иконка: глянцевая шапка #38BDF8 → #0284C7',
+  iconForeground.text.includes('#FF38BDF8') && iconForeground.text.includes('#FF0284C7'),
+);
+check('иконка: бирюзовая точка-индикатор #2DD4BF', iconForeground.text.includes('#FF2DD4BF'));
+
+check(
+  'adaptive-icon: фон из @drawable/ic_launcher_background',
+  adaptiveIcon.ok && adaptiveIcon.text.includes('android:drawable="@drawable/ic_launcher_background"'),
+  adaptiveIcon.error,
+);
+check(
+  'adaptive-icon: передний план из @drawable/ic_launcher_foreground',
+  adaptiveIcon.text.includes('android:drawable="@drawable/ic_launcher_foreground"'),
+);
+check(
+  'adaptive-icon: старые растровые ссылки убраны',
+  !adaptiveIcon.text.includes('@mipmap/ic_launcher_foreground')
+    && !adaptiveIcon.text.includes('@color/ic_launcher_background'),
+);
+check(
+  'ic_launcher_round: те же Aero-слои',
+  adaptiveIconRound.ok
+    && adaptiveIconRound.text.includes('@drawable/ic_launcher_background')
+    && adaptiveIconRound.text.includes('@drawable/ic_launcher_foreground'),
+  adaptiveIconRound.error,
+);
+check(
+  'drawable-v24/ic_launcher_foreground.xml не перебивает новый вектор',
+  !existsSync(join(resDir, 'drawable-v24', 'ic_launcher_foreground.xml')),
+);
+
+/* --- Splash screen --- */
+
+check(
+  'splash: валидный layer-list',
+  splashDrawable.ok && splashDrawable.text.includes('<layer-list'),
+  splashDrawable.error,
+);
+check(
+  'splash: тёмный градиент #071320 → #0E2740 → #06111D',
+  ['#071320', '#0E2740', '#06111D'].every((color) => splashDrawable.text.includes(color)),
+);
+check(
+  'splash: мягкий центральный стеклянный ореол',
+  splashDrawable.text.includes('android:type="radial"') && splashDrawable.text.includes('#47C7ECFF'),
+);
+check(
+  'styles: launch-тема на тёмном splash',
+  baseStyles.ok && baseStyles.text.includes('<item name="android:windowBackground">@drawable/aero_splash_bg</item>'),
+  baseStyles.error,
+);
+check(
+  'styles: NoActionBar с фоном #081624 (без белой вспышки)',
+  baseStyles.text.includes('<item name="android:windowBackground">#081624</item>'),
+);
+check(
+  'styles-v31: валидный XML для Android 12+',
+  stylesV31.ok && stylesV31.text.includes('AppTheme.NoActionBarLaunch'),
+  stylesV31.error,
+);
+check(
+  'styles-v31: windowSplashScreenBackground #081624',
+  stylesV31.text.includes('android:windowSplashScreenBackground">#081624<'),
+);
+check(
+  'styles-v31: стеклянная иконка splash',
+  stylesV31.text.includes('android:windowSplashScreenAnimatedIcon">@drawable/ic_launcher_foreground<'),
+);
+check(
+  'styles-v31: подложка иконки #0E2A45',
+  stylesV31.text.includes('android:windowSplashScreenIconBackgroundColor">#0E2A45<'),
+);
+
+/* --- Edge-to-edge и WebView --- */
+
+check(
+  'activity: WindowCompat.setDecorFitsSystemWindows(false)',
+  activity.includes('WindowCompat.setDecorFitsSystemWindows(getWindow(), false)'),
+);
+check(
+  'activity: прозрачные статус-бар и навигация',
+  activity.includes('setStatusBarColor(Color.TRANSPARENT)')
+    && activity.includes('setNavigationBarColor(Color.TRANSPARENT)'),
+);
+check(
+  'activity: setNavigationBarContrastEnforced(false) на API 29+',
+  activity.includes('Build.VERSION_CODES.Q') && activity.includes('setNavigationBarContrastEnforced(false)'),
+);
+check(
+  'activity: светлые иконки системных баров',
+  activity.includes('setAppearanceLightStatusBars(false)')
+    && activity.includes('setAppearanceLightNavigationBars(false)'),
+);
+check(
+  'activity: тёмный фон WebView без белой вспышки',
+  activity.includes('getBridge().getWebView()')
+    && activity.includes('setBackgroundColor(Color.parseColor(AERO_START_BACKGROUND))')
+    && activity.includes('"#081624"'),
+);
+
+/* --- Веб-часть --- */
+
+check(
+  'favicon.svg: валидный SVG с Aero-градиентами',
+  favicon.ok && favicon.text.includes('<svg') && favicon.text.includes('linearGradient')
+    && favicon.text.includes('radialGradient'),
+  favicon.error,
+);
+check(
+  'favicon.svg: фирменные цвета неба, шапки и точки',
+  ['#0B2A4A', '#125E8A', '#071A2F', '#38BDF8', '#0284C7', '#2DD4BF']
+    .every((color) => favicon.text.includes(color)),
+);
+check(
+  'index.html: подключён favicon.svg',
+  indexHtml.includes('<link rel="icon" type="image/svg+xml" href="/favicon.svg" />'),
+);
+check(
+  'index.html: динамический надзаголовок вместо жёсткого DeepSeek',
+  indexHtml.includes('id="ai-header-eyebrow"') && !indexHtml.includes('DeepSeek · голос и текст'),
+);
+check(
+  'ai-assistant.js: aiHeaderEyebrow() управляет #ai-header-eyebrow',
+  assistantSource.includes('export function aiHeaderEyebrow')
+    && assistantSource.includes("document.querySelector('#ai-header-eyebrow')"),
+);
+check(
+  'aero.css: подсказка Enter скрыта на мобильных и сенсорных',
+  /@media \(max-width: 760px\), \(pointer: coarse\)[\s\S]{0,420}\.ai-note__keys[\s\S]{0,80}display: none/
+    .test(aeroCss),
+);
+check(
+  'aero.css: запас #view-ai 142px + safe-bottom',
+  aeroCss.includes('padding-bottom: calc(142px + var(--safe-bottom))'),
+);
+check(
+  'layout.css: фоновая подложка на всю высоту (100vh + 100dvh)',
+  layoutCss.includes('min-height: 100vh;') && layoutCss.includes('min-height: 100dvh;'),
+);
+check(
+  'layout.css: док с минимальным отступом 10px от нижней кромки',
+  layoutCss.includes('bottom: calc(10px + var(--safe-bottom))'),
+);
+
 /* ===== Итог ===== */
 
 console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);

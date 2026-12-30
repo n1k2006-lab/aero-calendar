@@ -82,7 +82,7 @@ const TEXT_TEMPERATURE = 0.7;
 const MAX_ACTIONS = 25;
 const MAX_EVENTS_IN_PROMPT = 80;
 const MAX_ALARMS_IN_PROMPT = 40;
-const DEFAULT_NOTE = 'Enter — отправить, Shift+Enter — новая строка. История чата хранится только в браузере.';
+const DEFAULT_NOTE = 'История чата хранится только в браузере.';
 
 /** Временная подсказка для одного тихого повтора, если модель ответила не-JSON. */
 const JSON_RETRY_HINT = 'Ответ не является валидным JSON. Верни ТОЛЬКО JSON-объект {"reply":"...","actions":[...]} без пояснений и markdown.';
@@ -143,6 +143,7 @@ let refs = null;
 let messages = [];
 let busy = false;
 let lastConfigured = null;
+let lastEyebrow = '';
 let noteTimer = 0;
 let statusOverride = null;
 let statusTimer = 0;
@@ -157,24 +158,30 @@ export function initAssistant() {
   refs = {
     chat,
     status: document.querySelector('#ai-status'),
+    eyebrow: document.querySelector('#ai-header-eyebrow'),
     chips: document.querySelector('#ai-chips'),
     form: document.querySelector('#ai-composer'),
     input: document.querySelector('#ai-input'),
     send: document.querySelector('#ai-send'),
     clear: document.querySelector('#ai-clear'),
-    note: document.querySelector('#ai-note'),
+    note: document.querySelector('#ai-note-text'),
   };
 
   loadHistory();
   bindEvents();
 
   lastConfigured = isAssistantConfigured();
+  syncAssistantHeader();
   render();
   syncComposer();
 
   document.addEventListener('aero:ai-status', handleStatusEvent);
 
   subscribe(() => {
+    // Провайдер и офлайн-режим могли измениться в настройках — надзаголовок
+    // шапки обновляем до раннего выхода по конфигурации ключа.
+    syncAssistantHeader();
+
     const configured = isAssistantConfigured();
     if (configured === lastConfigured) return;
     lastConfigured = configured;
@@ -188,8 +195,8 @@ export function initAssistant() {
   });
 }
 
-export function isAssistantConfigured() {
-  const state = getState();
+/** Ключ основного шлюза или полностью настроенный резервный — ассистент рабочий. */
+function isStateConfigured(state) {
   const primaryKey = String(state.deepseekApiKey ?? '').trim();
   if (primaryKey) return true;
 
@@ -199,6 +206,52 @@ export function isAssistantConfigured() {
     && String(state.aiBackupApiKey ?? '').trim()
     && String(state.aiBackupModel ?? '').trim(),
   );
+}
+
+export function isAssistantConfigured() {
+  return isStateConfigured(getState());
+}
+
+/** Человеческое имя активного провайдера для надзаголовка шапки ИИ. */
+export function aiProviderLabel(state = getState()) {
+  const primaryKey = String(state.deepseekApiKey ?? '').trim();
+  const rawBaseUrl = primaryKey
+    ? (state.aiBaseUrl || DEFAULT_AI_BASE_URL)
+    : (state.aiBackupBaseUrl || state.aiBaseUrl || DEFAULT_AI_BASE_URL);
+  const baseUrl = normalizeAiBaseUrl(rawBaseUrl).toLowerCase();
+
+  if (baseUrl.includes('openrouter')) return 'OPENROUTER';
+  if (baseUrl.includes('groq')) return 'GROQ';
+  if (baseUrl.includes('deepseek') || baseUrl.includes('starimg')) return 'DEEPSEEK';
+  return 'СВОЙ ПРОВАЙДЕР';
+}
+
+/**
+ * Надзаголовок шапки #view-ai — честно про активный провайдер и режим:
+ *   «AERO AI · ОФЛАЙН», «AERO AI · КЛЮЧ НЕ ЗАДАН»,
+ *   «AERO AI · ОФЛАЙН + OPENROUTER», «AERO AI · GROQ», «AERO AI · DEEPSEEK».
+ */
+export function aiHeaderEyebrow(state = getState()) {
+  const offlineReady = state.aiOfflineParser !== false;
+
+  if (!isStateConfigured(state)) {
+    return offlineReady ? 'AERO AI · ОФЛАЙН' : 'AERO AI · КЛЮЧ НЕ ЗАДАН';
+  }
+
+  const label = aiProviderLabel(state);
+  return offlineReady ? `AERO AI · ОФЛАЙН + ${label}` : `AERO AI · ${label}`;
+}
+
+/** Перерисовывает надзаголовок шапки без лишних записей в DOM. */
+function syncAssistantHeader(state = getState()) {
+  const eyebrow = refs?.eyebrow;
+  if (!eyebrow) return;
+
+  const label = aiHeaderEyebrow(state);
+  if (label === lastEyebrow) return;
+
+  lastEyebrow = label;
+  eyebrow.textContent = label;
 }
 
 /* ===== Привязка интерфейса ===== */

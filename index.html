@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <meta name="theme-color" content="#0e2a41" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
   <meta name="description" content="Aero Calendar — календарь, будильники и ИИ-ассистент в стиле Windows Aero Glass." />
   <title>Aero Calendar</title>
 </head>
@@ -115,7 +116,7 @@
         <div class="panel-block aero-panel ai-panel">
           <div class="panel-block__head">
             <div>
-              <p class="panel-block__kicker">DeepSeek · голос и текст</p>
+              <p class="panel-block__kicker"><span id="ai-header-eyebrow">AERO AI · ГОЛОС И ТЕКСТ</span></p>
               <h2 class="panel-block__title">ИИ-ассистент</h2>
             </div>
             <div class="ai-panel__tools">
@@ -156,7 +157,7 @@
             </div>
           </form>
 
-          <p class="settings-note ai-note" id="ai-note">Enter — отправить, Shift+Enter — новая строка. История чата хранится только в браузере.</p>
+          <p class="settings-note ai-note" id="ai-note"><span class="ai-note__keys" id="ai-note-keys">Enter — отправить, Shift+Enter — новая строка.</span> <span class="ai-note__text" id="ai-note-text">История чата хранится только в браузере.</span></p>
           <div class="voice-status" id="voice-status"></div>
         </div>
       </section>

@@ -2402,6 +2402,11 @@ select.aero-input option {
   min-height: 1.1em;
 }
 
+/* Клавиатурная подсказка: на сенсорных экранах её скрывает медиазапрос ниже */
+.ai-note__keys {
+  margin-right: 0.35em;
+}
+
 
 /* =========================================================
    Настройки ИИ: ключ, расширенные параметры, автоозвучка
@@ -2639,7 +2644,7 @@ textarea.aero-input {
 
 @media (max-width: 560px) {
   #view-ai {
-    padding-bottom: calc(128px + var(--safe-bottom));
+    padding-bottom: calc(142px + var(--safe-bottom));
   }
 
   .ai-panel .panel-block__head {
@@ -2713,6 +2718,23 @@ textarea.aero-input {
   }
 
   .ai-send span {
+    display: none;
+  }
+}
+
+/*
+ * Мобильные и сенсорные экраны: убираем «шум» вокруг композера.
+ *  - подсказка про Enter/Shift+Enter не нужна там, где нет физической
+ *    клавиатуры — она торчала обрезанной за нижним доком;
+ *  - нижний запас #view-ai увеличен, чтобы блок TTS/бэкенда и кнопка
+ *    «Отправить» полностью прокручивались выше плавающего Aero-дока.
+ */
+@media (max-width: 760px), (pointer: coarse) {
+  #view-ai {
+    padding-bottom: calc(142px + var(--safe-bottom));
+  }
+
+  .ai-note__keys {
     display: none;
   }
 }

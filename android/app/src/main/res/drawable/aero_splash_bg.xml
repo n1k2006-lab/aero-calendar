@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Тёмный стеклянный splash screen Aero Calendar.
+  Ледяной градиент #071320 → #0E2740 → #06111D и мягкий центральный ореол:
+  при холодном старте белая вспышка не появляется ни на миллисекунду.
+-->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 1. Базовый тёмно-ледяной градиент -->
+    <item>
+        <shape android:shape="rectangle">
+            <gradient
+                android:angle="270"
+                android:centerColor="#0E2740"
+                android:endColor="#06111D"
+                android:startColor="#071320"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <!-- 2. Мягкий центральный стеклянный ореол -->
+    <item>
+        <shape android:shape="oval">
+            <gradient
+                android:centerColor="#1F7FD4FF"
+                android:centerX="0.5"
+                android:centerY="0.42"
+                android:endColor="#007FD4FF"
+                android:gradientRadius="62%"
+                android:startColor="#47C7ECFF"
+                android:type="radial" />
+        </shape>
+    </item>
+
+    <!-- 3. Тонкая стеклянная грань сверху: узнаваемый Aero-блик -->
+    <item android:gravity="top" android:height="1dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#33FFFFFF" />
+        </shape>
+    </item>
+</layer-list>

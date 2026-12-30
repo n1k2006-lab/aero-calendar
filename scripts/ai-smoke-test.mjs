@@ -856,6 +856,63 @@ check(
     && migratedPart2.getState().aiBackupModel === '',
 );
 
+/* ===== Тест 15: динамический надзаголовок шапки ИИ ===== */
+
+console.log('\nТест 15 — надзаголовок #ai-header-eyebrow: провайдер и режим');
+
+state.resetState();
+state.setAiSettings({ offlineParser: true });
+check(
+  'без ключа + офлайн-парсер → «AERO AI · ОФЛАЙН»',
+  assistant.aiHeaderEyebrow() === 'AERO AI · ОФЛАЙН',
+  assistant.aiHeaderEyebrow(),
+);
+
+state.setAiSettings({ offlineParser: false });
+check(
+  'без ключа и без офлайна → «AERO AI · КЛЮЧ НЕ ЗАДАН»',
+  assistant.aiHeaderEyebrow() === 'AERO AI · КЛЮЧ НЕ ЗАДАН',
+  assistant.aiHeaderEyebrow(),
+);
+
+state.setApiKey('sk-smoke');
+state.setAiSettings({ offlineParser: true, baseUrl: state.AI_PROVIDER_PRESETS.openrouter.baseUrl });
+check(
+  'OpenRouter + офлайн → «AERO AI · ОФЛАЙН + OPENROUTER»',
+  assistant.aiHeaderEyebrow() === 'AERO AI · ОФЛАЙН + OPENROUTER',
+  assistant.aiHeaderEyebrow(),
+);
+
+state.setAiSettings({ offlineParser: false, baseUrl: state.AI_PROVIDER_PRESETS.groq.baseUrl });
+check(
+  'Groq → «AERO AI · GROQ»',
+  assistant.aiHeaderEyebrow() === 'AERO AI · GROQ',
+  assistant.aiHeaderEyebrow(),
+);
+
+state.setAiSettings({ baseUrl: state.AI_PROVIDER_PRESETS.starimg.baseUrl });
+check(
+  'StarImg / DeepSeek → «AERO AI · DEEPSEEK»',
+  assistant.aiHeaderEyebrow() === 'AERO AI · DEEPSEEK',
+  assistant.aiHeaderEyebrow(),
+);
+
+check(
+  'aiProviderLabel: кастомный шлюз',
+  assistant.aiProviderLabel({ deepseekApiKey: 'k', aiBaseUrl: 'https://my.gateway/v1' }) === 'СВОЙ ПРОВАЙДЕР',
+  assistant.aiProviderLabel({ deepseekApiKey: 'k', aiBaseUrl: 'https://my.gateway/v1' }),
+);
+check(
+  'aiProviderLabel: резервный шлюз без основного ключа',
+  assistant.aiProviderLabel({
+    deepseekApiKey: '',
+    aiBaseUrl: 'https://api.groq.com/openai/v1',
+    aiBackupBaseUrl: 'https://ai.starimg.ru/v1',
+  }) === 'DEEPSEEK',
+);
+
+state.resetState();
+
 /* ===== Итог ===== */
 
 console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);

@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Фирменная иконка Aero Calendar для браузера и PWA.
+  Тот же Windows Aero Glass, что и у адаптивной иконки Android:
+  небо и лёд, стеклянный блик, глянцевая шапка календаря и бирюзовая
+  светящаяся точка-индикатор.
+-->
+<svg xmlns="http://www.w3.org/2000/svg" width="108" height="108" viewBox="0 0 108 108" role="img" aria-label="Aero Calendar">
+  <defs>
+    <linearGradient id="aero-sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0B2A4A" />
+      <stop offset="0.56" stop-color="#125E8A" />
+      <stop offset="1" stop-color="#071A2F" />
+    </linearGradient>
+    <radialGradient id="aero-spot" cx="0.5" cy="0.08" r="0.74">
+      <stop offset="0" stop-color="#CBF1FF" stop-opacity="0.36" />
+      <stop offset="0.46" stop-color="#BFE8FF" stop-opacity="0.12" />
+      <stop offset="1" stop-color="#A9D8FF" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="aero-streak" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.2" />
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+    <linearGradient id="aero-cap" x1="0" y1="33" x2="0" y2="51" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38BDF8" />
+      <stop offset="1" stop-color="#0284C7" />
+    </linearGradient>
+    <linearGradient id="aero-gloss" x1="0" y1="33" x2="0" y2="50" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.44" />
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0" />
+    </linearGradient>
+    <radialGradient id="aero-shadow" cx="54" cy="77.5" r="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#020A14" stop-opacity="0.4" />
+      <stop offset="1" stop-color="#020A14" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="aero-glow" cx="71" cy="70" r="5.4" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2DD4BF" stop-opacity="0.55" />
+      <stop offset="1" stop-color="#2DD4BF" stop-opacity="0" />
+    </radialGradient>
+    <clipPath id="aero-round">
+      <rect x="1" y="1" width="106" height="106" rx="24" ry="24" />
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#aero-round)">
+    <!-- Фон: небо и лёд + световое пятно + диагональный блик -->
+    <rect x="1" y="1" width="106" height="106" fill="url(#aero-sky)" />
+    <rect x="1" y="1" width="106" height="106" fill="url(#aero-spot)" />
+    <path d="M-8,96 L60,-8 L84,-8 L16,96 Z" fill="url(#aero-streak)" />
+    <path d="M-8,110 L74,-10 L86,-10 L4,110 Z" fill="#FFFFFF" fill-opacity="0.1" />
+    <rect x="1" y="64" width="106" height="42" fill="#020A14" fill-opacity="0.24" />
+
+    <!-- Тень под карточкой -->
+    <ellipse cx="54" cy="77.5" rx="19" ry="3" fill="url(#aero-shadow)" />
+
+    <!-- Стеклянная карточка календаря -->
+    <path
+      d="M40,33 H68 A7,7 0 0 1 75,40 V68 A7,7 0 0 1 68,75 H40 A7,7 0 0 1 33,68 V40 A7,7 0 0 1 40,33 Z"
+      fill="#FFFFFF" fill-opacity="0.22" stroke="#FFFFFF" stroke-opacity="0.85" stroke-width="1.6" />
+
+    <!-- Глянцевая шапка календаря -->
+    <path d="M40,33 H68 A7,7 0 0 1 75,40 V51 H33 V40 A7,7 0 0 1 40,33 Z" fill="url(#aero-cap)" />
+    <path d="M33,40 A7,7 0 0 1 40,33 H68 A7,7 0 0 1 75,40 V44 Q54,50 33,44 Z" fill="url(#aero-gloss)" />
+
+    <!-- Два стеклянных кольца крепления -->
+    <circle cx="44" cy="33.5" r="3.1" fill="#FFFFFF" fill-opacity="0.15" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="1.6" />
+    <circle cx="64" cy="33.5" r="3.1" fill="#FFFFFF" fill-opacity="0.15" stroke="#FFFFFF" stroke-opacity="0.9" stroke-width="1.6" />
+
+    <!-- Сетка дня: линии + выделенная ячейка -->
+    <path d="M39,60.5 H69" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="1.2" stroke-linecap="round" />
+    <path d="M54,52 V69" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="1.2" stroke-linecap="round" />
+    <path d="M43,54 H50 A2,2 0 0 1 52,56 V58 A2,2 0 0 1 50,60 H43 A2,2 0 0 1 41,58 V56 A2,2 0 0 1 43,54 Z" fill="#EAF7FF" fill-opacity="0.8" />
+
+    <!-- Бирюзовая светящаяся точка-индикатор -->
+    <circle cx="71" cy="70" r="5.4" fill="url(#aero-glow)" />
+    <circle cx="71" cy="70" r="2.6" fill="#2DD4BF" />
+    <circle cx="70.2" cy="69.2" r="1" fill="#EAFFFB" fill-opacity="0.8" />
+  </g>
+</svg>
