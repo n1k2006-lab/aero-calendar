@@ -4,6 +4,7 @@
  */
 
 import { getState, setSeasonMode, subscribe } from './state.js';
+import { triggerHaptic } from './haptics.js';
 
 export const SEASON_ORDER = ['winter', 'spring', 'summer', 'autumn'];
 export const WEATHER_EFFECTS = ['clear', 'cloudy', 'rain', 'snow', 'storm'];
@@ -43,6 +44,171 @@ export function getEffectiveSeason() {
   return SEASON_ORDER.includes(seasonMode) ? seasonMode : detectSeason();
 }
 
+/* ===== Реальное время суток поверх сезонов (Часть 2) ===== */
+
+export const DAY_PHASES = ['dawn', 'day', 'dusk', 'night'];
+
+/** Ключ кэша погоды: читаем sunrise/sunset напрямую, без цикла weather.js → seasons.js. */
+const WEATHER_CACHE_KEY = 'aero_weather_cache_v1';
+
+/** Окна фаз вокруг рассвета и заката (минуты от полуночи). */
+const DAWN_LEAD_MINUTES = 40;
+const DAWN_TAIL_MINUTES = 55;
+const DUSK_LEAD_MINUTES = 55;
+const DUSK_TAIL_MINUTES = 45;
+
+/** Фолбэк без данных Open-Meteo: 05:30–08:00 / 08:00–18:30 / 18:30–20:30. */
+const FALLBACK_WINDOWS = {
+  dawn: [5 * 60 + 30, 8 * 60],
+  day: [8 * 60, 18 * 60 + 30],
+  dusk: [18 * 60 + 30, 20 * 60 + 30],
+};
+
+/** Мягкий таймер: фаза пересчитывается раз в 5 минут, без тяжёлых таймеров на кадр. */
+const DAY_PHASE_INTERVAL = 5 * 60 * 1000;
+
+let dayPhaseTimer = 0;
+let currentDayPhase = '';
+let lastDayPhaseEnabled = null;
+
+/** «2026-12-30T07:14» или «07:14» → минуты от полуночи; NaN, если не разобрать. */
+function parseSunMinutes(value) {
+  if (typeof value !== 'string' || !value.trim()) return NaN;
+  const match = value.trim().match(/T?(\d{2}):(\d{2})/);
+  if (!match) return NaN;
+
+  const hours = Number(match[1]);
+  const minutes = Number(match[2]);
+  if (!Number.isInteger(hours) || !Number.isInteger(minutes)) return NaN;
+  if (hours > 23 || minutes > 59) return NaN;
+
+  return hours * 60 + minutes;
+}
+
+function minutesOfDay(now) {
+  const date = now instanceof Date ? now : new Date(now);
+  const valid = !Number.isNaN(date.getTime()) ? date : new Date();
+  return valid.getHours() * 60 + valid.getMinutes();
+}
+
+/**
+ * Чистая функция фазы суток: `dawn` | `day` | `dusk` | `night`.
+ *
+ * С данными Open-Meteo (sunrise/sunset — ISO-строки):
+ *   dawn  от sunrise − 40 мин до sunrise + 55 мин;
+ *   day   от sunrise + 55 мин до sunset − 55 мин;
+ *   dusk  от sunset − 55 мин до sunset + 45 мин;
+ *   night всё остальное время.
+ *
+ * Без кэша погоды — мягкий фолбэк по часам (см. FALLBACK_WINDOWS).
+ */
+export function computeDayPhase(now = new Date(), sunriseIso = null, sunsetIso = null) {
+  const minutes = minutesOfDay(now);
+  const sunrise = parseSunMinutes(sunriseIso);
+  const sunset = parseSunMinutes(sunsetIso);
+
+  if (Number.isFinite(sunrise) && Number.isFinite(sunset) && sunset > sunrise) {
+    if (minutes >= sunrise - DAWN_LEAD_MINUTES && minutes < sunrise + DAWN_TAIL_MINUTES) return 'dawn';
+    if (minutes >= sunrise + DAWN_TAIL_MINUTES && minutes < sunset - DUSK_LEAD_MINUTES) return 'day';
+    if (minutes >= sunset - DUSK_LEAD_MINUTES && minutes < sunset + DUSK_TAIL_MINUTES) return 'dusk';
+    return 'night';
+  }
+
+  if (minutes >= FALLBACK_WINDOWS.dawn[0] && minutes < FALLBACK_WINDOWS.dawn[1]) return 'dawn';
+  if (minutes >= FALLBACK_WINDOWS.day[0] && minutes < FALLBACK_WINDOWS.day[1]) return 'day';
+  if (minutes >= FALLBACK_WINDOWS.dusk[0] && minutes < FALLBACK_WINDOWS.dusk[1]) return 'dusk';
+  return 'night';
+}
+
+/** sunrise/sunset/isDay из кэша погоды; null, если кэша ещё нет или он битый. */
+export function readSunTimes() {
+  try {
+    const raw = localStorage.getItem(WEATHER_CACHE_KEY);
+    if (!raw) return null;
+
+    const data = JSON.parse(raw)?.data;
+    if (!data || typeof data !== 'object') return null;
+
+    return {
+      sunrise: typeof data.sunrise === 'string' ? data.sunrise : '',
+      sunset: typeof data.sunset === 'string' ? data.sunset : '',
+      isDay: data.isDay === true || data.current?.isDay === true,
+    };
+  } catch (error) {
+    return null;
+  }
+}
+
+function isDayPhaseEnabled() {
+  try {
+    return getState().dayPhaseEnabled !== false;
+  } catch (error) {
+    return true;
+  }
+}
+
+/** Текущая применённая фаза (для отладки и тестов). */
+export function getDayPhase() {
+  return currentDayPhase;
+}
+
+/**
+ * Пересчитывает фазу и пишет `data-day-phase` в <html>. Слой атмосферы живёт
+ * в seasons.css и не ломает ни сезонные градиенты, ни canvas-осадки.
+ */
+export function applyDayPhase(now = new Date()) {
+  if (typeof document === 'undefined' || !document.documentElement) return currentDayPhase;
+
+  const root = document.documentElement;
+
+  if (!isDayPhaseEnabled()) {
+    if (root.dataset.dayPhase) delete root.dataset.dayPhase;
+    currentDayPhase = '';
+    return '';
+  }
+
+  const sun = readSunTimes();
+  const phase = computeDayPhase(now, sun?.sunrise, sun?.sunset);
+
+  currentDayPhase = phase;
+  if (root.dataset.dayPhase !== phase) root.dataset.dayPhase = phase;
+
+  return phase;
+}
+
+/**
+ * Запуск атмосферы: сразу при старте, при обновлении погоды (aero:weather-updated),
+ * при возврате из фона и по мягкому таймеру раз в 5 минут.
+ */
+export function initDayPhase() {
+  if (typeof document === 'undefined' || typeof window === 'undefined') return () => {};
+
+  lastDayPhaseEnabled = isDayPhaseEnabled();
+  applyDayPhase();
+
+  const refresh = () => applyDayPhase();
+
+  window.addEventListener('aero:weather-updated', refresh);
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refresh();
+    });
+  }
+
+  window.clearInterval(dayPhaseTimer);
+  dayPhaseTimer = window.setInterval(refresh, DAY_PHASE_INTERVAL);
+
+  // Настройка «Атмосфера времени суток» переключается в настройках
+  subscribe(() => {
+    const enabled = isDayPhaseEnabled();
+    if (enabled === lastDayPhaseEnabled) return;
+    lastDayPhaseEnabled = enabled;
+    applyDayPhase();
+  });
+
+  return refresh;
+}
+
 /* ===== Переключатель сезонов ===== */
 
 function renderSwitcher() {
@@ -56,6 +222,7 @@ function renderSwitcher() {
   container.addEventListener('click', (event) => {
     const button = event.target.closest('.season-switch__btn');
     if (!button) return;
+    triggerHaptic('light');
     setSeasonMode(button.dataset.season);
   });
 }
@@ -97,6 +264,9 @@ export function initSeasons() {
   setupSeasonCanvas();
   applySeason();
   startSeasonParticles();
+
+  // Реальное время суток поверх сезонов: рассвет, закат и звёздная ночь
+  initDayPhase();
 
   subscribe(() => {
     const season = getEffectiveSeason();

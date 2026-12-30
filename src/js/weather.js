@@ -218,7 +218,8 @@ async function fetchForecast(city) {
     latitude: String(city.lat),
     longitude: String(city.lon),
     current: 'temperature_2m,apparent_temperature,weather_code,wind_speed_10m,is_day',
-    daily: 'weather_code,temperature_2m_max,temperature_2m_min',
+    // sunrise/sunset нужны атмосфере времени суток (рассвет, закат, ночь)
+    daily: 'weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset',
     timezone: 'auto',
     forecast_days: '7',
     wind_speed_unit: 'ms',
@@ -243,18 +244,23 @@ function normalizeForecast(payload, city) {
   if (!Number.isFinite(temperature)) throw new Error('Некорректный ответ Open-Meteo');
 
   const dates = Array.isArray(daily.time) ? daily.time.slice(0, 7) : [];
+  const isDay = Number(current.is_day) !== 0;
 
   return {
     city: city.name,
     lat: city.lat,
     lon: city.lon,
     updatedAt: Date.now(),
+    // Атмосфера времени суток (Часть 2): ISO-строки рассвета и заката на сегодня
+    sunrise: pickSunTime(daily.sunrise),
+    sunset: pickSunTime(daily.sunset),
+    isDay,
     current: {
       temp: Math.round(temperature),
       feels: Math.round(Number(current.apparent_temperature ?? temperature)),
       code: Number(current.weather_code) || 0,
       wind: Math.round(Number(current.wind_speed_10m) || 0),
-      isDay: Number(current.is_day) !== 0,
+      isDay,
     },
     daily: dates.map((date, index) => ({
       date,
@@ -263,6 +269,13 @@ function normalizeForecast(payload, city) {
       min: Math.round(Number(daily.temperature_2m_min?.[index])),
     })).filter((day) => day.date && Number.isFinite(day.max) && Number.isFinite(day.min)),
   };
+}
+
+/** Первое валидное значение массива sunrise/sunset от Open-Meteo (ISO-строка). */
+function pickSunTime(values) {
+  if (!Array.isArray(values)) return '';
+  const first = values.find((value) => typeof value === 'string' && value.trim());
+  return first ? first.trim() : '';
 }
 
 function readCache() {

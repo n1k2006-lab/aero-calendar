@@ -18,6 +18,8 @@
     <div class="weather-overlay weather-overlay--rain"></div>
     <div class="weather-overlay weather-overlay--snow"></div>
     <div class="weather-overlay weather-overlay--fog"></div>
+    <!-- Атмосфера времени суток: тонкие мерцающие звёзды для ночной фазы -->
+    <div class="day-phase-stars" aria-hidden="true"></div>
   </div>
   <canvas id="season-canvas" aria-hidden="true"></canvas>
 
@@ -306,6 +308,35 @@
                 </details>
               </div>
             </details>
+
+            <!-- ===== Внешний вид и ощущения: атмосфера, живое стекло, haptics ===== -->
+            <div class="settings-clock" id="settings-visual">
+              <p class="settings-clock__title">Внешний вид и ощущения</p>
+              <div class="settings-toggle">
+                <div class="settings-toggle__text">
+                  <span class="field__label">Атмосфера времени суток</span>
+                  <p class="settings-note">Рассвет, закат и звёздная ночь поверх сезонов: время рассвета и заката берётся из Open-Meteo.</p>
+                </div>
+                <button type="button" class="aero-switch" id="visual-day-phase" role="switch" aria-checked="true"
+                  aria-label="Атмосфера времени суток"></button>
+              </div>
+              <div class="settings-toggle">
+                <div class="settings-toggle__text">
+                  <span class="field__label">Живое стекло (блики при наклоне)</span>
+                  <p class="settings-note">Мягкий белый блик на панелях следует за наклоном телефона — тонко и почти незаметно.</p>
+                </div>
+                <button type="button" class="aero-switch" id="visual-live-glass" role="switch" aria-checked="true"
+                  aria-label="Живое стекло (блики при наклоне)"></button>
+              </div>
+              <div class="settings-toggle">
+                <div class="settings-toggle__text">
+                  <span class="field__label">Тактильный отклик (вибрация)</span>
+                  <p class="settings-note">Короткий отклик при переключении вкладок, тумблеров и старте диктовки.</p>
+                </div>
+                <button type="button" class="aero-switch" id="visual-haptics" role="switch" aria-checked="true"
+                  aria-label="Тактильный отклик (вибрация)"></button>
+              </div>
+            </div>
 
             <div class="settings-toggle">
               <div class="settings-toggle__text">

@@ -30,6 +30,15 @@
 
   --aero-transition: 220ms cubic-bezier(0.22, 1, 0.36, 1);
   --dock-height: 74px;
+
+  /* ===== «Живое стекло» (Часть 2) =====
+     gyro-glass.js перезаписывает эти переменные наклонам гироскопа
+     или указателя; значения по умолчанию — статичный мягкий блик. */
+  --glass-tilt-x: 0;
+  --glass-tilt-y: 0;
+  --glass-glare-x: 30%;
+  --glass-glare-y: 15%;
+  --glass-angle: 135deg;
 }
 
 /* ===== Сброс и база ===== */
@@ -115,11 +124,13 @@ svg {
   will-change: opacity;
 }
 
-/* Лёгкая виньетка, чтобы текст на стекле читался на любом сезоне */
+/* Лёгкая виньетка, чтобы текст на стекле читался на любом сезоне.
+   z-index выше атмосферного слоя времени суток (seasons.css). */
 .seasons-backdrop::after {
   content: '';
   position: absolute;
   inset: 0;
+  z-index: 3;
   background: radial-gradient(125% 95% at 50% -10%, transparent 38%, rgba(3, 10, 18, 0.55) 100%);
 }
 
@@ -149,15 +160,44 @@ svg {
   color: var(--aero-text);
 }
 
-/* Глянцевый блик в верхней трети панели */
-.aero-panel::before {
+/* Глянцевый блик в верхней трети панели.
+   Позицию мягкого белого пятна задаёт gyro-glass.js через --glass-glare-x/y:
+   блик «живёт» при наклоне телефона, но остаётся едва заметным. */
+.aero-panel::before,
+.glass-card::before {
   content: '';
   position: absolute;
   inset: 0 0 auto 0;
   height: 42%;
   border-radius: inherit;
-  background: var(--aero-gloss);
+  background:
+    radial-gradient(
+      88% 118% at var(--glass-glare-x) var(--glass-glare-y),
+      rgba(255, 255, 255, 0.36) 0%,
+      rgba(255, 255, 255, 0.1) 32%,
+      rgba(255, 255, 255, 0) 62%
+    ),
+    var(--aero-gloss);
   opacity: 0.8;
+  pointer-events: none;
+}
+
+/* Тонкая диагональная грань стекла: угол следует за наклоном (--glass-angle) */
+.aero-panel::after,
+.glass-card::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: linear-gradient(
+    var(--glass-angle),
+    rgba(255, 255, 255, 0.15) 0%,
+    rgba(255, 255, 255, 0.04) 26%,
+    rgba(255, 255, 255, 0) 52%,
+    rgba(255, 255, 255, 0.05) 78%,
+    rgba(255, 255, 255, 0.1) 100%
+  );
+  opacity: 0.45;
   pointer-events: none;
 }
 
@@ -3002,6 +3042,22 @@ body.has-voice {
   z-index: 1;
   width: 24px;
   height: 24px;
+}
+
+/* Живой блик сферы: то же белое пятно, что и у панелей, но круглое */
+.dock__orb-glass::after {
+  content: '';
+  position: absolute;
+  inset: -18%;
+  border-radius: 50%;
+  background: radial-gradient(
+    44% 44% at var(--glass-glare-x) var(--glass-glare-y),
+    rgba(255, 255, 255, 0.5) 0%,
+    rgba(255, 255, 255, 0.12) 42%,
+    rgba(255, 255, 255, 0) 72%
+  );
+  opacity: 0.55;
+  pointer-events: none;
 }
 
 .dock__orb:hover .dock__orb-glass {

@@ -12,6 +12,7 @@
     "test:voice": "node scripts/voice-smoke-test.mjs",
     "test:local": "node scripts/local-parser-test.mjs",
     "test:news": "node scripts/news-smoke-test.mjs",
+    "test:visual": "node scripts/visual-smoke-test.mjs",
     "test:widget": "node scripts/widget-smoke-test.mjs"
   },
   "devDependencies": {

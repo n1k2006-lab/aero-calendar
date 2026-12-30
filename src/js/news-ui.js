@@ -15,6 +15,7 @@ import { DEFAULT_NEWS_FEEDS, NEWS_CATEGORY_IDS, getState, subscribe } from './st
 import { getFreshNews, withTimeout } from './news.js';
 import { askAiTextDirect } from './ai-assistant.js';
 import { isSpeaking, speak, stopSpeaking } from './voice.js';
+import { triggerHaptic } from './haptics.js';
 
 /* ===== Константы ===== */
 
@@ -130,6 +131,8 @@ function bindEvents() {
     const next = chip.dataset.newsFilter || 'all';
     if (next === activeFilter) return;
 
+    // Лёгкий отклик на чипс-фильтр категории
+    triggerHaptic('light');
     activeFilter = next;
     renderFilters();
     // Фильтрация мгновенная: сеть не трогаем

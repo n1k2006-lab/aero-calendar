@@ -127,3 +127,182 @@ body.weather-fog .weather-overlay--fog {
     background-position: 46px 92px;
   }
 }
+
+/* =========================================================
+   Реальное время суток (Часть 2): атмосфера поверх сезонов
+   Слои не трогают сезонные градиенты и canvas-осадки — только
+   добавляют мягкий свет сверху и звёздное небо ночью.
+   ========================================================= */
+
+/*
+ * Числовые переменные фаз: @property разрешает плавную анимацию чисел
+ * (Chrome/WebView 85+). Без поддержки @property фазы просто сменятся
+ * мгновенно — вёрстка и читаемость не ломаются.
+ */
+@property --aero-phase-dawn {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --aero-phase-day {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --aero-phase-dusk {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --aero-phase-night {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+@property --aero-phase-stars {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+html {
+  --aero-phase-dawn: 0;
+  --aero-phase-day: 0;
+  --aero-phase-dusk: 0;
+  --aero-phase-night: 0;
+  --aero-phase-stars: 0;
+  transition:
+    --aero-phase-dawn 900ms ease,
+    --aero-phase-day 900ms ease,
+    --aero-phase-dusk 900ms ease,
+    --aero-phase-night 900ms ease,
+    --aero-phase-stars 1200ms ease;
+}
+
+html[data-day-phase='dawn'] {
+  --aero-phase-dawn: 1;
+}
+
+/* День: чистое прозрачное стекло — только лёгкий свет сверху, без затемнения */
+html[data-day-phase='day'] {
+  --aero-phase-day: 1;
+}
+
+html[data-day-phase='dusk'] {
+  --aero-phase-dusk: 1;
+}
+
+html[data-day-phase='night'] {
+  --aero-phase-night: 1;
+  --aero-phase-stars: 1;
+}
+
+/*
+ * Атмосферный слой: живёт внутри .seasons-backdrop (z-index: -3), поэтому
+ * панели и карточки остаются над ним, а сезонные градиенты — под ним.
+ * Интенсивность каждой фазы — множитель в rgba(), без скачков яркости.
+ */
+.seasons-backdrop::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    /* Рассвет: нежное розово-персиковое свечение у горизонта сверху */
+    linear-gradient(
+      180deg,
+      rgba(255, 168, 150, calc(0.34 * var(--aero-phase-dawn))) 0%,
+      rgba(255, 205, 176, calc(0.2 * var(--aero-phase-dawn))) 24%,
+      rgba(255, 226, 200, calc(0.07 * var(--aero-phase-dawn))) 50%,
+      rgba(255, 236, 216, 0) 74%
+    ),
+    /* Закат: тёплый янтарно-медный градиент и мягкий контраст у нижней кромки */
+    linear-gradient(
+      180deg,
+      rgba(255, 198, 122, calc(0.32 * var(--aero-phase-dusk))) 0%,
+      rgba(255, 146, 86, calc(0.22 * var(--aero-phase-dusk))) 30%,
+      rgba(146, 72, 40, calc(0.16 * var(--aero-phase-dusk))) 72%,
+      rgba(58, 26, 16, calc(0.28 * var(--aero-phase-dusk))) 100%
+    ),
+    /* Ночь: глубокое ночное небо поверх сезона */
+    linear-gradient(
+      180deg,
+      rgba(4, 10, 22, calc(0.42 * var(--aero-phase-night))) 0%,
+      rgba(4, 10, 22, calc(0.36 * var(--aero-phase-night))) 62%,
+      rgba(2, 6, 14, calc(0.46 * var(--aero-phase-night))) 100%
+    ),
+    /* День: прозрачное дневное стекло, максимум — едва заметный свет */
+    linear-gradient(
+      180deg,
+      rgba(255, 255, 255, calc(0.06 * var(--aero-phase-day))) 0%,
+      rgba(255, 255, 255, 0) 46%
+    );
+}
+
+/* Тонкие мерцающие звёзды: чистый CSS, без canvas и картинок */
+.day-phase-stars {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  opacity: calc(var(--aero-phase-stars) * 0.92);
+  transition: opacity 1200ms ease;
+}
+
+.day-phase-stars::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background-image:
+    radial-gradient(1.7px 1.7px at 7% 12%, rgba(255, 255, 255, 0.92), transparent 100%),
+    radial-gradient(1.2px 1.2px at 16% 28%, rgba(226, 241, 255, 0.8), transparent 100%),
+    radial-gradient(1.5px 1.5px at 24% 8%, rgba(255, 255, 255, 0.7), transparent 100%),
+    radial-gradient(1.1px 1.1px at 31% 20%, rgba(214, 234, 255, 0.78), transparent 100%),
+    radial-gradient(1.8px 1.8px at 39% 6%, rgba(255, 255, 255, 0.86), transparent 100%),
+    radial-gradient(1.2px 1.2px at 45% 24%, rgba(232, 244, 255, 0.72), transparent 100%),
+    radial-gradient(1.6px 1.6px at 53% 11%, rgba(255, 255, 255, 0.82), transparent 100%),
+    radial-gradient(1.1px 1.1px at 61% 27%, rgba(219, 238, 255, 0.7), transparent 100%),
+    radial-gradient(1.9px 1.9px at 68% 7%, rgba(255, 255, 255, 0.9), transparent 100%),
+    radial-gradient(1.3px 1.3px at 75% 19%, rgba(230, 243, 255, 0.74), transparent 100%),
+    radial-gradient(1.5px 1.5px at 82% 13%, rgba(255, 255, 255, 0.8), transparent 100%),
+    radial-gradient(1.2px 1.2px at 90% 30%, rgba(222, 240, 255, 0.68), transparent 100%),
+    radial-gradient(1.4px 1.4px at 95% 9%, rgba(255, 255, 255, 0.76), transparent 100%),
+    radial-gradient(1.1px 1.1px at 12% 44%, rgba(226, 242, 255, 0.58), transparent 100%),
+    radial-gradient(1.3px 1.3px at 58% 38%, rgba(255, 255, 255, 0.6), transparent 100%),
+    radial-gradient(1px 1px at 86% 46%, rgba(222, 240, 255, 0.54), transparent 100%),
+    radial-gradient(1.6px 1.6px at 34% 36%, rgba(255, 255, 255, 0.62), transparent 100%),
+    radial-gradient(1px 1px at 71% 52%, rgba(232, 244, 255, 0.46), transparent 100%);
+  background-repeat: no-repeat;
+  animation: aeroStarsTwinkle 12s ease-in-out infinite alternate;
+  will-change: opacity;
+}
+
+@keyframes aeroStarsTwinkle {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    transition: none;
+  }
+
+  .day-phase-stars {
+    transition: none;
+  }
+
+  .day-phase-stars::before {
+    animation: none;
+    opacity: 0.85;
+    will-change: auto;
+  }
+}

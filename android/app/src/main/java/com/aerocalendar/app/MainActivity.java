@@ -22,10 +22,11 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
-        // Локальные плагины «Часы» и «AeroWidget» регистрируем строго до super.onCreate(),
+        // Локальные плагины «Часы», «AeroWidget» и «AeroHaptics» регистрируем строго до super.onCreate(),
         // иначе мост не увидит их в списке плагинов.
         registerPlugin(SystemAlarmPlugin.class);
         registerPlugin(AeroWidgetPlugin.class);
+        registerPlugin(AeroHapticsPlugin.class);
 
         // Клик по виджету может прийти до загрузки JS — контекст нужен заранее
         AeroWidgetPlugin.setAppContext(getApplicationContext());

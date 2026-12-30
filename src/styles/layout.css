@@ -204,6 +204,27 @@ html.is-native .app-header {
   animation: aeroFadeUp 420ms ease both;
 }
 
+/*
+ * Плавный вход активной вкладки (Часть 2): короткая GPU-анимация на
+ * opacity + transform, поэтому переключение дока не даёт лагов.
+ * Класс ставит main.js setView() и снимает через 260 мс.
+ */
+.view.is-active.view--entering {
+  animation: aeroViewEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: opacity, transform;
+}
+
+@keyframes aeroViewEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .view--single.is-active {
   grid-template-columns: minmax(0, 1fr);
 }
@@ -540,6 +561,11 @@ body[data-view='news'] .app-main {
 
 /* ===== Уважение к системным настройкам движения ===== */
 @media (prefers-reduced-motion: reduce) {
+  .view.is-active.view--entering {
+    animation: none;
+    will-change: auto;
+  }
+
   *,
   *::before,
   *::after {

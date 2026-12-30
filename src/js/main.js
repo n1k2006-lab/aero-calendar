@@ -20,6 +20,7 @@ import {
   setApiKey,
   setClockSettings,
   setNewsSettings,
+  setVisualSettings,
   subscribe,
   todayISO,
 } from './state.js';
@@ -32,6 +33,8 @@ import { detectVoiceBackend, getRussianVoices, initVoice, onVoicesChanged, refre
 import { clearNewsCache, getFreshNews } from './news.js';
 import { initNewsFeed } from './news-ui.js';
 import { initWidgetBridge } from './widget-bridge.js';
+import { triggerHaptic } from './haptics.js';
+import { initGyroGlass } from './gyro-glass.js';
 
 const WEEKDAYS_FULL = [
   'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье',
@@ -48,6 +51,9 @@ const VIEWS = ['calendar', 'alarms', 'news', 'ai', 'settings'];
 
 function init() {
   initNativeShell();
+  // «Живое стекло»: блики панелей реагируют на наклон устройства или указатель
+  initGyroGlass();
+  initHaptics();
   initSeasons();
   initWeather();
   initCalendar();
@@ -63,6 +69,19 @@ function init() {
 
   // Виджет рабочего стола: микрофон и тело виджета открывают нужную вкладку
   initWidgetBridge({ onAction: (action) => handleWidgetAction(action, setView) });
+}
+
+/* ===== Тактильный отклик ===== */
+
+/**
+ * Делегированный отклик для всех тумблеров (.aero-switch): настройки ИИ,
+ * системные «Часы», категории RSS и блок «Внешний вид и ощущения».
+ * Собственные обработчики тумблеров при этом работают как раньше.
+ */
+function initHaptics() {
+  document.addEventListener('click', (event) => {
+    if (event.target.closest('.aero-switch')) triggerHaptic('medium');
+  });
 }
 
 /* ===== Действия нативного виджета (клик по сфере микрофона / телу) ===== */
@@ -185,6 +204,16 @@ function initDock() {
       panel.hidden = !active;
     });
 
+    // Плавный вход активной вкладки: короткая GPU-анимация без лагов
+    const activePanel = panels.find((panel) => panel.dataset.viewPanel === target && !panel.hidden);
+    if (activePanel) {
+      activePanel.classList.remove('view--entering');
+      // Принудительный reflow перезапускает анимацию при повторном переключении
+      void activePanel.offsetWidth;
+      activePanel.classList.add('view--entering');
+      window.setTimeout(() => activePanel.classList.remove('view--entering'), 260);
+    }
+
     buttons.forEach((button) => {
       const active = button.dataset.view === target;
       button.classList.toggle('is-active', active);
@@ -209,7 +238,10 @@ function initDock() {
 
   dock.addEventListener('click', (event) => {
     const button = event.target.closest('[data-view]');
-    if (button) setView(button.dataset.view);
+    if (!button) return;
+    // Центральная Aero-сфера «Новости» — более ощутимый отклик, вкладки — лёгкий
+    triggerHaptic(button.classList.contains('dock__orb') ? 'medium' : 'light');
+    setView(button.dataset.view);
   });
 
   setupSmartMic(dock, setView, () => {
@@ -246,6 +278,8 @@ function setupSmartMic(dock, setView, getActiveView) {
 
   const clearTimer = () => window.clearTimeout(longPressTimer);
   const startDictation = () => {
+    // Старт диктовки — самый ощутимый тактильный отклик
+    triggerHaptic('heavy');
     setView('ai');
     // Голосовой модуль подписан на это событие и запускает STT
     document.dispatchEvent(new CustomEvent('aero:ai-mic', { detail: { source: 'dock' } }));
@@ -311,6 +345,10 @@ function initSettingsForm() {
   const testButton = form.querySelector('#ai-test-connection');
   const useSystemClockSwitch = form.querySelector('#use-system-clock');
   const skipUiSwitch = form.querySelector('#system-clock-skip-ui');
+  // Внешний вид и ощущения (Часть 2): атмосфера, живое стекло, тактильный отклик
+  const dayPhaseSwitch = form.querySelector('#visual-day-phase');
+  const liveGlassSwitch = form.querySelector('#visual-live-glass');
+  const hapticsSwitch = form.querySelector('#visual-haptics');
   const resetButton = document.querySelector('#reset-data');
   const statusEl = document.querySelector('#settings-status');
   const newsSwitches = {
@@ -421,6 +459,14 @@ function initSettingsForm() {
     offlineParserSwitch.setAttribute('aria-checked', String(getState().aiOfflineParser !== false));
   };
 
+  // Атмосфера времени суток, живое стекло и тактильный отклик
+  const syncVisualSwitches = () => {
+    const state = getState();
+    dayPhaseSwitch?.setAttribute('aria-checked', String(state.dayPhaseEnabled !== false));
+    liveGlassSwitch?.setAttribute('aria-checked', String(state.liveGlassEnabled !== false));
+    hapticsSwitch?.setAttribute('aria-checked', String(state.hapticsEnabled !== false));
+  };
+
   // Поля, которые пользователь уже правил, не перезаписываем из state.js:
   // иначе введённые Base URL и модель затираются старыми значениями.
   const canFill = (input) => Boolean(
@@ -473,6 +519,7 @@ function initSettingsForm() {
     syncClockSwitches();
     syncNativePopupSwitch();
     syncOfflineParserSwitch();
+    syncVisualSwitches();
     syncPresetChips();
     syncNewsSwitches();
     renderNewsUrls();
@@ -662,6 +709,34 @@ function initSettingsForm() {
     showStatus(next
       ? 'Офлайн-парсер включён — таймеры и будильники срабатывают мгновенно'
       : 'Офлайн-парсер выключен — все команды уходят в ИИ');
+  });
+
+  // ===== Внешний вид и ощущения =====
+  // Тумблеры сохраняются сразу: эффект виден мгновенно, без кнопки «Сохранить»
+
+  dayPhaseSwitch?.addEventListener('click', () => {
+    const next = getState().dayPhaseEnabled === false;
+    setVisualSettings({ dayPhaseEnabled: next });
+    syncVisualSwitches();
+    showStatus(next
+      ? 'Атмосфера времени суток включена — рассвет, закат и звёздная ночь'
+      : 'Атмосфера времени суток выключена — остаётся только сезонный фон');
+  });
+
+  liveGlassSwitch?.addEventListener('click', () => {
+    const next = getState().liveGlassEnabled === false;
+    setVisualSettings({ liveGlassEnabled: next });
+    syncVisualSwitches();
+    showStatus(next
+      ? 'Живое стекло включено — наклоните телефон'
+      : 'Живое стекло выключено — блики статичны');
+  });
+
+  hapticsSwitch?.addEventListener('click', () => {
+    const next = getState().hapticsEnabled === false;
+    setVisualSettings({ hapticsEnabled: next });
+    syncVisualSwitches();
+    showStatus(next ? 'Тактильный отклик включён' : 'Тактильный отклик выключен');
   });
 
   // ===== RSS-новости и утренний брифинг =====

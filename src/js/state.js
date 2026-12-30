@@ -219,6 +219,12 @@ export function createDefaultState() {
     useSystemClock: true,
     // Тихая установка по умолчанию выключена: «Часы» открываются, чтобы было видно результат
     systemClockSkipUi: false,
+    // Атмосфера времени суток поверх сезонов: рассвет, закат и звёздная ночь
+    dayPhaseEnabled: true,
+    // «Живое стекло»: блики на панелях мягко реагируют на наклон устройства
+    liveGlassEnabled: true,
+    // Тактильный отклик: нативный performHapticFeedback или navigator.vibrate
+    hapticsEnabled: true,
     events: [
       // Тестовые события на сегодня — для проверки вёрстки на этапе 1
       {
@@ -400,6 +406,11 @@ function normalizeState(raw) {
     // а тихая установка выключена (экран «Часов» открывается как подтверждение)
     useSystemClock: raw.useSystemClock !== false,
     systemClockSkipUi: raw.systemClockSkipUi === true,
+    // Миграция: в старых сохранениях полей нет — атмосфера, живое стекло
+    // и тактильный отклик включены по умолчанию
+    dayPhaseEnabled: raw.dayPhaseEnabled !== false,
+    liveGlassEnabled: raw.liveGlassEnabled !== false,
+    hapticsEnabled: raw.hapticsEnabled !== false,
     events: Array.isArray(raw.events) ? raw.events.map(normalizeEvent) : [],
     alarms: Array.isArray(raw.alarms) ? raw.alarms.map(normalizeAlarm) : [],
   };
@@ -560,6 +571,18 @@ export function setClockSettings({ useSystemClock, systemClockSkipUi } = {}) {
     if (typeof useSystemClock === 'boolean') draft.useSystemClock = useSystemClock;
     if (typeof systemClockSkipUi === 'boolean') draft.systemClockSkipUi = systemClockSkipUi;
   }, { type: 'clock-settings' });
+}
+
+/**
+ * Внешний вид и ощущения: атмосфера времени суток, «живое стекло» от гироскопа
+ * и тактильный отклик. Все три переключателя по умолчанию включены.
+ */
+export function setVisualSettings({ dayPhaseEnabled, liveGlassEnabled, hapticsEnabled } = {}) {
+  return commit((draft) => {
+    if (typeof dayPhaseEnabled === 'boolean') draft.dayPhaseEnabled = dayPhaseEnabled;
+    if (typeof liveGlassEnabled === 'boolean') draft.liveGlassEnabled = liveGlassEnabled;
+    if (typeof hapticsEnabled === 'boolean') draft.hapticsEnabled = hapticsEnabled;
+  }, { type: 'visual-settings' });
 }
 
 /**

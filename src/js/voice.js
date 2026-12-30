@@ -21,6 +21,7 @@
 import { getEventsByDate, getState, parseISODate, todayISO } from './state.js';
 import { describeWeather, getWeather } from './weather.js';
 import { askAssistant } from './ai-assistant.js';
+import { triggerHaptic } from './haptics.js';
 
 /* ===== Константы ===== */
 
@@ -500,6 +501,9 @@ export function startListening() {
     notifyStatus(VOICE_ERRORS.unsupported, { error: true, hold: 8000 });
     return false;
   }
+
+  // Старт диктовки: самый ощутимый тактильный отклик (heavy)
+  triggerHaptic('heavy');
 
   finalTranscript = '';
   interimTranscript = '';
