@@ -40,13 +40,15 @@ import {
 import { describeWeather, getWeather } from './weather.js';
 import { SEASON_TITLES } from './seasons.js';
 import { isSpeaking, speak, stopSpeaking } from './voice.js';
+import { formatTimerDuration, startTimer } from './alarms.js';
 
 /** Краткая схема контракта — используется в подсказках интерфейса. */
 export const ASSISTANT_CONTRACT = `{
   "reply": "текст для озвучки",
   "actions": [
     { "type": "add_event", "data": { "title": "…", "date": "YYYY-MM-DD", "time": "HH:MM", "eventType": "event | reminder", "notes": "" } },
-    { "type": "add_alarm", "data": { "time": "HH:MM", "label": "…", "days": [1,2,3,4,5], "date": null, "melody": "crystal | aero | soft | chime" } }
+    { "type": "add_alarm", "data": { "time": "HH:MM", "label": "…", "days": [1,2,3,4,5], "date": null, "melody": "crystal | aero | soft | chime" } },
+    { "type": "set_timer", "data": { "seconds": 900, "label": "Проверить духовку" } }
   ]
 }`;
 
@@ -650,6 +652,7 @@ function buildSystemPrompt() {
     '{ "type": "update_alarm", "id": "…", "data": { "time": "HH:MM", "label": "…", "days": [ ... ], "date": null, "enabled": true } }',
     '{ "type": "toggle_alarm", "id": "…", "enabled": false }',
     '{ "type": "delete_alarm", "id": "…" }',
+    '{ "type": "set_timer", "data": { "seconds": 900, "label": "Проверить духовку" } }',
     '{ "type": "navigate_date", "date": "YYYY-MM-DD" }',
     '{ "type": "set_season", "mode": "auto" | "winter" | "spring" | "summer" | "autumn" }',
     '',
@@ -671,6 +674,12 @@ function buildSystemPrompt() {
     '- Для будильника либо дни повторения (days), либо конкретная дата (date): если заданы дни, date = null;',
     '- Мелодии: crystal (хрустальный звон), aero (утренний), soft (мягкий аккорд), chime (чёткий сигнал);',
     '- Создавай действия только по прямой просьбе пользователя, не «на будущее».',
+    '',
+    'ПРАВИЛА ТАЙМЕРОВ (действие set_timer):',
+    '- «поставь таймер на 15 минут», «засеки 15 минут», «таймер на 1 час 30 минут» → set_timer;',
+    '- seconds — целое число секунд от 1 до 86400: 1 минута = 60, 1 час = 3600;',
+    '- label — короткое описание из фразы пользователя («проверить духовку»), без кавычек и эмодзи;',
+    '- таймер — это не будильник и не напоминание: не дублируй его через add_alarm или add_event.',
     '',
     'ПОВЕДЕНИЕ:',
     '- Если пользователь просто спрашивает про расписание, погоду или советует — actions: [] и reply строго по реальным данным ниже;',
@@ -891,6 +900,24 @@ function validateActions(rawActions) {
       continue;
     }
 
+    if (type === 'set_timer') {
+      const rawSeconds = data.seconds ?? raw.seconds;
+      const rawMinutes = data.minutes ?? raw.minutes;
+      if (rawSeconds === undefined && rawMinutes === undefined) continue;
+
+      const seconds = Math.round(rawSeconds !== undefined ? Number(rawSeconds) : Number(rawMinutes) * 60);
+      if (!Number.isInteger(seconds) || seconds < 1 || seconds > 86400) continue;
+
+      result.push({
+        type,
+        data: {
+          seconds,
+          label: clampText(data.label ?? raw.label, 80) || 'Таймер',
+        },
+      });
+      continue;
+    }
+
     if (type === 'set_season') {
       const mode = typeof raw.mode === 'string' ? raw.mode.trim() : data.mode;
       if (!SEASON_MODES.includes(mode)) continue;
@@ -933,8 +960,9 @@ function alarmSchedule(alarm) {
 /**
  * Применяет валидированные действия через методы state.js.
  * Возвращает бейджи для пузыря ответа и количество изменений данных.
+ * Асинхронная из-за таймеров: на Android они уходят в системные «Часы».
  */
-function applyActions(actions) {
+async function applyActions(actions) {
   const badges = [];
   let changes = 0;
 
@@ -1015,6 +1043,18 @@ function applyActions(actions) {
       removeAlarm(action.id);
       badges.push(`🗑️ Будильник удалён: ${existing.time} · ${existing.label}`);
       changes += 1;
+      continue;
+    }
+
+    if (action.type === 'set_timer') {
+      const started = await startTimer({
+        seconds: action.data.seconds,
+        label: action.data.label,
+      });
+      const note = action.data.label && action.data.label !== 'Таймер' ? ` · ${action.data.label}` : '';
+      badges.push(started.ok
+        ? `⏱ Таймер ${formatTimerDuration(action.data.seconds)}${note}`
+        : '⚠️ Не удалось запустить таймер');
       continue;
     }
 
@@ -1158,7 +1198,7 @@ export async function askAssistant(text, { fromVoice = false } = {}) {
 
   const reply = sanitizeReply(payload.reply) || 'Готово.';
   const actions = validateActions(payload.actions);
-  const applied = actions.length ? applyActions(actions) : { badges: [], changes: 0 };
+  const applied = actions.length ? await applyActions(actions) : { badges: [], changes: 0 };
 
   const entry = pushMessage({
     role: 'assistant',

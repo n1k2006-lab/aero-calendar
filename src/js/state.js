@@ -64,6 +64,10 @@ export function createDefaultState() {
     aiAutoSpeak: false,
     aiSpeechRate: DEFAULT_AI_SPEECH_RATE,
     aiVoiceUri: '',
+    // Системные «Часы» Android: будильники и таймеры уходят в нативное приложение
+    useSystemClock: true,
+    // Тихая установка: не открывать экран «Часов» после добавления сигнала
+    systemClockSkipUi: true,
     events: [
       // Тестовые события на сегодня — для проверки вёрстки на этапе 1
       {
@@ -177,6 +181,9 @@ function normalizeState(raw) {
     aiAutoSpeak: Boolean(raw.aiAutoSpeak),
     aiSpeechRate: normalizeSpeechRate(raw.aiSpeechRate),
     aiVoiceUri: typeof raw.aiVoiceUri === 'string' ? raw.aiVoiceUri.trim() : '',
+    // Миграция: в старых сохранениях полей нет — считаем, что системные «Часы» включены
+    useSystemClock: raw.useSystemClock !== false,
+    systemClockSkipUi: raw.systemClockSkipUi !== false,
     events: Array.isArray(raw.events) ? raw.events.map(normalizeEvent) : [],
     alarms: Array.isArray(raw.alarms) ? raw.alarms.map(normalizeAlarm) : [],
   };
@@ -286,6 +293,20 @@ export function setAiSettings({ baseUrl, model, autoSpeak, speechRate, voiceUri 
     if (speechRate !== undefined) draft.aiSpeechRate = normalizeSpeechRate(speechRate);
     if (typeof voiceUri === 'string') draft.aiVoiceUri = voiceUri.trim();
   }, { type: 'ai-settings' });
+}
+
+/**
+ * Восстанавливает снимок событий и будильников (кнопка «Отменить изменения» ИИ).
+ * Проходит через commit(), поэтому данные сразу сохраняются и UI перерисовывается.
+/**
+ * Системные «Часы» Android: отправлять ли будильники и таймеры в нативное
+ * приложение и ставить их тихо, без открытия экрана «Часов».
+ */
+export function setClockSettings({ useSystemClock, systemClockSkipUi } = {}) {
+  return commit((draft) => {
+    if (typeof useSystemClock === 'boolean') draft.useSystemClock = useSystemClock;
+    if (typeof systemClockSkipUi === 'boolean') draft.systemClockSkipUi = systemClockSkipUi;
+  }, { type: 'clock-settings' });
 }
 
 /**

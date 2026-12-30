@@ -369,6 +369,87 @@ state.setAiSettings({ baseUrl: 'ftp://bad.host', model: 'модель с про�
 check('невалидный URL → дефолт', state.getState().aiBaseUrl === CUSTOM_BASE_URL, state.getState().aiBaseUrl);
 check('невалидная модель → дефолт', state.getState().aiModel === CUSTOM_MODEL, state.getState().aiModel);
 
+/* ===== Тест 8: таймеры и системные «Часы» Android ===== */
+
+console.log('\nТест 8 — set_timer и настройки системных «Часов»');
+
+state.resetState();
+state.setApiKey('sk-test-key');
+
+nextResponse = okResponse(JSON.stringify({
+  reply: 'Таймер на 15 минут запущен.',
+  actions: [{ type: 'set_timer', data: { seconds: 900, label: 'Проверить духовку' } }],
+}));
+
+const timerResult = await assistant.askAssistant('поставь таймер на 15 минут — проверить духовку');
+
+check('set_timer: ответ ok', timerResult.ok === true, JSON.stringify(timerResult));
+check(
+  'set_timer: секунды 900 сохранены',
+  timerResult.actions.length === 1 && timerResult.actions[0].data.seconds === 900,
+  JSON.stringify(timerResult.actions),
+);
+check(
+  'set_timer: бейдж «⏱ Таймер 15 мин · Проверить духовку»',
+  timerResult.badges.some((badge) => badge.includes('⏱ Таймер 15 мин') && badge.includes('Проверить духовку')),
+  JSON.stringify(timerResult.badges),
+);
+check('set_timer: данные календаря не менялись', timerResult.changes === 0, String(timerResult.changes));
+check('set_timer: будильник не создан', state.getState().alarms.length === 0, String(state.getState().alarms.length));
+
+// Некорректные длительности отбрасываются, minutes переводится в секунды
+nextResponse = okResponse(JSON.stringify({
+  reply: 'Проверяю таймеры.',
+  actions: [
+    { type: 'set_timer', data: { seconds: 0, label: 'Ноль' } },
+    { type: 'set_timer', data: { seconds: -10, label: 'Минус' } },
+    { type: 'set_timer', data: { seconds: 86401, label: 'Слишком долго' } },
+    { type: 'set_timer', data: { minutes: 5, label: 'Пять минут' } },
+  ],
+}));
+
+const invalidTimers = await assistant.askAssistant('поставь таймер');
+check('seconds <= 0 и > 86400 отброшены', invalidTimers.actions.length === 1, JSON.stringify(invalidTimers.actions));
+check('minutes 5 → 300 секунд', invalidTimers.actions[0]?.data?.seconds === 300, JSON.stringify(invalidTimers.actions[0]));
+
+const timerPrompt = systemPromptOf(lastRequest);
+check('в промпте есть контракт set_timer', timerPrompt.includes('set_timer'));
+check('в промпте правило про лимит 86400', timerPrompt.includes('86400'));
+
+// Настройки системных «Часов»: дефолты, сохранение и миграция
+state.resetState();
+check('useSystemClock по умолчанию включён', state.getState().useSystemClock === true, String(state.getState().useSystemClock));
+check('systemClockSkipUi по умолчанию включён', state.getState().systemClockSkipUi === true, String(state.getState().systemClockSkipUi));
+
+state.setClockSettings({ useSystemClock: false, systemClockSkipUi: false });
+check(
+  'setClockSettings сохраняет оба поля',
+  state.getState().useSystemClock === false && state.getState().systemClockSkipUi === false,
+  JSON.stringify(state.getState()),
+);
+
+const clockStored = JSON.parse(storage.get('aero_calendar_v1'));
+check('useSystemClock в localStorage', clockStored.useSystemClock === false, String(clockStored.useSystemClock));
+check('systemClockSkipUi в localStorage', clockStored.systemClockSkipUi === false, String(clockStored.systemClockSkipUi));
+
+const clockReloaded = await import('../src/js/state.js?reload=clock-settings');
+check(
+  'после перезагрузки настройки «Часов» не сброшены',
+  clockReloaded.getState().useSystemClock === false && clockReloaded.getState().systemClockSkipUi === false,
+  JSON.stringify({
+    useSystemClock: clockReloaded.getState().useSystemClock,
+    systemClockSkipUi: clockReloaded.getState().systemClockSkipUi,
+  }),
+);
+
+// Миграция старого сохранения: полей нет — системные «Часы» включаются
+storage.set('aero_calendar_v1', JSON.stringify({ events: [], alarms: [] }));
+const migrated = await import('../src/js/state.js?reload=clock-migration');
+check('миграция: useSystemClock = true', migrated.getState().useSystemClock === true, String(migrated.getState().useSystemClock));
+check('миграция: systemClockSkipUi = true', migrated.getState().systemClockSkipUi === true, String(migrated.getState().systemClockSkipUi));
+
+state.resetState();
+
 /* ===== Итог ===== */
 
 console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);

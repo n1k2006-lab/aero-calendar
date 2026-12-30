@@ -16,6 +16,13 @@ import {
   updateEvent,
 } from './state.js';
 import { closeModal, openModal } from './modal.js';
+import {
+  isSystemAlarmSupported,
+  openSystemAlarms,
+  openSystemTimers,
+  setSystemAlarm,
+  setSystemTimer,
+} from './system-alarm.js';
 
 export const ALARM_MELODIES = [
   { id: 'crystal', title: 'Хрустальный звон' },
@@ -51,6 +58,8 @@ const ICONS = {
   bell: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8" /><path d="M10.3 21a2 2 0 0 0 3.4 0" /></svg>',
   play: '<svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5-12-7.5Z" /></svg>',
   bellLarge: '<svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 8-3 8h18s-3-1-3-8" /><path d="M10.3 21a2 2 0 0 0 3.4 0" /></svg>',
+  timer: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8" /><path d="M12 9v4l2.5 2" /><path d="M9 2h6" /></svg>',
+  clock: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>',
 };
 
 /* ===== Мелодии: ноты, длительности, громкость ===== */
@@ -121,6 +130,32 @@ let localNotificationsPromise = null;
 const snoozes = new Map();
 const fired = new Map();
 
+/* ===== Таймеры и системные «Часы» Android ===== */
+
+const MAX_TIMER_SECONDS = 86400;
+const SYSTEM_ALARM_HINT_HOLD = 12000;
+
+/** Активные таймеры: локальный обратный отсчёт и отправленные в «Часы». */
+const timers = new Map();
+/** id будильников, реально отправленных в системные «Часы» в этой сессии. */
+const systemAlarmIds = new Set();
+/** Debounce отправки в «Часы», чтобы пачка правок не плодила дубли. */
+const systemPushTimers = new Map();
+
+const TIMER_PRESETS = [
+  { minutes: 1, title: '1 мин' },
+  { minutes: 5, title: '5 мин' },
+  { minutes: 10, title: '10 мин' },
+  { minutes: 15, title: '15 мин' },
+  { minutes: 30, title: '30 мин' },
+  { minutes: 60, title: '1 час' },
+];
+
+let timerSeq = 0;
+let timerTickerId = 0;
+let clockHintEl = null;
+let clockHintTimer = 0;
+
 /* ===== Инициализация и список ===== */
 
 export function initAlarms() {
@@ -130,9 +165,10 @@ export function initAlarms() {
   bindAudioUnlock();
   bindRootEvents();
 
-  subscribe(() => {
+  subscribe((state, meta) => {
     render();
     scheduleNativeSync();
+    handleSystemClockChanges(state, meta);
   });
 
   render();
@@ -153,20 +189,38 @@ function bindRootEvents() {
     const action = event.target.closest('[data-action]');
     if (!action) return;
 
-    const { id } = action.dataset;
-    if (action.dataset.action === 'add') {
+    const { action: name, id } = action.dataset;
+
+    if (name === 'add') {
       openAlarmModal();
       return;
     }
-    if (action.dataset.action === 'notify') {
+    if (name === 'notify') {
       requestNotificationPermission();
+      return;
+    }
+    if (name === 'timer') {
+      openTimerModal();
+      return;
+    }
+    if (name === 'clock') {
+      void handleSystemAlarmsOpen();
+      return;
+    }
+    if (name === 'timers') {
+      void handleSystemTimersOpen();
+      return;
+    }
+    if (name === 'timer-cancel' && id) {
+      cancelTimer(id);
       return;
     }
     if (!id) return;
 
-    if (action.dataset.action === 'edit') openAlarmModal(id);
-    if (action.dataset.action === 'toggle') toggleAlarm(id);
-    if (action.dataset.action === 'delete') deleteAlarm(id);
+    if (name === 'edit') openAlarmModal(id);
+    if (name === 'toggle') toggleAlarm(id);
+    if (name === 'delete') deleteAlarm(id);
+    if (name === 'system') void handleAlarmToClock(id);
   });
 }
 
@@ -185,6 +239,8 @@ function render() {
         <p>Будильников пока нет.<br>Добавьте первый — звук синтезируется прямо в браузере.</p>
       </div>`;
 
+  const clockAvailable = isSystemAlarmSupported();
+
   root.innerHTML = `
     <div class="alarm-toolbar">
       <div class="alarm-toolbar__meta">
@@ -196,14 +252,30 @@ function render() {
           ${ICONS.bell}${notification.label}
         </button>
       </div>
-      <button type="button" class="aero-btn aero-btn--accent" data-action="add">
-        ${ICONS.plus}<span>Новый</span>
-      </button>
+      <div class="alarm-toolbar__tools">
+        <button type="button" class="aero-btn aero-btn--ghost alarm-tool" data-action="timer"
+          title="Быстрый запуск таймера">
+          ${ICONS.timer}<span>+ Таймер</span>
+        </button>
+        <button type="button" class="aero-btn aero-btn--ghost alarm-tool${clockAvailable ? ' is-native' : ''}"
+          data-action="clock" title="${clockAvailable
+            ? 'Открыть системные «Часы» телефона'
+            : 'Системные «Часы» доступны в Android-приложении'}">
+          ${ICONS.clock}<span>Часы телефона</span>
+        </button>
+        <button type="button" class="aero-btn aero-btn--accent" data-action="add">
+          ${ICONS.plus}<span>Новый</span>
+        </button>
+      </div>
     </div>
     ${listMarkup}
+    ${renderTimers()}
     <p class="panel-block__note">
       Напоминания из календаря с указанным временем срабатывают автоматически.
       Звук включается после первого касания страницы — так требует браузер.
+      ${clockAvailable
+        ? ' Будильники и таймеры уходят в системные «Часы» — это отключается в настройках.'
+        : ' В Android-приложении будильники и таймеры дублируются в системные «Часы».'}
     </p>`;
 }
 
@@ -224,6 +296,8 @@ function renderAlarmItem(alarm) {
       <button type="button" class="aero-switch" data-action="toggle" data-id="${escapeHtml(alarm.id)}"
         role="switch" aria-checked="${alarm.enabled}"
         aria-label="${alarm.enabled ? 'Выключить' : 'Включить'} будильник ${escapeHtml(alarm.time)}"></button>
+      <button type="button" class="aero-btn aero-btn--ghost alarm-clock-btn" data-action="system" data-id="${escapeHtml(alarm.id)}"
+        title="Отправить будильник в системные «Часы»" ${alarm.enabled ? '' : 'disabled'}>В Часы</button>
       <button type="button" class="aero-btn aero-btn--icon aero-btn--ghost" data-action="delete" data-id="${escapeHtml(alarm.id)}"
         aria-label="Удалить будильник ${escapeHtml(alarm.time)}" title="Удалить">${ICONS.trash}</button>
     </li>`;
@@ -253,6 +327,341 @@ function deleteAlarm(id) {
   const confirmed = window.confirm(`Удалить будильник «${alarm.label}» на ${alarm.time}?`);
   if (!confirmed) return;
   removeAlarm(id);
+}
+
+/* ===== Таймеры: локальный отсчёт и системные «Часы» ===== */
+
+/** 900 → «15 мин», 5400 → «1 ч 30 мин», 45 → «45 с». */
+export function formatTimerDuration(seconds) {
+  const total = Math.max(0, Math.round(Number(seconds) || 0));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const rest = total % 60;
+
+  const parts = [];
+  if (hours) parts.push(`${hours} ч`);
+  if (minutes) parts.push(`${minutes} мин`);
+  if (rest) parts.push(`${rest} с`);
+  return parts.length ? parts.join(' ') : '0 с';
+}
+
+function formatTimerRemaining(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const seconds = total % 60;
+
+  return hours > 0
+    ? `${hours}:${pad(minutes)}:${pad(seconds)}`
+    : `${pad(minutes)}:${pad(seconds)}`;
+}
+
+/** setTimeout с unref: в Node-тестах таймер не удерживает процесс. */
+function armTimeout(callback, ms) {
+  const id = window.setTimeout(callback, ms);
+  if (id && typeof id.unref === 'function') id.unref();
+  return id;
+}
+
+/**
+ * Запускает таймер: на Android с включёнными системными «Часами» — через
+ * AlarmClock API, иначе — встроенный обратный отсчёт с Aero-оверлеем.
+ * @returns {Promise<{ ok: boolean, engine?: 'system'|'local', seconds?: number, label?: string, reason?: string }>}
+ */
+export async function startTimer({ seconds, label = 'Таймер', skipUi } = {}) {
+  const total = Math.round(Number(seconds));
+  if (!Number.isFinite(total) || total < 1 || total > MAX_TIMER_SECONDS) {
+    return { ok: false, reason: 'invalid' };
+  }
+
+  const state = getState();
+  const title = String(label ?? '').trim().slice(0, 80) || 'Таймер';
+  const quiet = skipUi === undefined ? state.systemClockSkipUi !== false : skipUi !== false;
+
+  if (isSystemAlarmSupported() && state.useSystemClock !== false) {
+    const result = await setSystemTimer({ seconds: total, label: title, skipUi: quiet });
+    if (result.ok) {
+      registerTimer({ seconds: total, label: title, engine: 'system' });
+      return { ok: true, engine: 'system', seconds: total, label: title };
+    }
+    console.warn('[alarms] Системный таймер недоступен, запускаю локальный:', result.reason);
+  }
+
+  registerTimer({ seconds: total, label: title, engine: 'local' });
+  return { ok: true, engine: 'local', seconds: total, label: title };
+}
+
+function registerTimer({ seconds, label, engine }) {
+  timerSeq += 1;
+  const id = `tmr_${Date.now().toString(36)}${timerSeq.toString(36)}`;
+  const entry = {
+    id,
+    seconds,
+    label,
+    engine,
+    dueAt: Date.now() + seconds * 1000,
+    timeoutId: 0,
+  };
+
+  entry.timeoutId = armTimeout(() => finishTimer(id), seconds * 1000);
+  timers.set(id, entry);
+  render();
+  syncTimerTicker();
+  return entry;
+}
+
+function finishTimer(id) {
+  const timer = timers.get(id);
+  if (!timer) return;
+
+  timers.delete(id);
+  render();
+  syncTimerTicker();
+
+  // Системные «Часы» звонят сами — Aero-оверлей нужен только локальному отсчёту.
+  if (timer.engine !== 'local') return;
+
+  showAlarmOverlay({
+    kind: 'timer',
+    id: timer.id,
+    title: timer.label,
+    time: formatTimerDuration(timer.seconds),
+    melody: 'chime',
+  });
+}
+
+function cancelTimer(id) {
+  const timer = timers.get(id);
+  if (!timer) return;
+
+  window.clearTimeout(timer.timeoutId);
+  timers.delete(id);
+  render();
+  syncTimerTicker();
+}
+
+function syncTimerTicker() {
+  const hasLocal = [...timers.values()].some((timer) => timer.engine === 'local');
+
+  if (hasLocal && !timerTickerId) {
+    timerTickerId = window.setInterval(updateTimerLabels, 1000);
+    if (timerTickerId && typeof timerTickerId.unref === 'function') timerTickerId.unref();
+  } else if (!hasLocal && timerTickerId) {
+    window.clearInterval(timerTickerId);
+    timerTickerId = 0;
+  }
+}
+
+function updateTimerLabels() {
+  if (!root) return;
+
+  timers.forEach((timer) => {
+    if (timer.engine !== 'local') return;
+    const element = root.querySelector(`[data-timer-id="${timer.id}"] [data-role="timer-left"]`);
+    if (element) element.textContent = formatTimerRemaining(timer.dueAt - Date.now());
+  });
+}
+
+function renderTimers() {
+  if (!timers.size) return '';
+
+  const items = [...timers.values()].map((timer) => {
+    const isSystem = timer.engine === 'system';
+    const remaining = formatTimerRemaining(timer.dueAt - Date.now());
+
+    return `
+      <li class="timer-item" data-timer-id="${escapeHtml(timer.id)}">
+        <span class="timer-item__left" data-role="timer-left">${escapeHtml(remaining)}</span>
+        <span class="timer-item__info">
+          <span class="timer-item__label">${escapeHtml(timer.label)}</span>
+          <span class="timer-item__meta">${isSystem ? 'Системные «Часы»' : 'Обратный отсчёт Aero'} · ${escapeHtml(formatTimerDuration(timer.seconds))}</span>
+        </span>
+        ${isSystem
+          ? '<button type="button" class="aero-btn aero-btn--ghost alarm-tool" data-action="timers">Открыть</button>'
+          : `<button type="button" class="aero-btn aero-btn--icon aero-btn--ghost" data-action="timer-cancel" data-id="${escapeHtml(timer.id)}" aria-label="Отменить таймер ${escapeHtml(timer.label)}" title="Отменить">${ICONS.trash}</button>`}
+      </li>`;
+  }).join('');
+
+  return `
+    <div class="timer-block">
+      <p class="timer-block__title">Активные таймеры</p>
+      <ul class="timer-list">${items}</ul>
+    </div>`;
+}
+
+/* ===== Системные «Часы» Android: будильники ===== */
+
+/**
+ * Будильник уходит в системные «Часы», если у него нет конкретной будущей
+ * календарной даты: повторяющийся по дням недели или разовый на ближайшие 24 ч.
+ * toleranceMs — допуск на «уже наступило» (нужен в тикере на момент звонка).
+ */
+export function usesSystemClockAlarm(alarm, now = new Date(), toleranceMs = 0) {
+  if (!alarm || alarm.enabled === false || !alarm.time) return false;
+  if (Array.isArray(alarm.days) && alarm.days.length) return true;
+  if (!alarm.date) return true;
+
+  const target = new Date(`${alarm.date}T${alarm.time}:00`);
+  if (Number.isNaN(target.getTime())) return false;
+
+  const diff = target.getTime() - now.getTime();
+  return diff > -Math.abs(toleranceMs) && diff <= 24 * 60 * 60 * 1000;
+}
+
+async function pushAlarmToSystemClock(alarm, { skipUi } = {}) {
+  const state = getState();
+  const result = await setSystemAlarm({
+    time: alarm.time,
+    label: alarm.label,
+    days: alarm.days,
+    skipUi: skipUi === undefined ? state.systemClockSkipUi !== false : skipUi !== false,
+  });
+
+  if (result.ok) {
+    systemAlarmIds.add(alarm.id);
+  } else if (result.reason === 'error') {
+    showClockHint('Не удалось поставить будильник в «Часы». Откройте «Часы» и добавьте его вручную.');
+  } else {
+    console.warn('[alarms] Будильник не отправлен в системные «Часы»:', result.reason);
+  }
+
+  return result;
+}
+
+/** Отложенная отправка: быстрые правки одного будильника дают один интент. */
+function scheduleSystemPush(alarm) {
+  const pending = systemPushTimers.get(alarm.id);
+  if (pending) window.clearTimeout(pending);
+
+  const timerId = armTimeout(() => {
+    systemPushTimers.delete(alarm.id);
+    const fresh = getState().alarms.find((item) => item.id === alarm.id);
+    if (!fresh || !fresh.enabled || !usesSystemClockAlarm(fresh)) return;
+    void pushAlarmToSystemClock(fresh);
+  }, 500);
+
+  systemPushTimers.set(alarm.id, timerId);
+}
+
+/** Реакция на правки будильников: пушим в «Часы» и предупреждаем об удалении. */
+function handleSystemClockChanges(state, meta = {}) {
+  if (!isSystemAlarmSupported()) return;
+
+  const type = meta.type;
+  const id = meta.id;
+
+  if (type === 'reset') {
+    systemAlarmIds.clear();
+    return;
+  }
+
+  if (type === 'alarm-remove') {
+    if (systemAlarmIds.delete(id)) {
+      showClockHint(
+        'Будильник удалён только в Aero Calendar — в «Часах» телефона он остался. Удалите его там.',
+        { hold: SYSTEM_ALARM_HINT_HOLD },
+      );
+    }
+    return;
+  }
+
+  if (type === 'alarm-add' || type === 'alarm-toggle' || type === 'alarm-update') {
+    const alarm = state.alarms.find((item) => item.id === id);
+
+    if (alarm && alarm.enabled && state.useSystemClock !== false && usesSystemClockAlarm(alarm)) {
+      scheduleSystemPush(alarm);
+      return;
+    }
+
+    if (systemAlarmIds.delete(id)) {
+      showClockHint(
+        'Будильник выключен в Aero Calendar — в «Часах» телефона он остался. Отключите его там.',
+        { hold: SYSTEM_ALARM_HINT_HOLD },
+      );
+    }
+  }
+}
+
+async function handleAlarmToClock(id) {
+  const alarm = getState().alarms.find((item) => item.id === id);
+  if (!alarm) return;
+
+  if (!isSystemAlarmSupported()) {
+    showClockHint('Системные «Часы» доступны в Android-приложении Aero Calendar.');
+    return;
+  }
+
+  const result = await pushAlarmToSystemClock(alarm);
+  showClockHint(result.ok
+    ? `Будильник ${alarm.time} отправлен в «Часы» телефона.`
+    : 'Не удалось отправить будильник в «Часы».');
+}
+
+async function handleSystemAlarmsOpen() {
+  if (!isSystemAlarmSupported()) {
+    showClockHint('Системные «Часы» доступны в Android-приложении Aero Calendar.');
+    return;
+  }
+
+  const result = await openSystemAlarms();
+  if (!result.ok) showClockHint('Не удалось открыть «Часы» на этом устройстве.');
+}
+
+async function handleSystemTimersOpen() {
+  if (!isSystemAlarmSupported()) {
+    showClockHint('Системные таймеры доступны в Android-приложении Aero Calendar.');
+    return;
+  }
+
+  const result = await openSystemTimers();
+  if (!result.ok) showClockHint('Не удалось открыть таймеры в «Часах».');
+}
+
+/* ===== Подсказка с кнопкой «Открыть Часы» ===== */
+
+function ensureClockHint() {
+  if (clockHintEl) return clockHintEl;
+  if (typeof document === 'undefined' || typeof document.createElement !== 'function' || !document.body) {
+    return null;
+  }
+
+  clockHintEl = document.createElement('div');
+  clockHintEl.className = 'alarm-hint aero-panel';
+  clockHintEl.hidden = true;
+  clockHintEl.setAttribute('role', 'status');
+  clockHintEl.innerHTML = `
+    <p class="alarm-hint__text" data-role="text"></p>
+    <button type="button" class="aero-btn aero-btn--ghost alarm-hint__btn" data-role="clock">Открыть Часы</button>
+    <button type="button" class="aero-btn aero-btn--icon aero-btn--ghost alarm-hint__close" data-role="close" aria-label="Скрыть подсказку">×</button>`;
+
+  clockHintEl.addEventListener('click', (event) => {
+    const role = event.target.closest('[data-role]')?.dataset.role;
+    if (role === 'clock') void openSystemAlarms();
+    if (role === 'close') hideClockHint();
+  });
+
+  document.body.append(clockHintEl);
+  return clockHintEl;
+}
+
+function showClockHint(message, { hold = 6000 } = {}) {
+  const element = ensureClockHint();
+  if (!element) return;
+
+  element.querySelector('[data-role="text"]').textContent = message;
+  const clockButton = element.querySelector('[data-role="clock"]');
+  if (clockButton) clockButton.hidden = !isSystemAlarmSupported();
+
+  element.hidden = false;
+  element.classList.add('is-visible');
+  window.clearTimeout(clockHintTimer);
+  clockHintTimer = window.setTimeout(hideClockHint, hold);
+}
+
+function hideClockHint() {
+  if (!clockHintEl) return;
+  clockHintEl.hidden = true;
+  clockHintEl.classList.remove('is-visible');
 }
 
 function collectReminders() {
@@ -499,6 +908,126 @@ function openAlarmModal(alarmId = null) {
   });
 }
 
+/* ===== Модалка быстрого таймера ===== */
+
+function openTimerModal() {
+  const content = `
+    <form class="aero-form" id="timer-form" novalidate>
+      <div class="field">
+        <span class="field__label">Быстрый выбор</span>
+        <div class="timer-chips" role="group" aria-label="Быстрый выбор длительности">
+          ${TIMER_PRESETS.map((preset) => `
+            <button type="button" class="timer-chip" data-minutes="${preset.minutes}" aria-pressed="false">${escapeHtml(preset.title)}</button>`).join('')}
+        </div>
+      </div>
+      <div class="form-grid">
+        <label class="field">
+          <span class="field__label">Минуты</span>
+          <input class="aero-input" type="number" name="minutes" min="0" max="1440" step="1" inputmode="numeric" value="15" data-autofocus />
+        </label>
+        <label class="field">
+          <span class="field__label">Секунды</span>
+          <input class="aero-input" type="number" name="seconds" min="0" max="59" step="1" inputmode="numeric" value="0" />
+        </label>
+      </div>
+      <label class="field">
+        <span class="field__label">Описание таймера</span>
+        <input class="aero-input" type="text" name="label" maxlength="60" placeholder="Например, Проверить духовку" />
+      </label>
+      <p class="form-error" data-role="error" role="alert"></p>
+      <p class="form-hint">${isSystemAlarmSupported()
+        ? 'На Android таймер сразу уходит в системные «Часы», если это включено в настройках.'
+        : 'В браузере работает встроенный обратный отсчёт Aero Calendar.'}</p>
+    </form>`;
+
+  const footer = `
+    <button type="button" class="aero-btn aero-btn--ghost" data-role="cancel">Отмена</button>
+    <button type="button" class="aero-btn aero-btn--accent" data-role="start">Запустить</button>`;
+
+  openModal({
+    kicker: 'Таймеры · обратный отсчёт',
+    title: 'Новый таймер',
+    content,
+    footer,
+    onMount(body, close) {
+      const modalWindow = body.closest('.aero-modal__window');
+      const form = body.querySelector('#timer-form');
+      const minutesInput = form.querySelector('[name="minutes"]');
+      const secondsInput = form.querySelector('[name="seconds"]');
+      const labelInput = form.querySelector('[name="label"]');
+      const errorEl = form.querySelector('[data-role="error"]');
+      const chips = Array.from(form.querySelectorAll('[data-minutes]'));
+      let busy = false;
+
+      const totalSeconds = () => (
+        Math.max(0, Math.floor(Number(minutesInput.value) || 0)) * 60
+        + Math.max(0, Math.floor(Number(secondsInput.value) || 0))
+      );
+
+      const syncChips = () => {
+        const total = totalSeconds();
+        chips.forEach((chip) => {
+          chip.setAttribute('aria-pressed', String(Number(chip.dataset.minutes) * 60 === total));
+        });
+      };
+
+      chips.forEach((chip) => {
+        chip.addEventListener('click', () => {
+          minutesInput.value = chip.dataset.minutes;
+          secondsInput.value = '0';
+          syncChips();
+          labelInput.focus({ preventScroll: true });
+        });
+      });
+
+      minutesInput.addEventListener('input', syncChips);
+      secondsInput.addEventListener('input', syncChips);
+
+      const submit = async () => {
+        if (busy) return;
+        errorEl.textContent = '';
+
+        const total = totalSeconds();
+        if (total < 1) {
+          errorEl.textContent = 'Укажите длительность больше нуля.';
+          minutesInput.focus();
+          return;
+        }
+        if (total > MAX_TIMER_SECONDS) {
+          errorEl.textContent = 'Максимальная длительность таймера — 24 часа.';
+          return;
+        }
+
+        busy = true;
+        const result = await startTimer({
+          seconds: total,
+          label: labelInput.value.trim() || 'Таймер',
+        });
+        busy = false;
+
+        if (!result.ok) {
+          errorEl.textContent = 'Не удалось запустить таймер. Попробуйте ещё раз.';
+          return;
+        }
+
+        close();
+        showClockHint(result.engine === 'system'
+          ? `Таймер на ${formatTimerDuration(total)} отправлен в «Часы».`
+          : `Таймер на ${formatTimerDuration(total)} запущен.`, { hold: 5000 });
+      };
+
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        void submit();
+      });
+
+      modalWindow.querySelector('[data-role="start"]')?.addEventListener('click', () => void submit());
+      modalWindow.querySelector('[data-role="cancel"]')?.addEventListener('click', close);
+      syncChips();
+    },
+  });
+}
+
 /* ===== Синтезатор сигналов (Web Audio) ===== */
 
 function ensureAudioContext() {
@@ -700,9 +1229,13 @@ function tick() {
   }
 
   const state = getState();
+  // На Android с включёнными системными «Часами» подходящие будильники звонят
+  // через AlarmClock — собственный оверлей Aero для них не дублируем.
+  const systemOwnsAlarms = isSystemAlarmSupported() && state.useSystemClock !== false;
 
   for (const alarm of state.alarms) {
     if (!alarm.enabled || alarm.time !== time || !matchesDay(alarm, now)) continue;
+    if (systemOwnsAlarms && usesSystemClockAlarm(alarm, now, 120000)) continue;
 
     triggerAlarm({
       kind: 'alarm',
@@ -802,13 +1335,20 @@ function showAlarmOverlay(payload) {
 
   const element = ensureOverlay();
   const isAlarm = payload.kind === 'alarm';
+  const isTimer = payload.kind === 'timer';
+
+  const kicker = isAlarm ? 'Будильник' : isTimer ? 'Таймер' : 'Напоминание';
   const hint = isAlarm
     ? (MELODY_TITLES[payload.melody] ?? MELODY_TITLES.crystal)
-    : (payload.notes || 'Напоминание из календаря');
+    : isTimer
+      ? 'Время вышло'
+      : (payload.notes || 'Напоминание из календаря');
 
-  element.querySelector('[data-role="kicker"]').textContent = isAlarm ? 'Будильник' : 'Напоминание';
-  element.querySelector('[data-role="time"]').textContent = payload.time;
-  element.querySelector('[data-role="time"]').setAttribute('datetime', payload.time);
+  const timeEl = element.querySelector('[data-role="time"]');
+  element.querySelector('[data-role="kicker"]').textContent = kicker;
+  timeEl.textContent = payload.time;
+  if (isTimer) timeEl.removeAttribute('datetime');
+  else timeEl.setAttribute('datetime', payload.time);
   element.querySelector('[data-role="title"]').textContent = payload.title;
   element.querySelector('[data-role="hint"]').textContent = hint;
 
@@ -869,7 +1409,9 @@ function sendNotification(payload) {
   try {
     const title = payload.kind === 'alarm'
       ? `Будильник · ${payload.time}`
-      : `Напоминание · ${payload.time}`;
+      : payload.kind === 'timer'
+        ? 'Таймер Aero Calendar'
+        : `Напоминание · ${payload.time}`;
 
     const notification = new Notification(title, {
       body: payload.title,
@@ -972,9 +1514,13 @@ function reminderTarget(event, now) {
 /** Полное расписание для нативного планировщика (Date-объекты — как ждёт плагин). */
 function buildNativeNotifications(alarms = [], reminders = [], now = new Date()) {
   const notifications = [];
+  // На Android с включёнными системными «Часами» такие будильники звонят через
+  // AlarmClock — локальные уведомления для них не планируем, иначе будет двойной звонок.
+  const skipSystemAlarms = isSystemAlarmSupported() && getState().useSystemClock !== false;
 
   alarms
     .filter((alarm) => alarm?.enabled)
+    .filter((alarm) => !(skipSystemAlarms && usesSystemClockAlarm(alarm, now)))
     .forEach((alarm) => {
       const time = parseAlarmTime(alarm.time);
       if (!time) return;

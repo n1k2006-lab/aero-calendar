@@ -232,6 +232,26 @@
               </label>
             </div>
 
+            <div class="settings-clock">
+              <p class="settings-clock__title">Системные Часы Android</p>
+              <div class="settings-toggle">
+                <div class="settings-toggle__text">
+                  <span class="field__label">Ставить будильники в Часах телефона</span>
+                  <p class="settings-note">Будильники и таймеры уходят в системное приложение «Часы» — звонок не зависит от Aero Calendar.</p>
+                </div>
+                <button type="button" class="aero-switch" id="use-system-clock" role="switch" aria-checked="true"
+                  aria-label="Ставить будильники в Часах телефона"></button>
+              </div>
+              <div class="settings-toggle">
+                <div class="settings-toggle__text">
+                  <span class="field__label">Тихая установка (без открытия Часов)</span>
+                  <p class="settings-note">Если оболочка телефона не сохраняет будильник в фоне, отключите этот переключатель.</p>
+                </div>
+                <button type="button" class="aero-switch" id="system-clock-skip-ui" role="switch" aria-checked="true"
+                  aria-label="Тихая установка будильников без открытия Часов"></button>
+              </div>
+            </div>
+
             <label class="field">
               <span class="field__label">Город для погоды</span>
               <div class="city-search" id="settings-city-search">

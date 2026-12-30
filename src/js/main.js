@@ -17,6 +17,7 @@ import {
   resetState,
   setAiSettings,
   setApiKey,
+  setClockSettings,
   subscribe,
   todayISO,
 } from './state.js';
@@ -245,6 +246,8 @@ function initSettingsForm() {
   const rateSelect = form.querySelector('#ai-speech-rate');
   const voiceSelect = form.querySelector('#ai-voice');
   const testButton = form.querySelector('#ai-test-connection');
+  const useSystemClockSwitch = form.querySelector('#use-system-clock');
+  const skipUiSwitch = form.querySelector('#system-clock-skip-ui');
   const resetButton = document.querySelector('#reset-data');
   const statusEl = document.querySelector('#settings-status');
   let statusTimer = 0;
@@ -265,6 +268,13 @@ function initSettingsForm() {
   const syncAutoSpeak = () => {
     if (!autoSpeakSwitch) return;
     autoSpeakSwitch.setAttribute('aria-checked', String(autoSpeak));
+  };
+
+  // Системные «Часы» Android: два тумблера живут в state.js и сохраняются сразу
+  const syncClockSwitches = () => {
+    const state = getState();
+    useSystemClockSwitch?.setAttribute('aria-checked', String(state.useSystemClock !== false));
+    skipUiSwitch?.setAttribute('aria-checked', String(state.systemClockSkipUi !== false));
   };
 
   // Поля, которые пользователь уже правил, не перезаписываем из state.js:
@@ -297,6 +307,7 @@ function initSettingsForm() {
     }
     autoSpeak = Boolean(state.aiAutoSpeak);
     syncAutoSpeak();
+    syncClockSwitches();
   };
 
   /** Считывает ВСЕ поля формы в локальные переменные — источник истины при сохранении. */
@@ -384,6 +395,25 @@ function initSettingsForm() {
     setAiSettings({ autoSpeak });
     syncAutoSpeak();
     showStatus(autoSpeak ? 'Ответы ассистента будут озвучиваться' : 'Автоозвучка выключена');
+  });
+
+  // Системные «Часы» Android
+  useSystemClockSwitch?.addEventListener('click', () => {
+    const next = getState().useSystemClock === false;
+    setClockSettings({ useSystemClock: next });
+    syncClockSwitches();
+    showStatus(next
+      ? 'Будильники и таймеры уходят в системные «Часы»'
+      : 'Системные «Часы» отключены — всё работает внутри Aero Calendar');
+  });
+
+  skipUiSwitch?.addEventListener('click', () => {
+    const next = getState().systemClockSkipUi === false;
+    setClockSettings({ systemClockSkipUi: next });
+    syncClockSwitches();
+    showStatus(next
+      ? 'Будильники ставятся тихо, без открытия «Часов»'
+      : 'После добавления откроется экран «Часов» телефона');
   });
 
   rateSelect?.addEventListener('change', () => {

@@ -1315,7 +1315,7 @@ select.aero-input option {
 
 .alarm-item {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
   align-items: center;
   gap: 10px;
   padding: 12px 14px;
@@ -2767,6 +2767,236 @@ body.has-voice {
   #ai-mic-btn.is-listening,
   .voice-speaking__icon {
     animation: none !important;
+  }
+}
+
+/* =========================================================
+   Системные «Часы» Android и таймеры
+   ========================================================= */
+.alarm-toolbar__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.alarm-tool {
+  min-height: 34px;
+  padding: 6px 12px;
+  font-size: 0.74rem;
+}
+
+.alarm-tool.is-native {
+  color: var(--aero-accent);
+}
+
+.alarm-clock-btn {
+  min-height: 30px;
+  padding: 5px 10px;
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.alarm-clock-btn:disabled {
+  opacity: 0.45;
+  cursor: default;
+  transform: none;
+}
+
+/* Активные таймеры */
+.timer-block {
+  margin-top: 16px;
+}
+
+.timer-block__title {
+  margin-bottom: 8px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--aero-text-soft);
+}
+
+.timer-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.timer-item {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
+  border-top: 1px solid rgba(255, 255, 255, 0.36);
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2), 0 6px 16px rgba(0, 0, 0, 0.14);
+}
+
+.timer-item__left {
+  font-size: 1.15rem;
+  font-weight: 300;
+  letter-spacing: 0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--aero-accent);
+}
+
+.timer-item__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.timer-item__label {
+  overflow: hidden;
+  font-size: 0.88rem;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.timer-item__meta {
+  overflow-wrap: anywhere;
+  font-size: 0.7rem;
+  color: var(--aero-text-dim);
+}
+
+/* Чипсы быстрого выбора в модалке таймера */
+.timer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.timer-chip {
+  padding: 8px 13px;
+  border-radius: var(--aero-radius-pill);
+  font-size: 0.76rem;
+  font-weight: 600;
+  color: var(--aero-text-dim);
+  background: rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(255, 255, 255, 0.3);
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  transition: background var(--aero-transition), color var(--aero-transition), box-shadow var(--aero-transition);
+}
+
+.timer-chip:hover {
+  color: var(--aero-text);
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.timer-chip[aria-pressed='true'] {
+  color: #06131f;
+  background: linear-gradient(180deg, #ffffff, var(--aero-glow));
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.24), inset 0 1px 0 #ffffff;
+  text-shadow: none;
+}
+
+.timer-chip:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+/* Настройки: стеклянный блок «Системные Часы Android» */
+.settings-clock {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.settings-clock__title {
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--aero-text-soft);
+}
+
+.settings-clock .settings-toggle {
+  background: rgba(0, 0, 0, 0.14);
+}
+
+/* Подсказка с кнопкой «Открыть Часы» */
+.alarm-hint {
+  position: fixed;
+  left: 50%;
+  bottom: calc(112px + var(--safe-bottom, env(safe-area-inset-bottom, 0px)));
+  z-index: 150;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: min(520px, calc(100% - 24px));
+  padding: 10px 12px;
+  border-radius: 16px;
+  transform: translateX(-50%);
+  animation: aeroFadeUp 220ms ease both;
+}
+
+.alarm-hint[hidden] {
+  display: none;
+}
+
+.alarm-hint__text {
+  flex: 1 1 auto;
+  font-size: 0.78rem;
+  line-height: 1.4;
+  color: var(--aero-text-dim);
+}
+
+.alarm-hint__btn {
+  min-height: 32px;
+  padding: 6px 12px;
+  font-size: 0.74rem;
+  white-space: nowrap;
+}
+
+.alarm-hint__close {
+  min-width: 30px;
+  min-height: 30px;
+  padding: 0 8px;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+@media (max-width: 560px) {
+  .alarm-toolbar__tools {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .alarm-tool {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .alarm-clock-btn {
+    grid-column: 1 / -1;
+    justify-self: start;
+  }
+
+  .timer-item {
+    gap: 10px;
+    padding: 9px 10px;
+  }
+
+  .timer-item__left {
+    font-size: 1rem;
   }
 }
 
