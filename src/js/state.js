@@ -31,6 +31,16 @@ export const WIDGET_STYLES = ['glass', 'solid', 'floating'];
  * Значение живёт в <html data-glass-theme="..."> и читается aero.css/seasons.css.
  */
 export const GLASS_THEMES = ['airy', 'dark'];
+/**
+ * Тип фона приложения (Настройки → Внешний вид и ощущения):
+ *  - photo    — фотореалистичные сезонные пейзажи (public/bg/*.jpg|webp);
+ *  - gradient — прежние сезонные градиенты без фотографий.
+ * Значение живёт в <html data-bg-style="..."> и читается seasons.css:
+ * в режиме photo поверх градиента плавно проявляется слой .seasons-photos,
+ * в режиме gradient он скрыт. Если файлов картинок нет (404), слой остаётся
+ * невидимым и пользователь видит аккуратные градиенты.
+ */
+export const BG_STYLES = ['photo', 'gradient'];
 
 /* ===== Настройки ИИ-ассистента (Этап 3) ===== */
 // OpenAI-совместимый шлюз и модель по умолчанию: после установки APK они уже
@@ -254,6 +264,9 @@ export function createDefaultState() {
     // 60 — хрустальный баланс (дефолт), 100 — максимальная прозрачность.
     // Живёт вместе со стилем: ползунок в «Внешний вид и ощущения».
     glassTransparency: 60,
+    // Фон приложения: photo — фотореалистичный сезонный пейзаж (дефолт),
+    // gradient — только сезонные градиенты
+    bgStyle: 'photo',
     events: [
       // Тестовые события на сегодня — для проверки вёрстки на этапе 1
       {
@@ -461,6 +474,8 @@ function normalizeState(raw) {
     glassTheme: GLASS_THEMES.includes(raw.glassTheme) ? raw.glassTheme : 'airy',
     // Миграция: поля нет или оно битое — 60% («Кристалл»), иначе целое 0..100
     glassTransparency: normalizeGlassTransparency(raw.glassTransparency),
+    // Миграция: в старых сохранениях поля нет — включаем фото-пейзажи
+    bgStyle: BG_STYLES.includes(raw.bgStyle) ? raw.bgStyle : 'photo',
     events: Array.isArray(raw.events) ? raw.events.map(normalizeEvent) : [],
     alarms: Array.isArray(raw.alarms) ? raw.alarms.map(normalizeAlarm) : [],
   };
@@ -626,10 +641,11 @@ export function setClockSettings({ useSystemClock, systemClockSkipUi } = {}) {
 /**
  * Внешний вид и ощущения: атмосфера времени суток (и её ручной предпросмотр),
  * «живое стекло» от гироскопа, тактильный отклик, стиль прозрачности виджета,
- * стиль интерфейса («Воздушное Aero» / «Тёмное стекло») и прозрачность стекла
- * (0..100 — ползунок «Прозрачность стекла»).
+ * стиль интерфейса («Воздушное Aero» / «Тёмное стекло»), прозрачность стекла
+ * (0..100 — ползунок «Прозрачность стекла») и тип фона
+ * (photo — сезонные пейзажи / gradient — только градиенты).
  * Все переключатели по умолчанию включены, стиль виджета — «лёгкое стекло»,
- * стиль интерфейса — «воздушное Aero», прозрачность — 60%.
+ * стиль интерфейса — «воздушное Aero», прозрачность — 60%, фон — пейзаж.
  */
 export function setVisualSettings({
   dayPhaseEnabled,
@@ -639,6 +655,7 @@ export function setVisualSettings({
   widgetStyle,
   glassTheme,
   glassTransparency,
+  bgStyle,
 } = {}) {
   return commit((draft) => {
     if (typeof dayPhaseEnabled === 'boolean') draft.dayPhaseEnabled = dayPhaseEnabled;
@@ -652,6 +669,8 @@ export function setVisualSettings({
     if (glassTransparency !== undefined && glassTransparency !== null) {
       draft.glassTransparency = normalizeGlassTransparency(glassTransparency);
     }
+    // Фон: photo | gradient, неизвестное значение не трогает текущий выбор
+    if (BG_STYLES.includes(bgStyle)) draft.bgStyle = bgStyle;
   }, { type: 'visual-settings' });
 }
 

@@ -1333,6 +1333,206 @@ check(
     && /\.aero-input\s*\{[^}]*background: var\(--glass-subcard-bg/.test(aeroCss),
 );
 
+/* ===== Тест 11: горизонтальный скролл, защита шапки и фото-пейзажи ===== */
+
+console.log('\nТест 11 — нет горизонтального скролла, защита шапки/дока и фото-пейзажи');
+
+const seasonsSource = readText('src/js/seasons.js');
+
+// --- state.js: тип фона (BG_STYLES), дефолт и миграция ---
+check(
+  'state.js: BG_STYLES = [photo, gradient]',
+  Array.isArray(state.BG_STYLES) && state.BG_STYLES.join(',') === 'photo,gradient',
+  String(state.BG_STYLES),
+);
+check(
+  "state.js: дефолт createDefaultState().bgStyle = 'photo'",
+  state.createDefaultState().bgStyle === 'photo',
+  String(state.createDefaultState().bgStyle),
+);
+
+storage.set('aero_calendar_v1', JSON.stringify({ events: [], alarms: [] }));
+const bgStyleLegacy = await import('../src/js/state.js?reload=bg-style-legacy');
+check(
+  "миграция: в старом сохранении нет bgStyle → 'photo'",
+  bgStyleLegacy.getState().bgStyle === 'photo',
+  String(bgStyleLegacy.getState().bgStyle),
+);
+
+storage.set('aero_calendar_v1', JSON.stringify({ bgStyle: 'video' }));
+const bgStyleInvalid = await import('../src/js/state.js?reload=bg-style-invalid');
+check(
+  "миграция: битый bgStyle ('video') → 'photo'",
+  bgStyleInvalid.getState().bgStyle === 'photo',
+  String(bgStyleInvalid.getState().bgStyle),
+);
+
+state.setVisualSettings({ bgStyle: 'gradient' });
+check(
+  'setVisualSettings сохраняет bgStyle = gradient',
+  state.getState().bgStyle === 'gradient',
+  String(state.getState().bgStyle),
+);
+state.setVisualSettings({ bgStyle: 'video' });
+check(
+  'невалидный bgStyle игнорируется',
+  state.getState().bgStyle === 'gradient',
+  String(state.getState().bgStyle),
+);
+state.setVisualSettings({ bgStyle: 'photo' });
+check(
+  'setVisualSettings возвращает bgStyle = photo',
+  state.getState().bgStyle === 'photo'
+    && JSON.parse(storage.get('aero_calendar_v1') ?? '{}').bgStyle === 'photo',
+  String(state.getState().bgStyle),
+);
+
+// --- «Хром» шапки и дока: пол размытия и пол альфы на 100% ---
+const airyChrome100 = glass.computeGlassCssVars(100, 'airy');
+const darkChrome100 = glass.computeGlassCssVars(100, 'dark');
+const airyChrome0 = glass.computeGlassCssVars(0, 'airy');
+const pxOf = (value) => Number(String(value).replace('px', ''));
+
+check(
+  'airy 100%: карточки по-прежнему без размытия (--glass-blur 0px)',
+  airyChrome100['--glass-blur'] === '0px',
+  airyChrome100['--glass-blur'],
+);
+check(
+  'airy 100%: шапка/док держат минимум 10px (--glass-chrome-blur)',
+  pxOf(airyChrome100['--glass-chrome-blur']) >= 10,
+  airyChrome100['--glass-chrome-blur'],
+);
+check(
+  'dark 100%: карточки без размытия, шапка/док — минимум 10px',
+  darkChrome100['--glass-blur'] === '0px' && pxOf(darkChrome100['--glass-chrome-blur']) >= 10,
+  `${darkChrome100['--glass-blur']} / ${darkChrome100['--glass-chrome-blur']}`,
+);
+check(
+  'хром на 0%: максимальные 16px размытия',
+  airyChrome0['--glass-chrome-blur'] === '16px',
+  airyChrome0['--glass-chrome-blur'],
+);
+check(
+  'airy 100%: пол шапки 0.36 и пол дока 0.32',
+  alphaOf(airyChrome100['--glass-topbar-bg']) === 0.36
+    && alphaOf(airyChrome100['--glass-dock-bg']) === 0.32,
+  `${airyChrome100['--glass-topbar-bg']} / ${airyChrome100['--glass-dock-bg']}`,
+);
+check(
+  'dark 100%: пол шапки 0.56 и пол дока 0.50',
+  alphaOf(darkChrome100['--glass-topbar-bg']) === 0.56
+    && alphaOf(darkChrome100['--glass-dock-bg']) === 0.50,
+  `${darkChrome100['--glass-topbar-bg']} / ${darkChrome100['--glass-dock-bg']}`,
+);
+check(
+  'airy 100%: карточки контента остаются честно прозрачными (альфа ≤ 0.06)',
+  alphaOf(airyChrome100['--glass-card-top']) <= 0.06
+    && alphaOf(airyChrome100['--glass-card-bottom']) <= 0.06
+    && alphaOf(airyChrome100['--glass-subcard-bg']) <= 0.06,
+  `${airyChrome100['--glass-card-top']} / ${airyChrome100['--glass-subcard-bg']}`,
+);
+
+// --- layout.css / aero.css: запрет горизонтального скролла и центровка дока ---
+check(
+  'layout.css: html и body — overflow-x: clip + overscroll-behavior-x: none',
+  /html\s*\{[^}]*overflow-x: clip[^}]*overscroll-behavior-x: none/.test(layoutCss)
+    && /body\s*\{[^}]*overflow-x: clip[^}]*overscroll-behavior-x: none/.test(layoutCss),
+);
+check(
+  'layout.css: .app-shell ограничен шириной экрана и режет вылеты вбок',
+  /\.app-shell\s*\{[^}]*max-width: 100%[^}]*overflow-x: clip/.test(layoutCss),
+  layoutCss.match(/\.app-shell\s*\{[^}]*\}/)?.[0]?.slice(0, 160) ?? 'блок не найден',
+);
+check(
+  'layout.css: #view-news обрезает отрицательный margin-inline ленты',
+  /#view-news\s*\{[^}]*overflow-x: clip/.test(layoutCss),
+);
+check(
+  'layout.css: док центрирован без transform (left/right + margin-inline: auto)',
+  /\.dock\s*\{[^}]*left: 10px;[^}]*right: 10px;[^}]*max-width: 520px;[^}]*margin-inline: auto;/
+    .test(layoutCss)
+    && !/\.dock\s*\{[^}]*translateX\(-50%\)/.test(layoutCss),
+);
+check(
+  'layout.css: шапка sticky с z-index 20 и шторкой статус-бара над ней',
+  /\.app-header\s*\{[^}]*position: sticky[^}]*z-index: 20/.test(layoutCss)
+    && /\.app-shell::before\s*\{[^}]*height: calc\(var\(--safe-top\) \+ 8px\)/.test(layoutCss),
+);
+check(
+  'aero.css: :root задаёт --glass-chrome-blur и --glass-topbar-bg',
+  aeroCss.includes('--glass-chrome-blur: 10px')
+    && aeroCss.includes('--glass-topbar-bg: rgba(14, 46, 82, 0.360)'),
+);
+check(
+  'aero.css: шапка и док используют хромовый минимум размытия',
+  aeroCss.includes('blur(var(--glass-chrome-blur, 12px))'),
+);
+check(
+  'aero.css: блики 200% обрезаются родителями (панели, сфера дока — внутри)',
+  /\.aero-panel,\s*\.glass-card[\s\S]{0,500}overflow: hidden/.test(aeroCss)
+    && /\.aero-subcard\s*\{[^}]*overflow: hidden/.test(aeroCss)
+    && /\.dock__orb-glass\s*\{[^}]*overflow: hidden/.test(aeroCss)
+    && /\.aero-panel\.dock\s*\{[^}]*overflow: visible/.test(aeroCss),
+);
+
+// --- seasons.css / index.html / seasons.js: фото-пейзажи ---
+check(
+  'seasons.css: .seasons-photos — absolute, z-index 0, кроссфейд 0.55s',
+  /\.seasons-photos\s*\{[^}]*position: absolute[^}]*z-index: 0[^}]*transition: opacity 0\.55s ease/
+    .test(seasonsCss),
+);
+check(
+  'seasons.css: .seasons-photo — cover, center 40%, opacity 0, кроссфейд 0.75s',
+  /\.seasons-photo\s*\{[^}]*background-size: cover[^}]*background-position: center 40%[^}]*opacity: 0[^}]*transition: opacity 0\.75s ease/
+    .test(seasonsCss),
+);
+check(
+  'seasons.css: активный сезон проявляет только .is-loaded',
+  ['winter', 'spring', 'summer', 'autumn'].every((season) => seasonsCss.includes(
+    `html[data-bg-style='photo'][data-season='${season}'] .seasons-photo[data-season-photo='${season}'].is-loaded`,
+  )),
+);
+check(
+  'seasons.css: режим gradient прячет контейнер пейзажей',
+  /html\[data-bg-style='gradient'\] \.seasons-photos\s*\{[^}]*opacity: 0/.test(seasonsCss),
+);
+check(
+  'seasons.css: dark приглушает фото, airy оставляет ярким',
+  seasonsCss.includes('filter: brightness(0.76) saturate(0.95)')
+    && seasonsCss.includes('filter: brightness(0.96) saturate(1.06)'),
+);
+check(
+  'index.html: четыре слоя фото-пейзажей внутри .seasons-backdrop',
+  indexHtml.includes('class="seasons-photos"')
+    && ['winter', 'spring', 'summer', 'autumn']
+      .every((season) => indexHtml.includes(`data-season-photo="${season}"`)),
+);
+check(
+  'index.html: переключатель «Пейзаж (Альпы) / Градиент»',
+  indexHtml.includes('data-bg-style="photo"')
+    && indexHtml.includes('data-bg-style="gradient"')
+    && indexHtml.includes('Пейзаж (Альпы)'),
+);
+check(
+  'seasons.js: webp с фолбэком на jpg, класс .is-loaded и applyBgStyle',
+  seasonsSource.includes("const PHOTO_EXTENSIONS = ['webp', 'jpg']")
+    && seasonsSource.includes('new Image()')
+    && seasonsSource.includes("classList.add('is-loaded')")
+    && seasonsSource.includes('export function applyBgStyle'),
+);
+check(
+  'seasons.js: html[data-bg-style] выставляется при старте и по подписке',
+  seasonsSource.includes('root.dataset.bgStyle = next')
+    && /initSeasons\(\)[\s\S]{0,900}applyBgStyle\(\)/.test(seasonsSource),
+);
+check(
+  'main.js: переключатель фона сохраняется и применяется мгновенно',
+  mainSource.includes('setVisualSettings({ bgStyle: style })')
+    && mainSource.includes('applyBgStyle(state.bgStyle)'),
+);
+check('public/bg/.gitkeep на месте', existsSync(join(root, 'public/bg/.gitkeep')));
+
 /* ===== Итог ===== */
 
 console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);

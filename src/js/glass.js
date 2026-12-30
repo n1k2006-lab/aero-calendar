@@ -52,6 +52,10 @@ export const GLASS_CSS_VARS = [
   '--glass-backdrop',
   '--glass-glare-opacity',
   '--glass-dock-bg',
+  // «Хром» интерфейса: шапка и док держат безопасный минимум размытия
+  // и подложки даже на 100% прозрачности карточек
+  '--glass-chrome-blur',
+  '--glass-topbar-bg',
 ];
 
 /**
@@ -110,11 +114,16 @@ export function computeGlassCssVars(transparency, glassTheme = 'airy') {
   const backdrop = blurPx === 0 ? 'none' : `blur(${blur}) saturate(${saturate})`;
   // Статичный блик ::before / ::after приглушается, чтобы не забеливать стекло
   const glare = (1 - 0.55 * t).toFixed(3);
+  // «Хром» навигации: шапка и док не уходят в ноль. 16px → 10px (пол):
+  // на 100% прозрачности текст событий под шапкой мягко размывается
+  // и не смешивается с логотипом и кнопками сезонов.
+  const chromeBlur = `${Math.max(10, Math.round(16 - t * 6))}px`;
   const common = {
     '--glass-blur': blur,
     '--glass-saturate': saturate,
     '--glass-backdrop': backdrop,
     '--glass-glare-opacity': glare,
+    '--glass-chrome-blur': chromeBlur,
   };
 
   // «Тёмное стекло»: глубокие сине-чёрные панели с холодной гранью
@@ -125,7 +134,9 @@ export function computeGlassCssVars(transparency, glassTheme = 'airy') {
       '--glass-card-bottom': `rgba(8, 20, 36, ${(0.78 * (1 - t) + 0.05 * t).toFixed(3)})`,
       '--glass-subcard-bg': `rgba(8, 22, 38, ${(0.42 * (1 - t) + 0.02 * t).toFixed(3)})`,
       '--glass-border-color': `rgba(190, 228, 255, ${(0.30 - t * 0.04).toFixed(3)})`,
-      '--glass-dock-bg': `rgba(10, 24, 42, ${(0.76 * (1 - t) + 0.18 * t).toFixed(3)})`,
+      // Пол дока 0.50 и пол шапки 0.56: на 100% навигация остаётся читаемой
+      '--glass-dock-bg': `rgba(10, 24, 42, ${Math.max(0.5, 0.76 * (1 - t) + 0.18 * t).toFixed(3)})`,
+      '--glass-topbar-bg': `rgba(8, 20, 36, ${(0.82 - t * 0.26).toFixed(3)})`,
       ...common,
     };
   }
@@ -137,7 +148,9 @@ export function computeGlassCssVars(transparency, glassTheme = 'airy') {
     '--glass-card-bottom': `rgba(12, 42, 78, ${(0.28 * (1 - t) + 0.02 * t).toFixed(3)})`,
     '--glass-subcard-bg': `rgba(255, 255, 255, ${(0.20 * (1 - t) + 0.015 * t).toFixed(3)})`,
     '--glass-border-color': `rgba(255, 255, 255, ${(0.48 - t * 0.10).toFixed(3)})`,
-    '--glass-dock-bg': `rgba(20, 56, 94, ${(0.48 * (1 - t) + 0.14 * t).toFixed(3)})`,
+    // Пол дока 0.32 и пол шапки 0.36: подложка не растворяется полностью
+    '--glass-dock-bg': `rgba(20, 56, 94, ${Math.max(0.32, 0.48 * (1 - t) + 0.14 * t).toFixed(3)})`,
+    '--glass-topbar-bg': `rgba(14, 46, 82, ${(0.56 - t * 0.20).toFixed(3)})`,
     ...common,
   };
 }

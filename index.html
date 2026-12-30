@@ -15,6 +15,16 @@
     <div class="season-layer" data-season-layer="spring"></div>
     <div class="season-layer" data-season-layer="summer"></div>
     <div class="season-layer" data-season-layer="autumn"></div>
+    <!-- Фотореалистичные сезонные пейзажи (public/bg/winter|spring|summer|autumn).
+         Слой лежит над градиентами и под светом фазы суток, звёздами и осадками:
+         seasons.js грузит ./bg/${season}.webp с фолбэком на .jpg и ставит
+         .is-loaded; если файлов нет, элементы остаются прозрачными. -->
+    <div class="seasons-photos" aria-hidden="true">
+      <div class="seasons-photo" data-season-photo="winter"></div>
+      <div class="seasons-photo" data-season-photo="spring"></div>
+      <div class="seasons-photo" data-season-photo="summer"></div>
+      <div class="seasons-photo" data-season-photo="autumn"></div>
+    </div>
     <div class="weather-overlay weather-overlay--rain"></div>
     <div class="weather-overlay weather-overlay--snow"></div>
     <div class="weather-overlay weather-overlay--fog"></div>
@@ -335,6 +345,24 @@
                   aria-pressed="false" title="Тёмное стекло: глубокие тёмные полупрозрачные панели">
                   Тёмное стекло
                 </button>
+              </div>
+
+              <!-- Фон приложения: фотореалистичный сезонный пейзаж или чистые
+                   градиенты. Переключение мгновенное: main.js пишет
+                   html[data-bg-style], seasons.css гасит/проявляет .seasons-photos
+                   через opacity (кроссфейд 0.55s), перезагрузка не нужна. -->
+              <div class="field" id="settings-bg-style">
+                <span class="field__label">Фон приложения</span>
+                <div class="glass-theme-switch" id="bg-style-switch" role="group" aria-label="Фон приложения">
+                  <button type="button" class="glass-theme-switch__btn is-active" data-bg-style="photo"
+                    aria-pressed="true" title="Фотореалистичные альпийские пейзажи по сезону">
+                    Пейзаж (Альпы)
+                  </button>
+                  <button type="button" class="glass-theme-switch__btn" data-bg-style="gradient"
+                    aria-pressed="false" title="Только сезонные градиенты, без фотографий">
+                    Градиент
+                  </button>
+                </div>
               </div>
 
               <!-- Прозрачность стекла: живой ползунок 0–100%.

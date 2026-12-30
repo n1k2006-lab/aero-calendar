@@ -3,7 +3,7 @@
  * и лёгкие фоновые частицы (снег зимой, мягкие блики в остальных сезонах).
  */
 
-import { getState, setSeasonMode, subscribe } from './state.js';
+import { BG_STYLES, getState, setSeasonMode, subscribe } from './state.js';
 import { triggerHaptic } from './haptics.js';
 
 export const SEASON_ORDER = ['winter', 'spring', 'summer', 'autumn'];
@@ -300,6 +300,96 @@ function updateSwitcher() {
   });
 }
 
+/* ===== Фотореалистичные сезонные пейзажи (плавный кроссфейд) =====
+ *
+ * Слои живут в index.html внутри .seasons-backdrop:
+ *   <div class="seasons-photos">
+ *     <div class="seasons-photo" data-season-photo="winter"></div> …
+ *
+ * Картинка грузится из ./bg/${season}.webp с автоматическим фолбэком на
+ * ./bg/${season}.jpg (new Image() — только в браузере, в Node безопасно).
+ * Как только файл успешно загрузился, элементу ставится background-image и
+ * класс .is-loaded — seasons.css проявляет его по opacity (0.75s). Если файлов
+ * в public/bg/ пока нет (404), элемент остаётся с opacity: 0 и пользователь
+ * без единой ошибки видит прежние сезонные градиенты.
+ */
+
+/** Порядок источников: сначала современный webp, затем универсальный jpg. */
+const PHOTO_EXTENSIONS = ['webp', 'jpg'];
+/** Папка с пейзажами в public/ (Vite копирует её в корень сборки). */
+const PHOTO_FOLDER = './bg';
+
+/** Значения html[data-bg-style]. */
+export const BG_STYLE_PHOTO = 'photo';
+export const BG_STYLE_GRADIENT = 'gradient';
+
+/** Уже загруженные сезоны: повторно сеть не дёргаем. */
+const loadedPhotos = new Set();
+
+/** Сохранённый тип фона: photo (по умолчанию) или gradient. */
+export function getBgStyle() {
+  try {
+    const value = getState().bgStyle;
+    return value === BG_STYLE_GRADIENT ? BG_STYLE_GRADIENT : BG_STYLE_PHOTO;
+  } catch (error) {
+    return BG_STYLE_PHOTO;
+  }
+}
+
+/**
+ * Пишет html[data-bg-style] — единственный переключатель слоя пейзажей.
+ * Вызывается при старте и мгновенно при переключении в Настройках:
+ * seasons.css гасит/проявляет .seasons-photos через opacity.
+ * Без DOM (Node-тесты) просто возвращает применённое значение.
+ */
+export function applyBgStyle(style = getBgStyle()) {
+  const next = BG_STYLES.includes(style) ? style : BG_STYLE_PHOTO;
+  if (typeof document === 'undefined' || !document.documentElement) return next;
+
+  const root = document.documentElement;
+  if (root.dataset.bgStyle !== next) root.dataset.bgStyle = next;
+  return next;
+}
+
+function getPhotoElement(season) {
+  if (typeof document === 'undefined' || typeof document.querySelector !== 'function') return null;
+  return document.querySelector(`.seasons-photo[data-season-photo="${season}"]`);
+}
+
+/**
+ * Пробует расширения по очереди: webp → jpg → сдаёмся (элемент остаётся
+ * прозрачным, фоном работают сезонные градиенты). Никаких throw и console.error:
+ * отсутствие картинок — штатный сценарий, а не ошибка приложения.
+ */
+function loadPhotoSource(season, index = 0) {
+  if (index >= PHOTO_EXTENSIONS.length) return;
+
+  const element = getPhotoElement(season);
+  if (!element) return;
+
+  const url = `${PHOTO_FOLDER}/${season}.${PHOTO_EXTENSIONS[index]}`;
+  const image = new Image();
+
+  image.onload = () => {
+    element.style.backgroundImage = `url('${url}')`;
+    element.classList.add('is-loaded');
+    loadedPhotos.add(season);
+  };
+  image.onerror = () => {
+    loadPhotoSource(season, index + 1);
+  };
+
+  image.src = url;
+}
+
+/** Предзагрузка всех четырёх пейзажей; в Node (без document/Image) — no-op. */
+export function loadSeasonPhotos() {
+  if (typeof document === 'undefined' || typeof Image !== 'function') return;
+  SEASON_ORDER.forEach((season) => {
+    if (!loadedPhotos.has(season)) loadPhotoSource(season);
+  });
+}
+
 /* ===== Применение сезона ===== */
 
 export function applySeason() {
@@ -310,6 +400,11 @@ export function applySeason() {
     document.body.classList.toggle(`season-${id}`, id === season);
   });
   document.body.dataset.season = season;
+  // Сезон дублируется на <html>: селекторы фото-пейзажей в seasons.css читают
+  // html[data-bg-style='photo'][data-season='winter'] .seasons-photo[…]
+  if (document.documentElement.dataset.season !== season) {
+    document.documentElement.dataset.season = season;
+  }
 
   const meta = document.querySelector('meta[name="theme-color"]');
   if (meta) meta.setAttribute('content', THEME_COLORS[season] ?? THEME_COLORS.winter);
@@ -329,12 +424,19 @@ export function initSeasons() {
   applySeason();
   startSeasonParticles();
 
+  // Фон приложения: фото-пейзаж или сезонный градиент (html[data-bg-style]).
+  // Слой картинок грузим сразу после первого кадра, чтобы не задерживать старт.
+  applyBgStyle();
+  loadSeasonPhotos();
+
   // Реальное время суток поверх сезонов: рассвет, закат и звёздная ночь
   initDayPhase();
 
   subscribe(() => {
     const season = getEffectiveSeason();
     updateSwitcher();
+    // Переключение «Пейзаж / Градиент» в Настройках применяется мгновенно
+    applyBgStyle();
     if (season !== currentSeason) applySeason();
   });
 }

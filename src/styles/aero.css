@@ -50,7 +50,18 @@
   --glass-backdrop: blur(6px) saturate(1.14);
   /* Статичный блик ::before приглушается вместе с ростом прозрачности */
   --glass-glare-opacity: 0.67;
-  --glass-dock-bg: rgba(20, 56, 94, 0.276);
+  --glass-dock-bg: rgba(20, 56, 94, 0.320);
+
+  /* ===== Навигационные панели: шапка и док =====
+     Ползунок прозрачности доводит карточки контента до настоящего хрусталя
+     (blur 0px, альфа 0.02–0.05), но у «хрома» интерфейса есть безопасный пол:
+     минимум 10px размытия и читаемая подложка. Иначе на 100% прозрачности
+     прокручиваемые события просвечивают сквозь липкую шапку и сливаются
+     с логотипом и кнопками сезонов в нечитаемую кашу.
+     glass.js пересчитывает --glass-chrome-blur / --glass-topbar-bg /
+     --glass-dock-bg при каждом движении ползунка. */
+  --glass-chrome-blur: 10px;
+  --glass-topbar-bg: rgba(14, 46, 82, 0.360);
 
   /* ===== «Живое стекло» (Часть 2) =====
      gyro-glass.js пишет ТОЛЬКО два смещения в пикселях (панели ±44px, сфера
@@ -4698,9 +4709,17 @@ html[data-glass-theme='airy'] .dock__orb[aria-current='page'] .dock__orb-glass {
     inset 0 -10px 18px -12px rgba(4, 32, 46, 0.5);
 }
 
-/* Полоса под системным статус-баром: воздушная голубая шторка вместо глухой тёмной */
+/* Полоса под системным статус-баром: воздушная голубая шторка вместо глухой тёмной.
+   Цвет берётся из --glass-topbar-bg: на 100% прозрачности полоса сохраняет
+   безопасный пол альфы (0.36) и «хромовый» минимум размытия, поэтому часы
+   и батарея Android не сливаются с прокручиваемым контентом. */
 html[data-glass-theme='airy'] .app-shell::before {
-  background: rgba(10, 46, 84, 0.58);
+  background: linear-gradient(
+    180deg,
+    var(--glass-topbar-bg, rgba(10, 46, 84, 0.58)) 0%,
+    var(--glass-topbar-bg, rgba(10, 46, 84, 0.58)) 62%,
+    transparent 100%
+  );
 }
 
 /* Лента новостей остаётся читаемой: тёмная градиентная шторка текста на фото
@@ -4821,7 +4840,12 @@ html[data-glass-theme='dark'] .dock__orb-glass {
 }
 
 html[data-glass-theme='dark'] .app-shell::before {
-  background: rgba(5, 12, 20, 0.94);
+  background: linear-gradient(
+    180deg,
+    var(--glass-topbar-bg, rgba(5, 12, 20, 0.94)) 0%,
+    var(--glass-topbar-bg, rgba(5, 12, 20, 0.94)) 62%,
+    transparent 100%
+  );
 }
 
 /* =========================================================
@@ -5101,5 +5125,53 @@ html[data-glass-theme='dark'] .glass-range__preset.is-active {
     padding: 7px 2px;
     font-size: 0.64rem;
   }
+}
+
+/* =========================================================
+   Навигационные панели на любой прозрачности: шапка и док.
+   Карточки контента (календарь, погода, события, настройки) честно уходят
+   в хрусталь — на 100% ползунка у них blur 0px и альфа 0.02–0.05, чтобы
+   пейзаж читался идеально. А шапка и док — это «хром»: у них есть пол
+   размытия (--glass-chrome-blur ≥ 10px) и пол альфы (--glass-topbar-bg:
+   0.36 в airy, 0.56 в dark; --glass-dock-bg: 0.32 / 0.50).
+   Поэтому прокручиваемые события под шапкой мягко размываются и никогда
+   не сливаются с логотипом, часами и кнопками сезонов.
+   Селекторы с html[data-glass-theme] нужны, чтобы перебить палитру
+   карточек верхнего уровня из блоков airy/dark выше.
+   ========================================================= */
+.app-header,
+.topbar,
+.dock,
+html[data-glass-theme='airy'] .app-header,
+html[data-glass-theme='airy'] .topbar,
+html[data-glass-theme='airy'] .dock,
+html[data-glass-theme='dark'] .app-header,
+html[data-glass-theme='dark'] .topbar,
+html[data-glass-theme='dark'] .dock {
+  backdrop-filter: blur(var(--glass-chrome-blur, 12px)) saturate(1.20);
+  -webkit-backdrop-filter: blur(var(--glass-chrome-blur, 12px)) saturate(1.20);
+}
+
+.app-header,
+.topbar,
+html[data-glass-theme='airy'] .app-header,
+html[data-glass-theme='airy'] .topbar {
+  background: var(--glass-topbar-bg, rgba(14, 46, 82, 0.36));
+}
+
+html[data-glass-theme='dark'] .app-header,
+html[data-glass-theme='dark'] .topbar {
+  background: var(--glass-topbar-bg, rgba(8, 20, 36, 0.56));
+}
+
+/* Док: заливка приходит из --glass-dock-bg (пол 0.32 / 0.50), блик остаётся
+   строго внутри .dock__orb-glass (у сферы overflow: hidden) и не вылезает
+   за ширину экрана — сам док ограничен left/right и max-width в layout.css */
+html[data-glass-theme='airy'] .dock {
+  background: var(--glass-dock-bg, rgba(20, 56, 94, 0.32));
+}
+
+html[data-glass-theme='dark'] .dock {
+  background: var(--glass-dock-bg, rgba(10, 24, 42, 0.50));
 }
 

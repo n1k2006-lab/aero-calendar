@@ -10,6 +10,7 @@ import '../styles/layout.css';
 
 import {
   AI_PROVIDER_PRESETS,
+  BG_STYLES,
   DAY_PHASE_OVERRIDES,
   DEFAULT_AI_BASE_URL,
   DEFAULT_AI_MODEL,
@@ -30,6 +31,7 @@ import {
 import {
   DAY_PHASE_TITLES,
   SEASON_TITLES,
+  applyBgStyle,
   getDayPhase,
   getEffectiveSeason,
   initSeasons,
@@ -66,6 +68,12 @@ const WIDGET_STYLE_TITLES = {
   glass: 'лёгкое стекло',
   solid: 'плотный Aero',
   floating: 'парящий',
+};
+
+/** Названия фонов приложения для строки статуса в настройках. */
+const BG_STYLE_TITLES = {
+  photo: 'пейзаж (Альпы)',
+  gradient: 'градиент',
 };
 
 /* ===== Запуск ===== */
@@ -423,6 +431,8 @@ function initSettingsForm() {
   const widgetStyleButtons = Array.from(form.querySelectorAll('[data-widget-style]'));
   // Стиль интерфейса: «Воздушное Aero» / «Тёмное стекло» (стеклянный сегмент-переключатель)
   const glassThemeButtons = Array.from(form.querySelectorAll('[data-glass-theme]'));
+  // Фон приложения: «Пейзаж (Альпы)» / «Градиент» (фото-пейзажи или сезонные градиенты)
+  const bgStyleButtons = Array.from(form.querySelectorAll('[data-bg-style]'));
   // Прозрачность стекла: живой ползунок, бейдж и три пресета-подписи
   const glassTransparencyInput = form.querySelector('#visual-glass-transparency');
   const glassTransparencyValue = form.querySelector('#visual-glass-transparency-value');
@@ -598,6 +608,14 @@ function initSettingsForm() {
     const glassTheme = applyGlassTheme(state.glassTheme);
     glassThemeButtons.forEach((button) => {
       const active = button.dataset.glassTheme === glassTheme;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+
+    // Фон приложения: html[data-bg-style] + подсветка сегмента «Пейзаж / Градиент»
+    const bgStyle = applyBgStyle(state.bgStyle);
+    bgStyleButtons.forEach((button) => {
+      const active = button.dataset.bgStyle === bgStyle;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     });
@@ -935,6 +953,23 @@ function initSettingsForm() {
       showStatus(theme === 'dark'
         ? 'Стиль интерфейса: Тёмное стекло'
         : 'Стиль интерфейса: Воздушное Aero');
+    });
+  });
+
+  // Фон приложения: «Пейзаж (Альпы)» / «Градиент».
+  // state.js сохраняет выбор, html[data-bg-style] меняется сразу — seasons.css
+  // плавно (0.55s) гасит или проявляет слой .seasons-photos без перезагрузки.
+  bgStyleButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      const style = button.dataset.bgStyle;
+      if (!BG_STYLES.includes(style)) return;
+      if (getState().bgStyle === style) return;
+
+      triggerHaptic('light');
+      setVisualSettings({ bgStyle: style });
+      applyBgStyle(style);
+      syncVisualSwitches();
+      showStatus(`Фон приложения: ${BG_STYLE_TITLES[style] ?? style}`);
     });
   });
 

@@ -24,7 +24,15 @@
  */
 html {
   min-height: 100%;
+  max-width: 100%;
   background-color: #071019;
+  /* Жёсткий запрет горизонтальной прокрутки и бокового смещения страницы.
+     overflow-x: clip (а не hidden) режет все вылеты вбок — блики 200%,
+     отрицательные margin-inline ленты новостей — но НЕ создаёт скролл-контейнер,
+     поэтому position: sticky у шапки продолжает работать.
+     overscroll-behavior-x: none убирает «резинку» и инерционный сдвиг в WebView. */
+  overflow-x: clip;
+  overscroll-behavior-x: none;
 }
 
 /*
@@ -34,6 +42,18 @@ html {
  */
 body {
   background: transparent !important;
+}
+
+/*
+ * Дублируем запрет горизонтальной прокрутки на уровне body: панели, блики
+ * 200% и отрицательные margin не могут раздвинуть документ шире экрана
+ * ни на одном устройстве. Отдельным правилом — чтобы не ломать контракт
+ * «body прозрачный» из тестов и не перебивать его другими свойствами.
+ */
+body {
+  max-width: 100%;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
 }
 
 /* ===== Стек фоновых слоёв =====
@@ -58,6 +78,11 @@ body {
   display: flex;
   flex-direction: column;
   gap: clamp(12px, 2vw, 18px);
+  /* Каркас никогда не шире вьюпорта: отрицательные margin-inline ленты
+     новостей и блики 200% обрезаются здесь, а не раздвигают документ */
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   /* 100vh — страховка для старых WebView, 100dvh — точная высота с учётом
      адресной строки и безопасных зон */
   min-height: 100vh;
@@ -67,9 +92,12 @@ body {
 }
 
 /*
- * Шторка безопасной зоны: фиксированная непрозрачная полоса высотой safe-top
+ * Шторка безопасной зоны: фиксированная полоса высотой safe-top + 8px
  * выше шапки и контента, поэтому карточки при прокрутке не просвечивают
- * рядом с системными часами и батареей Android.
+ * рядом с системными часами и батареей Android. Защитная градиентная
+ * подложка + тот же «хромовый» минимум размытия, что у шапки
+ * (--glass-chrome-blur ≥ 10px), — часы и иконки статус-бара всегда читаемы
+ * даже на 100% прозрачности стекла.
  */
 .app-shell::before {
   content: '';
@@ -77,19 +105,28 @@ body {
   top: 0;
   left: 0;
   right: 0;
-  height: var(--safe-top);
+  height: calc(var(--safe-top) + 8px);
   z-index: 34;
-  background: rgba(6, 14, 22, 0.92);
-  backdrop-filter: blur(16px) saturate(150%);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  background: linear-gradient(
+    180deg,
+    var(--glass-topbar-bg, rgba(6, 14, 22, 0.92)) 0%,
+    var(--glass-topbar-bg, rgba(6, 14, 22, 0.92)) 62%,
+    transparent 100%
+  );
+  backdrop-filter: blur(var(--glass-chrome-blur, 12px)) saturate(150%);
+  -webkit-backdrop-filter: blur(var(--glass-chrome-blur, 12px)) saturate(150%);
   pointer-events: none;
 }
 
 /* ===== Шапка ===== */
 .app-header {
   position: sticky;
+  /* top: 0 + padding-top с безопасной зоной: в покое контент шапки уже стоит
+     под статус-баром, а при скролле она липнет к самой кромке — двойного
+     отступа safe-area не возникает. Сверху шапку дополнительно закрывает
+     шторка .app-shell::before выше */
   top: 0;
-  z-index: 30;
+  z-index: 20;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -247,9 +284,13 @@ html.is-native .app-header {
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* Экран ленты новостей: нижняя карточка полностью прокручивается над доком */
+/* Экран ленты новостей: нижняя карточка полностью прокручивается над доком.
+   overflow-x: clip обязателен — .news-feed--immersive расширяется
+   отрицательными margin-inline (-16px), и без обрезки документ становился
+   шире экрана, из-за чего страница ехала вбок вместе с фиксированным доком. */
 #view-news {
   padding-bottom: calc(128px + var(--safe-bottom));
+  overflow-x: clip;
 }
 
 #view-news.is-active {
@@ -325,10 +366,17 @@ html[data-news-snap='true'] .news-card--immersive {
 /*
  * Пять симметричных слотов: [Календарь] [Будильники] ( Новости ) [ИИ] [Настройки].
  * Третий слот — auto, в нём живёт круглая Aero-сфера; остальные делят ширину поровну.
+ *
+ * Центровка БЕЗ transform: left/right + width: auto + max-width + margin-inline:
+ * auto. Такой док физически не может съехать влево или вправо ни на одном
+ * экране (раньше left: 50% + translateX(-50%) считались от раздутого
+ * горизонтальной прокруткой layout viewport и уплывали вместе со страницей),
+ * и при этом не создаётся лишний композитный слой.
  */
 .dock {
   position: fixed;
-  left: 50%;
+  left: 10px;
+  right: 10px;
   /* Опора строго на безопасную зону снизу: док не заезжает на полосу жестов */
   bottom: calc(14px + var(--safe-bottom));
   z-index: 40;
@@ -336,10 +384,11 @@ html[data-news-snap='true'] .news-card--immersive {
   grid-template-columns: 1fr 1fr auto 1fr 1fr;
   align-items: end;
   gap: 2px;
-  width: min(560px, calc(100% - 24px));
+  width: auto;
+  max-width: 520px;
+  margin-inline: auto;
   padding: 8px;
   border-radius: 22px;
-  transform: translateX(-50%);
 }
 
 .dock__btn {
@@ -535,7 +584,10 @@ html[data-news-snap='true'] .news-card--immersive {
   }
 
   .dock {
-    width: calc(100% - 12px);
+    /* Отступ от кромки экрана задаётся left/right — центровка сохраняется
+       без transform на любой ширине */
+    left: 6px;
+    right: 6px;
     /* Минимальный отступ от нижней кромки — 10px + безопасная зона */
     bottom: calc(10px + var(--safe-bottom));
     padding: 6px;

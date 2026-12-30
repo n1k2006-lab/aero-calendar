@@ -101,6 +101,63 @@ body.season-autumn .season-layer[data-season-layer='autumn'] {
   opacity: 1;
 }
 
+/* =========================================================
+   Фотореалистичные сезонные пейзажи и плавный кроссфейд.
+   Слои лежат внутри .seasons-backdrop (fixed, inset: 0):
+     .seasons-photos — контейнер пейзажей (z-index: 0, тот же уровень,
+                       что и сезонные градиенты .season-layer);
+     .seasons-photo  — четыре предзагруженных пейзажа; проявляется только
+                       активный сезон и только после успешной загрузки
+                       (класс .is-loaded ставит seasons.js).
+   Оверлей времени суток (.seasons-backdrop::before, z-index: 1), звёзды
+   (.day-phase-stars) и <canvas> с осадками (z-index: 2) остаются ПОВЕРХ
+   пейзажа: на фото ложатся рассвет, закат, ночное небо и падающий
+   снег/лепестки/листья, а виньетка (::after, z-index: 3) держит контраст.
+   ========================================================= */
+.seasons-photos {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  transition: opacity 0.55s ease;
+}
+
+.seasons-photo {
+  position: absolute;
+  inset: 0;
+  background-size: cover;
+  background-position: center 40%;
+  opacity: 0;
+  transition: opacity 0.75s ease;
+  will-change: opacity;
+}
+
+/* Активный сезон: проявляется ТОЛЬКО загруженная картинка. Если файла в
+   public/bg/ нет (404), .is-loaded не появится, слой останется прозрачным
+   и пользователь без ошибок увидит текущий сезонный градиент. */
+html[data-bg-style='photo'][data-season='winter'] .seasons-photo[data-season-photo='winter'].is-loaded,
+html[data-bg-style='photo'][data-season='spring'] .seasons-photo[data-season-photo='spring'].is-loaded,
+html[data-bg-style='photo'][data-season='summer'] .seasons-photo[data-season-photo='summer'].is-loaded,
+html[data-bg-style='photo'][data-season='autumn'] .seasons-photo[data-season-photo='autumn'].is-loaded {
+  opacity: 1;
+}
+
+/* Режим «Градиент»: контейнер пейзажей целиком гасится (opacity 0.55s) */
+html[data-bg-style='gradient'] .seasons-photos {
+  opacity: 0;
+}
+
+/* Тёмное стекло: фото приглушается, чтобы белый текст и цифры читались */
+html[data-glass-theme='dark'][data-bg-style='photo'] .seasons-photo {
+  filter: brightness(0.76) saturate(0.95);
+}
+
+/* Воздушное Aero: пейзаж остаётся свежим и ярким */
+html[data-glass-theme='airy'][data-bg-style='photo'] .seasons-photo,
+html[data-bg-style='photo']:not([data-glass-theme='dark']) .seasons-photo {
+  filter: brightness(0.96) saturate(1.06);
+}
+
 /* ===== Акценты сезонов =====
    --season-accent / --season-glow — собственные переменные сезона,
    --aero-accent / --aero-glow наследуют их: кнопки, точки календаря и
@@ -469,6 +526,8 @@ html[data-day-phase='dusk'] .day-phase-stars {
 
 @media (prefers-reduced-motion: reduce) {
   .seasons-backdrop::before,
+  .seasons-photos,
+  .seasons-photo,
   .day-phase-stars {
     transition: none;
   }
