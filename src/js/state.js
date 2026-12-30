@@ -68,6 +68,90 @@ export const AI_PROVIDER_PRESETS = {
 /** Порядок чипсов-пресетов в настройках. */
 export const AI_PROVIDER_PRESET_IDS = ['openrouter', 'groq', 'starimg'];
 
+/* ===== Часть 3: RSS-новости и утренний радио-брифинг ===== */
+
+export const NEWS_CATEGORY_IDS = ['world', 'tech', 'auto', 'finance'];
+export const NEWS_CUSTOM_URL_LIMIT = 10;
+
+/** RSS-ленты по умолчанию: 4 категории, все включены. */
+export const DEFAULT_NEWS_FEEDS = [
+  {
+    id: 'world',
+    label: 'Главное',
+    enabled: true,
+    urls: ['https://news.google.com/rss?hl=ru&gl=RU&ceid=RU:ru'],
+  },
+  {
+    id: 'tech',
+    label: 'Технологии',
+    enabled: true,
+    urls: [
+      'https://habr.com/ru/rss/best/daily/?fl=ru',
+      'https://3dnews.ru/news/rss/',
+    ],
+  },
+  {
+    id: 'auto',
+    label: 'Авто и жизнь',
+    enabled: true,
+    urls: ['https://www.onliner.by/feed'],
+  },
+  {
+    id: 'finance',
+    label: 'Финансы и крипта',
+    enabled: true,
+    urls: [
+      'https://rssexport.rbc.ru/rbcnews/news/30/full.rss',
+      'https://forklog.com/feed/',
+    ],
+  },
+];
+
+/** Все категории включены — значение по умолчанию. */
+export function defaultNewsCategories() {
+  return { world: true, tech: true, auto: true, finance: true };
+}
+
+/** Пользовательская RSS-ссылка: только http(s), иначе пустая строка. */
+export function normalizeRssUrl(value) {
+  const cleaned = String(value ?? '').trim();
+  if (!cleaned || !/^https?:\/\//i.test(cleaned)) return '';
+
+  try {
+    const url = new URL(cleaned);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return url.toString();
+  } catch (error) {
+    return '';
+  }
+}
+
+/** Категории новостей: отсутствующее значение считается включённым. */
+export function normalizeNewsCategories(value) {
+  const source = value && typeof value === 'object' ? value : {};
+  const result = {};
+  NEWS_CATEGORY_IDS.forEach((id) => {
+    result[id] = source[id] !== false;
+  });
+  return result;
+}
+
+/** Свои RSS-ссылки: валидные http(s), без дубликатов, максимум 10. */
+export function normalizeCustomRssUrls(value) {
+  const list = Array.isArray(value) ? value : [];
+  const result = [];
+
+  for (const item of list) {
+    const url = normalizeRssUrl(item);
+    if (!url || result.includes(url)) continue;
+    result.push(url);
+    if (result.length >= NEWS_CUSTOM_URL_LIMIT) break;
+  }
+
+  return result;
+}
+
+
 
 /* ===== Голосовые настройки (Этап 4) ===== */
 export const AI_SPEECH_RATES = [0.9, 1, 1.15, 1.3];
@@ -107,6 +191,9 @@ export function createDefaultState() {
     selectedDate: today,
     seasonMode: 'auto', // "auto" | "winter" | "spring" | "summer" | "autumn"
     city: { name: 'Авто', lat: null, lon: null },
+    // RSS-новости: включённые категории и свои ссылки (Часть 3)
+    newsCategories: defaultNewsCategories(),
+    customRssUrls: [],
     deepseekApiKey: '',
     aiBaseUrl: DEFAULT_AI_BASE_URL,
     aiModel: DEFAULT_AI_MODEL,
@@ -284,6 +371,9 @@ function normalizeState(raw) {
       lat: Number.isFinite(raw.city?.lat) ? raw.city.lat : null,
       lon: Number.isFinite(raw.city?.lon) ? raw.city.lon : null,
     },
+    // Миграция: в старых сохранениях полей нет — все категории включены
+    newsCategories: normalizeNewsCategories(raw.newsCategories),
+    customRssUrls: normalizeCustomRssUrls(raw.customRssUrls),
     deepseekApiKey: typeof raw.deepseekApiKey === 'string' ? raw.deepseekApiKey : '',
     aiBaseUrl: normalizeAiBaseUrl(raw.aiBaseUrl),
     aiModel: normalizeAiModel(raw.aiModel),
@@ -401,6 +491,21 @@ export function setApiKey(key) {
   return commit((draft) => {
     draft.deepseekApiKey = typeof key === 'string' ? key.trim() : '';
   }, { type: 'api-key' });
+}
+
+/**
+ * Настройки RSS-новостей: включённые категории (частичное обновление) и
+ * пользовательские ссылки. Нормализация сразу чистит невалидные URL.
+ */
+export function setNewsSettings({ newsCategories, customRssUrls } = {}) {
+  return commit((draft) => {
+    if (newsCategories && typeof newsCategories === 'object') {
+      draft.newsCategories = normalizeNewsCategories({ ...draft.newsCategories, ...newsCategories });
+    }
+    if (customRssUrls !== undefined) {
+      draft.customRssUrls = normalizeCustomRssUrls(customRssUrls);
+    }
+  }, { type: 'news-settings' });
 }
 
 /**

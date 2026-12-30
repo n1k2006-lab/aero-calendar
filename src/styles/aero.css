@@ -1803,6 +1803,84 @@ select.aero-input option {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
 }
 
+/* ===== Источники новостей под ответом ассистента ===== */
+.ai-news-sources {
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.18);
+  border-top: 1px solid rgba(255, 255, 255, 0.18);
+  border-left: 1px solid rgba(255, 255, 255, 0.08);
+  border-right: 1px solid rgba(255, 255, 255, 0.08);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.ai-news-sources__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 14px;
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--aero-text-dim);
+  cursor: pointer;
+  list-style: none;
+  transition: color var(--aero-transition), background var(--aero-transition);
+}
+
+.ai-news-sources__summary::-webkit-details-marker {
+  display: none;
+}
+
+.ai-news-sources__summary:hover {
+  color: var(--aero-text);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.ai-news-sources__summary:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+.ai-news-sources__list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 11px 10px;
+}
+
+.ai-news-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 0.72rem;
+  line-height: 1.4;
+}
+
+.ai-news-source__link {
+  color: var(--aero-accent);
+  text-decoration: none;
+  border-bottom: 1px solid rgba(159, 226, 255, 0.35);
+  transition: color var(--aero-transition), border-color var(--aero-transition);
+}
+
+.ai-news-source__link:hover {
+  color: #ffffff;
+  border-bottom-color: rgba(255, 255, 255, 0.6);
+}
+
+.ai-news-source__link:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.ai-news-source__meta {
+  font-size: 0.64rem;
+  color: var(--aero-text-soft);
+}
+
 .ai-tools {
   display: flex;
   flex-wrap: wrap;
@@ -2260,6 +2338,13 @@ select.aero-input option {
 .ai-chip:focus-visible {
   outline: 2px solid var(--aero-accent);
   outline-offset: 2px;
+}
+
+/* Акцентный чипс: «☀ Утренний брифинг» */
+.ai-chip--accent {
+  background: linear-gradient(180deg, rgba(159, 226, 255, 0.42), rgba(185, 167, 255, 0.18));
+  border-top-color: rgba(255, 255, 255, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), 0 8px 20px rgba(0, 0, 0, 0.22);
 }
 
 /* Поле ввода */
@@ -3147,6 +3232,87 @@ body.has-voice {
 
 .settings-clock .settings-toggle {
   background: rgba(0, 0, 0, 0.14);
+}
+
+/* Настройки: RSS-новости и утренний брифинг */
+.settings-news {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 18px;
+  background: rgba(255, 255, 255, 0.08);
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.settings-news .settings-toggle {
+  background: rgba(0, 0, 0, 0.14);
+}
+
+.news-url-add {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.news-url-add .aero-input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.news-urls {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.news-urls__empty {
+  font-size: 0.72rem;
+  color: var(--aero-text-soft);
+}
+
+.news-url-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 6px 10px;
+  border-radius: 12px;
+  background: rgba(0, 0, 0, 0.16);
+  border-top: 1px solid rgba(255, 255, 255, 0.14);
+  border-left: 1px solid rgba(255, 255, 255, 0.06);
+  border-right: 1px solid rgba(255, 255, 255, 0.06);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+}
+
+.news-url-item__url {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 0.72rem;
+  color: var(--aero-text-dim);
+}
+
+.news-url-item__remove {
+  width: 30px;
+  height: 30px;
+  min-height: 30px;
+  font-size: 0.8rem;
+  color: var(--aero-text-dim);
+}
+
+.news-url-item__remove:hover {
+  color: #ffb4ab;
+}
+
+#news-status.is-error {
+  color: #ffb4ab;
 }
 
 /* Подсказка с кнопкой «Открыть Часы» */

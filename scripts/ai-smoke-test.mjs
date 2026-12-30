@@ -605,7 +605,9 @@ check('офлайн: время события 09:15', createdEvent?.time === '0
 check('офлайн: событий стало больше', state.getState().events.length === eventsBeforeCount + 1);
 check('офлайн: напоминание (есть время)', createdEvent?.type === 'reminder', String(createdEvent?.type));
 
-const complex = await assistant.askAssistant('расскажи новости');
+// Сложная фраза не перехвачена офлайн-парсером; новости — отдельный слой Части 3,
+// поэтому здесь берём разговорный вопрос, который идёт в ИИ и требует ключа.
+const complex = await assistant.askAssistant('объясни, почему небо голубое');
 check('офлайн: сложная фраза не перехвачена (no-key)', complex.error === 'no-key', String(complex.error));
 
 state.setAiSettings({ offlineParser: false });

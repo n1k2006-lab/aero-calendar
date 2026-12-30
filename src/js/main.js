@@ -19,6 +19,7 @@ import {
   setAiSettings,
   setApiKey,
   setClockSettings,
+  setNewsSettings,
   subscribe,
   todayISO,
 } from './state.js';
@@ -28,6 +29,7 @@ import { initWeather, clearWeatherCache } from './weather.js';
 import { initAlarms } from './alarms.js';
 import { initAssistant, checkConnection } from './ai-assistant.js';
 import { initVoice, getRussianVoices, onVoicesChanged } from './voice.js';
+import { clearNewsCache, getFreshNews } from './news.js';
 
 const WEEKDAYS_FULL = [
   'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье',
@@ -260,9 +262,21 @@ function initSettingsForm() {
   const skipUiSwitch = form.querySelector('#system-clock-skip-ui');
   const resetButton = document.querySelector('#reset-data');
   const statusEl = document.querySelector('#settings-status');
+  const newsSwitches = {
+    world: form.querySelector('#news-cat-world'),
+    tech: form.querySelector('#news-cat-tech'),
+    auto: form.querySelector('#news-cat-auto'),
+    finance: form.querySelector('#news-cat-finance'),
+  };
+  const newsUrlInput = form.querySelector('#news-custom-url');
+  const newsAddButton = form.querySelector('#news-custom-add');
+  const newsList = form.querySelector('#news-custom-list');
+  const newsRefreshButton = form.querySelector('#news-refresh');
+  const newsStatusEl = form.querySelector('#news-status');
   let statusTimer = 0;
   let autoSpeak = false;
   let keyVisible = false;
+  let newsStatusTimer = 0;
   // true, пока значения формы пишутся в state.js: sync() в этот момент не трогает инпуты
   let applying = false;
 
@@ -273,6 +287,63 @@ function initSettingsForm() {
     statusEl.classList.add('is-visible');
     window.clearTimeout(statusTimer);
     statusTimer = window.setTimeout(() => statusEl.classList.remove('is-visible'), hold);
+  };
+
+  // Статус блока RSS-новостей: короче и без класса is-visible у формы
+  const showNewsStatus = (message, { error = false, hold = 4200 } = {}) => {
+    if (!newsStatusEl) return;
+    newsStatusEl.textContent = message;
+    newsStatusEl.classList.toggle('is-error', error);
+    window.clearTimeout(newsStatusTimer);
+    newsStatusTimer = window.setTimeout(() => {
+      newsStatusEl.textContent = '';
+      newsStatusEl.classList.remove('is-error');
+    }, hold);
+  };
+
+  // Тумблеры категорий новостей живут в state.js и сохраняются сразу
+  const syncNewsSwitches = () => {
+    const categories = getState().newsCategories ?? {};
+    Object.entries(newsSwitches).forEach(([id, button]) => {
+      if (!button) return;
+      button.setAttribute('aria-checked', String(categories[id] !== false));
+    });
+  };
+
+  // Список своих RSS-ссылок с кнопкой удаления
+  const renderNewsUrls = () => {
+    if (!newsList) return;
+
+    const urls = Array.isArray(getState().customRssUrls) ? getState().customRssUrls : [];
+    newsList.innerHTML = '';
+
+    if (!urls.length) {
+      const empty = document.createElement('li');
+      empty.className = 'news-urls__empty';
+      empty.textContent = 'Свои ленты не добавлены';
+      newsList.append(empty);
+      return;
+    }
+
+    urls.forEach((url) => {
+      const item = document.createElement('li');
+      item.className = 'news-url-item';
+
+      const label = document.createElement('span');
+      label.className = 'news-url-item__url';
+      label.textContent = url;
+
+      const remove = document.createElement('button');
+      remove.type = 'button';
+      remove.className = 'aero-btn aero-btn--icon aero-btn--ghost news-url-item__remove';
+      remove.dataset.newsUrl = url;
+      remove.setAttribute('aria-label', `Удалить ${url}`);
+      remove.title = 'Удалить ленту';
+      remove.textContent = '✕';
+
+      item.append(label, remove);
+      newsList.append(item);
+    });
   };
 
   const syncAutoSpeak = () => {
@@ -352,6 +423,8 @@ function initSettingsForm() {
     syncNativePopupSwitch();
     syncOfflineParserSwitch();
     syncPresetChips();
+    syncNewsSwitches();
+    renderNewsUrls();
   };
 
   /** Считывает ВСЕ поля формы в локальные переменные — источник истины при сохранении. */
@@ -530,6 +603,76 @@ function initSettingsForm() {
       : 'Офлайн-парсер выключен — все команды уходят в ИИ');
   });
 
+  // ===== RSS-новости и утренний брифинг =====
+
+  Object.entries(newsSwitches).forEach(([id, button]) => {
+    button?.addEventListener('click', () => {
+      const enabled = getState().newsCategories?.[id] !== false;
+      setNewsSettings({ newsCategories: { [id]: !enabled } });
+      syncNewsSwitches();
+      showNewsStatus(enabled ? 'Категория выключена' : 'Категория включена');
+    });
+  });
+
+  const addNewsUrl = () => {
+    const raw = (newsUrlInput?.value ?? '').trim();
+    if (!/^https?:\/\//i.test(raw)) {
+      showNewsStatus('Введите полный http(s)-адрес RSS-ленты', { error: true });
+      newsUrlInput?.focus();
+      return;
+    }
+
+    const current = Array.isArray(getState().customRssUrls) ? getState().customRssUrls : [];
+    setNewsSettings({ customRssUrls: [...current, raw] });
+    if (newsUrlInput) newsUrlInput.value = '';
+    renderNewsUrls();
+    showNewsStatus('RSS-лента добавлена');
+  };
+
+  newsAddButton?.addEventListener('click', addNewsUrl);
+  newsUrlInput?.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    addNewsUrl();
+  });
+
+  newsList?.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-news-url]');
+    if (!button) return;
+
+    const url = button.dataset.newsUrl;
+    const current = Array.isArray(getState().customRssUrls) ? getState().customRssUrls : [];
+    setNewsSettings({ customRssUrls: current.filter((item) => item !== url) });
+    renderNewsUrls();
+    showNewsStatus('Лента удалена');
+  });
+
+  newsRefreshButton?.addEventListener('click', async () => {
+    if (newsRefreshButton.disabled) return;
+
+    const label = newsRefreshButton.textContent;
+    newsRefreshButton.disabled = true;
+    newsRefreshButton.textContent = 'Обновляем…';
+    showNewsStatus('Загружаем свежие заголовки…', { hold: 20000 });
+
+    try {
+      clearNewsCache();
+      const result = await getFreshNews({ forceRefresh: true, maxItems: 14 });
+
+      if (result.items.length) {
+        const failed = result.failedSources.length;
+        showNewsStatus(`Загружено ${result.items.length} заголовков${failed ? ` · ${failed} лент недоступно` : ''}`);
+      } else {
+        showNewsStatus('Не удалось загрузить новости: проверьте интернет', { error: true, hold: 6000 });
+      }
+    } catch (error) {
+      showNewsStatus('Не удалось загрузить новости: проверьте интернет', { error: true, hold: 6000 });
+    } finally {
+      newsRefreshButton.disabled = false;
+      newsRefreshButton.textContent = label;
+    }
+  });
+
   rateSelect?.addEventListener('change', () => {
     setAiSettings({ speechRate: Number(rateSelect.value) });
     showStatus(`Скорость озвучки: ${String(rateSelect.value).replace('.', ',')}×`);
@@ -579,6 +722,7 @@ function initSettingsForm() {
     if (!confirmed) return;
     resetState();
     clearWeatherCache();
+    clearNewsCache();
     clearDirty();
     sync();
     syncVoiceOptions();

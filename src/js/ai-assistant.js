@@ -25,6 +25,7 @@ import {
   ALARM_MELODY_IDS,
   DEFAULT_AI_BASE_URL,
   DEFAULT_AI_MODEL,
+  DEFAULT_NEWS_FEEDS,
   SEASON_MODES,
   addAlarm,
   addEvent,
@@ -48,6 +49,11 @@ import { isSpeaking, speak, stopSpeaking } from './voice.js';
 import { formatTimerDuration, startTimer } from './alarms.js';
 import { parseLocalCommand } from './local-parser.js';
 import { openSystemAlarms } from './system-alarm.js';
+import {
+  detectNewsCategory,
+  getFreshNews,
+  isMorningBriefingRequest,
+} from './news.js';
 
 /** Краткая схема контракта — используется в подсказках интерфейса. */
 export const ASSISTANT_CONTRACT = `{
@@ -211,7 +217,20 @@ function bindEvents() {
   refs.chips?.addEventListener('click', (event) => {
     const chip = event.target.closest('[data-ai-prompt]');
     if (!chip || busy) return;
-    if (refs.input) refs.input.value = chip.dataset.aiPrompt ?? '';
+
+    const prompt = chip.dataset.aiPrompt ?? '';
+
+    // «☀ Утренний брифинг» сразу запускает радио-сводку с озвучкой
+    if (chip.dataset.aiSpeak === 'true') {
+      if (refs.input) {
+        refs.input.value = '';
+        autoGrow();
+      }
+      askAssistant(prompt, { forceSpeak: true });
+      return;
+    }
+
+    if (refs.input) refs.input.value = prompt;
     submitFromComposer();
   });
 
@@ -356,6 +375,16 @@ function loadHistory() {
         offline: Boolean(item.offline),
         model: typeof item.model === 'string' ? item.model.slice(0, 120) : '',
         provider: item.provider === 'backup' ? 'backup' : (item.provider === 'fallback' ? 'fallback' : 'primary'),
+        newsItems: Array.isArray(item.newsItems)
+          ? item.newsItems
+            .filter((news) => news && typeof news.title === 'string')
+            .slice(0, 8)
+            .map((news) => ({
+              title: String(news.title).slice(0, 200),
+              link: typeof news.link === 'string' ? news.link.slice(0, 500) : '',
+              source: typeof news.source === 'string' ? news.source.slice(0, 80) : '',
+            }))
+          : [],
         appliedActions: Array.isArray(item.appliedActions)
           ? item.appliedActions.filter((action) => action && typeof action === 'object').slice(0, MAX_ACTIONS)
           : [],
@@ -373,8 +402,8 @@ function saveHistory() {
     const payload = messages
       .filter((message) => message.role === 'user' || message.role === 'assistant')
       .slice(-CHAT_LIMIT)
-      .map(({ id, role, text, at, badges, hadChanges, undone, raw, error, offline, model, provider, appliedActions, prompt }) => ({
-        id, role, text, at, badges, hadChanges, undone, raw, error, offline, model, provider, appliedActions, prompt,
+      .map(({ id, role, text, at, badges, hadChanges, undone, raw, error, offline, model, provider, newsItems, appliedActions, prompt }) => ({
+        id, role, text, at, badges, hadChanges, undone, raw, error, offline, model, provider, newsItems, appliedActions, prompt,
       }));
     localStorage.setItem(CHAT_KEY, JSON.stringify(payload));
   } catch (error) {
@@ -398,6 +427,7 @@ function pushMessage(message) {
     offline: false,
     model: '',
     provider: '',
+    newsItems: [],
     appliedActions: [],
     prompt: '',
     ...message,
@@ -470,6 +500,32 @@ function userMarkup(message) {
     </div>`;
 }
 
+/**
+ * Компактный сворачиваемый список источников новостей под ответом.
+ * Ссылки открываются в новой вкладке и не теряют referrer-политику.
+ */
+function newsSourcesMarkup(items) {
+  const links = (Array.isArray(items) ? items : [])
+    .filter((item) => item && item.title && /^https?:\/\//i.test(String(item.link ?? '')))
+    .slice(0, 8);
+
+  if (!links.length) return '';
+
+  const rows = links.map((item) => `
+    <li class="ai-news-source">
+      <a class="ai-news-source__link" href="${escapeHtml(item.link)}" target="_blank" rel="noopener noreferrer">
+        ${escapeHtml(item.title)}
+      </a>
+      ${item.source ? `<span class="ai-news-source__meta">${escapeHtml(item.source)}</span>` : ''}
+    </li>`).join('');
+
+  return `
+    <details class="ai-news-sources">
+      <summary class="ai-news-sources__summary">Источники (${links.length})</summary>
+      <ul class="ai-news-sources__list">${rows}</ul>
+    </details>`;
+}
+
 function assistantMarkup(message) {
   const canUndo = message.hadChanges && undoSnapshots.has(message.id) && !message.undone;
 
@@ -492,6 +548,8 @@ function assistantMarkup(message) {
   const undoneTag = message.undone
     ? '<div class="ai-tags"><span class="ai-tag ai-tag--muted">↩️ Изменения отменены</span></div>'
     : '';
+
+  const newsSources = newsSourcesMarkup(message.newsItems);
 
   const tools = [];
 
@@ -521,6 +579,7 @@ function assistantMarkup(message) {
       <div class="ai-bubble${message.error ? ' ai-bubble--error' : ''}">
         ${text}
         ${badges}
+        ${newsSources}
         ${undoneTag}
         ${tools.length ? `<div class="ai-tools">${tools.join('')}</div>` : ''}
       </div>
@@ -1726,12 +1785,367 @@ export async function askAiTextDirect({ systemPrompt, userPrompt, state = getSta
   };
 }
 
+/* ===== Часть 3: RSS-новости и утренний радио-брифинг ===== */
+
+const MORNING_BRIEFING_PROMPT = 'Ты утренний голосовой радио-ассистент Aero Calendar. Сделай бодрую, связную и '
+  + 'компактную сводку (до 120–150 слов) для озвучки вслух без markdown-символов: '
+  + '1) коротко погода и как одеться; 2) главные события и будильники дня; '
+  + '3) 4 самые важные свежие новости из переданного списка (только факты из списка, ничего не выдумывай).';
+
+const NEWS_SUMMARY_PROMPT = 'Ты голосовой новостной ассистент Aero Calendar. Сделай живую 30-секундную сводку '
+  + 'по-русски: 5–6 главных новостей, по 1–2 коротких предложения на тему. '
+  + 'Без markdown, без звёздочек и символов списков — готовый текст для озвучки вслух. '
+  + 'Строго по переданным фактам, ничего не выдумывай и не добавляй от себя.';
+
+const NEWS_OFFLINE_MESSAGE = 'Не удалось загрузить свежие новости: нет сети или RSS-ленты сейчас недоступны. '
+  + 'Проверьте интернет и попробуйте ещё раз.';
+
+/** Озвучка: автоозвучка, голосовой ввод или явный forceSpeak с чипса. */
+function shouldSpeak({ fromVoice = false, forceSpeak = false } = {}) {
+  return Boolean(getState().aiAutoSpeak || fromVoice || forceSpeak);
+}
+
+/** Компактные источники для пузыря: только http(s)-ссылки. */
+function pickNewsSources(items, limit = 6) {
+  return (Array.isArray(items) ? items : [])
+    .filter((item) => item && item.title)
+    .slice(0, limit)
+    .map((item) => ({
+      title: String(item.title).slice(0, 200),
+      link: /^https?:\/\//i.test(String(item.link ?? '')) ? String(item.link).slice(0, 500) : '',
+      source: String(item.source ?? '').slice(0, 80),
+    }));
+}
+
+/** Текстовая выжимка фактов для промпта ИИ. */
+function buildNewsDigest(items, limit = 10) {
+  return (Array.isArray(items) ? items : [])
+    .slice(0, limit)
+    .map((item, index) => {
+      const summary = item.summary ? ` — ${item.summary.slice(0, 200)}` : '';
+      return `${index + 1}. ${item.title}${summary} (${item.source || 'RSS'})`;
+    })
+    .join('\n');
+}
+
+/** Офлайн-фолбэк: 5–6 свежих заголовков без нейросети. */
+function localNewsText(items, limit = 6) {
+  const titles = (Array.isArray(items) ? items : [])
+    .slice(0, limit)
+    .map((item, index) => `${index + 1}. ${item.title}.`);
+
+  if (!titles.length) return NEWS_OFFLINE_MESSAGE;
+  return `Свежие новости. ${titles.join(' ')}`;
+}
+
+/** Температура словами для озвучки: −4 → «минус 4». */
+function speechTemp(value) {
+  const number = Math.round(Number(value));
+  if (!Number.isFinite(number)) return '';
+  return number < 0 ? `минус ${Math.abs(number)}` : String(number);
+}
+
+/** Подсказка, как одеться, по текущей температуре. */
+function dressHint(temp) {
+  const value = Number(temp);
+  if (!Number.isFinite(value)) return '';
+  if (value <= -15) return 'Очень холодно, одевайтесь максимально тепло.';
+  if (value <= -5) return 'На улице морозно, нужны тёплая куртка, шапка и перчатки.';
+  if (value <= 5) return 'Прохладно, возьмите куртку.';
+  if (value <= 15) return 'Свежо, подойдёт лёгкая куртка или свитер.';
+  if (value <= 24) return 'Комфортно, можно без верхней одежды.';
+  return 'Жарко, выбирайте лёгкую одежду и не забудьте воду.';
+}
+
+/** Погода одной фразой для брифинга (без markdown, готова к озвучке). */
+function buildWeatherBriefingLine(state) {
+  const weather = readWeatherCache();
+  const current = weather?.current;
+  if (!current) return 'Погода: данных пока нет, проверьте виджет погоды.';
+
+  const city = weather.city || state.city?.name || 'город';
+  const condition = describeWeather(current.code).toLowerCase();
+  const wind = Math.round(Number(current.wind) || 0);
+  const hint = dressHint(current.temp);
+
+  return `Погода: ${city}, ${speechTemp(current.temp)} градусов, ощущается как ${speechTemp(current.feels)}, `
+    + `${condition}, ветер ${wind} метров в секунду.${hint ? ` ${hint}` : ''}`;
+}
+
+/* ===== Часть 3: контекст дня для брифинга ===== */
+
+/** Дела на сегодня, отсортированные по времени. */
+function todayEventsFor(state, now = new Date()) {
+  const iso = formatISODate(now);
+  return [...state.events]
+    .filter((event) => event && event.date === iso && !event.completed)
+    .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'));
+}
+
+/** Ближайший включённый будильник (по времени суток). */
+function nextAlarmFor(state, now = new Date()) {
+  const enabled = state.alarms
+    .filter((alarm) => alarm && alarm.enabled !== false && /^\d{2}:\d{2}$/.test(String(alarm.time ?? '')));
+  if (!enabled.length) return null;
+
+  const minutesNow = now.getHours() * 60 + now.getMinutes();
+  let best = null;
+
+  enabled.forEach((alarm) => {
+    const [hours, minutes] = alarm.time.split(':').map(Number);
+    const value = hours * 60 + minutes;
+    const delta = value >= minutesNow ? value - minutesNow : value - minutesNow + 24 * 60;
+    if (!best || delta < best.delta) best = { alarm, delta };
+  });
+
+  return best?.alarm ?? null;
+}
+
+function buildEventsBriefingLine(events) {
+  if (!events.length) return 'Дел на сегодня нет.';
+
+  const count = events.length;
+  const word = count === 1 ? 'дело' : count >= 2 && count <= 4 ? 'дела' : 'дел';
+  const list = events
+    .slice(0, 6)
+    .map((event) => (event.time ? `в ${event.time} ${event.title}` : event.title))
+    .join(', ');
+
+  return `Сегодня ${count} ${word}: ${list}.`;
+}
+
+function buildAlarmBriefingLine(alarm) {
+  if (!alarm) return '';
+  const label = alarm.label && alarm.label !== 'Будильник' ? `, ${alarm.label}` : '';
+  return `Ближайший будильник в ${alarm.time}${label}.`;
+}
+
+/** Факты для промпта утреннего брифинга: погода, дела, будильник, 4 новости. */
+function buildBriefingContext(state, newsItems) {
+  const lines = [
+    `ПОГОДА: ${buildWeatherBriefingLine(state)}`,
+    `ДЕЛА: ${buildEventsBriefingLine(todayEventsFor(state))}`,
+  ];
+
+  const alarmLine = buildAlarmBriefingLine(nextAlarmFor(state));
+  if (alarmLine) lines.push(`БУДИЛЬНИК: ${alarmLine}`);
+
+  if (newsItems.length) {
+    lines.push(`НОВОСТИ (только эти факты, ничего не выдумывай):\n${buildNewsDigest(newsItems, 4)}`);
+  } else {
+    lines.push('НОВОСТИ: сейчас недоступны — не выдумывай их, скажи честно.');
+  }
+
+  return lines.join('\n');
+}
+
+/** Локальный брифинг без нейросети: погода + дела + 4 заголовка. */
+function localBriefingText(state, newsItems) {
+  const newsLine = newsItems.length
+    ? `В новостях: ${newsItems.slice(0, 4).map((item, index) => `${index + 1}. ${item.title}.`).join(' ')}`
+    : 'Свежие новости сейчас недоступны.';
+
+  return [
+    'Доброе утро!',
+    buildWeatherBriefingLine(state),
+    buildEventsBriefingLine(todayEventsFor(state)),
+    buildAlarmBriefingLine(nextAlarmFor(state)),
+    newsLine,
+    'Хорошего дня!',
+  ]
+    .filter(Boolean)
+    .join(' ')
+    .replace(/\s+/g, ' ');
+}
+
+/** Человеческое название категории новостей. */
+function categoryLabel(id) {
+  return DEFAULT_NEWS_FEEDS.find((feed) => feed.id === id)?.label
+    ?? (id === 'custom' ? 'Свои ленты' : String(id));
+}
+
+/**
+ * Новостной запрос: грузим RSS, пересказываем через ИИ, при недоступности ИИ
+ * показываем 5–6 свежих заголовков напрямую (офлайн-фолбэк).
+ */
+async function runNewsSummary(prompt, categories, { fromVoice = false, forceSpeak = false } = {}) {
+  const state = getState();
+
+  pushMessage({ role: 'user', text: prompt, fromVoice });
+  saveHistory();
+  render();
+
+  busy = true;
+  render();
+  setLiveStatus('Загружаю свежие RSS-новости…');
+
+  let news = { items: [], fromCache: false, failedSources: [] };
+  try {
+    news = await getFreshNews({ categories, customUrls: state.customRssUrls, maxItems: 12 });
+  } catch (error) {
+    console.warn('[ai-assistant] Не удалось загрузить RSS-новости:', error);
+  }
+
+  if (!news.items.length) {
+    busy = false;
+    clearLiveStatus();
+
+    pushMessage({ role: 'assistant', text: NEWS_OFFLINE_MESSAGE, error: true, prompt });
+    saveHistory();
+    render();
+
+    return {
+      ok: false,
+      mode: 'news',
+      reply: NEWS_OFFLINE_MESSAGE,
+      actions: [],
+      changes: 0,
+      badges: [],
+      error: 'news-offline',
+      newsItems: [],
+    };
+  }
+
+  const labels = categories.map(categoryLabel).join(', ') || 'разные темы';
+  let ai = { ok: false, text: '', usedModel: '', usedProvider: '' };
+
+  if (buildCandidateQueue(state).length) {
+    setLiveStatus('Готовлю сводку новостей…');
+    try {
+      ai = await askAiTextDirect({
+        systemPrompt: NEWS_SUMMARY_PROMPT,
+        userPrompt: `Свежие новости (${labels}):\n${buildNewsDigest(news.items, 10)}`,
+        state,
+      });
+    } catch (error) {
+      console.warn('[ai-assistant] Не удалось пересказать новости:', error);
+    }
+  }
+
+  busy = false;
+  clearLiveStatus();
+
+  const aiUsed = Boolean(ai.ok && ai.text);
+  const text = aiUsed ? ai.text : localNewsText(news.items);
+  const newsItems = pickNewsSources(news.items, 6);
+  const badges = aiUsed ? [] : ['📰 Сводка без ИИ'];
+
+  const entry = pushMessage({
+    role: 'assistant',
+    text,
+    badges,
+    model: aiUsed ? ai.usedModel : '',
+    provider: aiUsed ? ai.usedProvider : '',
+    newsItems,
+    prompt,
+  });
+
+  saveHistory();
+  render();
+
+  if (shouldSpeak({ fromVoice, forceSpeak })) speak(text);
+
+  return {
+    ok: true,
+    mode: 'news',
+    reply: text,
+    actions: [],
+    changes: 0,
+    badges,
+    messageId: entry.id,
+    newsItems,
+    usedModel: aiUsed ? ai.usedModel : '',
+    usedProvider: aiUsed ? ai.usedProvider : '',
+    aiUsed,
+    fromCache: news.fromCache,
+  };
+}
+
+/**
+ * Утренний радио-брифинг: погода + дела дня + будильники + 4 новости.
+ * С нейросетью — связная радиосводка, без неё — локальный текст из тех же фактов.
+ */
+async function runMorningBriefing(prompt, { fromVoice = false, forceSpeak = false } = {}) {
+  const state = getState();
+
+  pushMessage({ role: 'user', text: prompt, fromVoice });
+  saveHistory();
+  render();
+
+  busy = true;
+  render();
+  setLiveStatus('Собираю погоду, дела и свежие новости…');
+
+  let news = { items: [] };
+  try {
+    news = await getFreshNews({ maxItems: 8 });
+  } catch (error) {
+    console.warn('[ai-assistant] Брифинг: новости недоступны:', error);
+  }
+
+  let ai = { ok: false, text: '', usedModel: '', usedProvider: '' };
+
+  if (buildCandidateQueue(state).length) {
+    setLiveStatus('Собираю утреннюю сводку…');
+    try {
+      ai = await askAiTextDirect({
+        systemPrompt: MORNING_BRIEFING_PROMPT,
+        userPrompt: buildBriefingContext(state, news.items),
+        state,
+      });
+    } catch (error) {
+      console.warn('[ai-assistant] Брифинг: ИИ недоступен:', error);
+    }
+  }
+
+  busy = false;
+  clearLiveStatus();
+
+  const aiUsed = Boolean(ai.ok && ai.text);
+  const text = aiUsed ? ai.text : localBriefingText(state, news.items);
+  const newsItems = pickNewsSources(news.items, 4);
+  const badges = [];
+
+  if (!news.items.length) badges.push('📡 Новости сейчас недоступны');
+  if (!aiUsed) badges.push('⚡ Локальный брифинг');
+
+  const entry = pushMessage({
+    role: 'assistant',
+    text,
+    badges,
+    model: aiUsed ? ai.usedModel : '',
+    provider: aiUsed ? ai.usedProvider : '',
+    newsItems,
+    prompt,
+  });
+
+  saveHistory();
+  render();
+
+  // Утренний брифинг — это радио: озвучиваем по запросу (чипс/голос/автоозвучка)
+  if (shouldSpeak({ fromVoice, forceSpeak })) speak(text);
+
+  return {
+    ok: true,
+    mode: 'briefing',
+    reply: text,
+    actions: [],
+    changes: 0,
+    badges,
+    messageId: entry.id,
+    newsItems,
+    usedModel: aiUsed ? ai.usedModel : '',
+    usedProvider: aiUsed ? ai.usedProvider : '',
+    aiUsed,
+  };
+}
+
 /**
  * Главная точка входа: чат и голосовой модуль Этапа 4.
  *   const { reply } = await askAssistant(text, { fromVoice: true });
  * Возвращает текст ответа, применённые действия и их бейджи.
  */
-export async function askAssistant(text, { fromVoice = false, forceAi = false } = {}) {
+export async function askAssistant(text, { fromVoice = false, forceAi = false, forceSpeak = false } = {}) {
   const prompt = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (!prompt) {
     return { ok: false, reply: '', actions: [], changes: 0, badges: [], error: 'empty' };
@@ -1753,6 +2167,16 @@ export async function askAssistant(text, { fromVoice = false, forceAi = false } 
       render();
       return await applyLocalResult(local, prompt, { fromVoice });
     }
+  }
+
+  // Часть 3: утренний брифинг и новости (офлайн-парсер их пропускает в ИИ)
+  if (isMorningBriefingRequest(prompt)) {
+    return await runMorningBriefing(prompt, { fromVoice, forceSpeak });
+  }
+
+  const newsCategories = detectNewsCategory(prompt, getState());
+  if (newsCategories) {
+    return await runNewsSummary(prompt, newsCategories, { fromVoice, forceSpeak });
   }
 
   const state = getState();

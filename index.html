@@ -127,6 +127,9 @@
           <div class="ai-chat" id="ai-chat" role="log" aria-live="polite" aria-label="Диалог с ассистентом"></div>
 
           <div class="ai-chips" id="ai-chips" role="group" aria-label="Быстрые команды">
+            <button type="button" class="ai-chip ai-chip--accent" data-ai-prompt="Доброе утро" data-ai-speak="true">☀ Утренний брифинг</button>
+            <button type="button" class="ai-chip" data-ai-prompt="Расскажи главные новости">📰 Новости сейчас</button>
+            <button type="button" class="ai-chip" data-ai-prompt="Расскажи новости технологий">💻 Новости технологий</button>
             <button type="button" class="ai-chip" data-ai-prompt="Мой день и погода">Мой день и погода</button>
             <button type="button" class="ai-chip" data-ai-prompt="Что на завтра?">Что на завтра?</button>
             <button type="button" class="ai-chip" data-ai-prompt="Разгрузи планы">Разгрузи планы</button>
@@ -329,6 +332,57 @@
               </div>
               <p class="settings-note" id="city-search-status">Open-Meteo Geocoding · Авто (GPS)</p>
             </label>
+
+            <div class="settings-news" id="settings-news">
+              <p class="settings-clock__title">RSS-новости и утренний брифинг</p>
+              <div class="settings-toggle">
+                <div class="settings-toggle__text">
+                  <span class="field__label">Главное</span>
+                  <p class="settings-note">Google News: главные события страны и мира.</p>
+                </div>
+                <button type="button" class="aero-switch" id="news-cat-world" role="switch" aria-checked="true"
+                  aria-label="Новости: Главное"></button>
+              </div>
+              <div class="settings-toggle">
+                <div class="settings-toggle__text">
+                  <span class="field__label">Технологии</span>
+                  <p class="settings-note">Хабр и 3DNews: разработка, железо, гаджеты.</p>
+                </div>
+                <button type="button" class="aero-switch" id="news-cat-tech" role="switch" aria-checked="true"
+                  aria-label="Новости: Технологии"></button>
+              </div>
+              <div class="settings-toggle">
+                <div class="settings-toggle__text">
+                  <span class="field__label">Авто и жизнь</span>
+                  <p class="settings-note">Onliner: автомобили, дороги и жизнь города.</p>
+                </div>
+                <button type="button" class="aero-switch" id="news-cat-auto" role="switch" aria-checked="true"
+                  aria-label="Новости: Авто и жизнь"></button>
+              </div>
+              <div class="settings-toggle">
+                <div class="settings-toggle__text">
+                  <span class="field__label">Финансы и крипта</span>
+                  <p class="settings-note">РБК и ForkLog: рынки, курсы и криптовалюты.</p>
+                </div>
+                <button type="button" class="aero-switch" id="news-cat-finance" role="switch" aria-checked="true"
+                  aria-label="Новости: Финансы и крипта"></button>
+              </div>
+
+              <label class="field">
+                <span class="field__label">Свой RSS-адрес</span>
+                <div class="news-url-add">
+                  <input class="aero-input" id="news-custom-url" type="url" autocomplete="off" spellcheck="false"
+                    placeholder="https://example.com/feed.xml" />
+                  <button type="button" class="aero-btn aero-btn--ghost" id="news-custom-add">Добавить</button>
+                </div>
+                <p class="settings-note">До 10 своих лент: новости и блоги, которые вам интересны.</p>
+              </label>
+              <ul class="news-urls" id="news-custom-list" aria-label="Добавленные RSS-ссылки"></ul>
+
+              <button type="button" class="aero-btn aero-btn--ghost" id="news-refresh">Обновить новости сейчас</button>
+              <p class="settings-note" id="news-status" role="status"></p>
+            </div>
+
             <div class="settings-form__actions">
               <button type="submit" class="aero-btn aero-btn--accent">Сохранить</button>
               <button type="button" class="aero-btn aero-btn--ghost" id="ai-test-connection">Проверить подключение</button>
