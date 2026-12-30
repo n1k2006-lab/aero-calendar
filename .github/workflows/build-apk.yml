@@ -68,9 +68,16 @@ jobs:
           grep -E "Alias name|Owner|SHA1|SHA256" /tmp/keystore-info.txt
           echo "Постоянный debug.keystore восстановлен — APK подписывается стабильным сертификатом."
 
+      # Арифметика внутри выражений Actions не поддерживается — считаем versionCode в bash.
+      # $GITHUB_ENV делает ANDROID_VERSION_CODE доступной во всех следующих шагах.
+      - name: Compute Android versionCode
+        run: |
+          set -euo pipefail
+          VERSION_CODE=$((100 + GITHUB_RUN_NUMBER))
+          echo "ANDROID_VERSION_CODE=${VERSION_CODE}" >> "$GITHUB_ENV"
+          echo "Computed ANDROID_VERSION_CODE=${VERSION_CODE}"
+
       - name: Build debug APK
-        env:
-          ANDROID_VERSION_CODE: ${{ 100 + github.run_number }}
         run: |
           set -euo pipefail
           echo "versionCode для этой сборки: $ANDROID_VERSION_CODE (растёт с каждым запуском)"
@@ -78,8 +85,6 @@ jobs:
           cd android && ./gradlew assembleDebug --no-daemon
 
       - name: Print APK signature
-        env:
-          ANDROID_VERSION_CODE: ${{ 100 + github.run_number }}
         run: |
           set -euo pipefail
           APK=android/app/build/outputs/apk/debug/app-debug.apk
@@ -101,11 +106,20 @@ jobs:
 
           echo "=== Версия пакета внутри APK ==="
           SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-          AAPT="$(ls -1 "$SDK_DIR"/build-tools/*/aapt 2>/dev/null | sort -V | tail -n 1 || true)"
+
+          # aapt / aapt2 может отсутствовать в PATH — ищем последнюю версию в build-tools
+          AAPT="$(command -v aapt2 || command -v aapt || true)"
+          if [ -z "$AAPT" ] && [ -n "$SDK_DIR" ] && [ -d "$SDK_DIR/build-tools" ]; then
+            AAPT="$(ls -1 "$SDK_DIR"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
+          if [ -z "$AAPT" ] && [ -n "$SDK_DIR" ] && [ -d "$SDK_DIR/build-tools" ]; then
+            AAPT="$(ls -1 "$SDK_DIR"/build-tools/*/aapt 2>/dev/null | sort -V | tail -n 1 || true)"
+          fi
           if [ -z "$AAPT" ]; then
-            echo "::warning::aapt не найден, versionCode проверить не удалось."
+            echo "::warning::aapt/aapt2 не найден, versionCode проверить не удалось."
             exit 0
           fi
+          echo "aapt: $AAPT"
           "$AAPT" dump badging "$APK" > /tmp/apk-badging.txt
           grep -E "^package:" /tmp/apk-badging.txt
           if grep -q "versionCode='${ANDROID_VERSION_CODE}'" /tmp/apk-badging.txt; then
