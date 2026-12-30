@@ -22,6 +22,8 @@ import { getEventsByDate, getState, parseISODate, todayISO } from './state.js';
 import { describeWeather, getWeather } from './weather.js';
 import { askAssistant } from './ai-assistant.js';
 import { triggerHaptic } from './haptics.js';
+// Фоновая музыка сезона уступает микрофону и возвращается после диктовки
+import { pauseForVoice, resumeAfterVoice } from './season-music.js';
 
 /* ===== Константы ===== */
 
@@ -505,6 +507,10 @@ export function startListening() {
   // Старт диктовки: самый ощутимый тактильный отклик (heavy)
   triggerHaptic('heavy');
 
+  // Музыка сезона мягко уходит в паузу (fadeOut 200 мс), чтобы микрофон
+  // не писал её из динамика; resumeAfterVoice() вернёт её после диктовки
+  pauseForVoice();
+
   finalTranscript = '';
   interimTranscript = '';
 
@@ -529,6 +535,8 @@ export function startListening() {
 
   if (!started) {
     closeOverlay();
+    // Микрофон не запустился — сразу возвращаем музыку на место
+    resumeAfterVoice();
     return false;
   }
 
@@ -540,6 +548,9 @@ export function startListening() {
 
 /** «Отмена»: оверлей закрывается, текст никуда не отправляется. */
 export function stopListening() {
+  // «Отмена» тоже завершает диктовку: музыка возвращается
+  resumeAfterVoice();
+
   const session = nativeSession;
   if (session?.active) {
     session.active = false;
@@ -566,6 +577,9 @@ export function stopListening() {
 
 /** «Готово»: досрочно завершает запись и отправляет уже распознанный текст. */
 export function finishListening() {
+  // «Готово»: диктовка закончилась — возвращаем музыку сезона
+  resumeAfterVoice();
+
   const session = nativeSession;
   if (session?.active) {
     // Нативное «Готово»: stop() + 450 мс, чтобы доехал последний partialResults
@@ -1008,6 +1022,8 @@ async function runNativeOverlayDictation(knownPlugin, token) {
     clearSessionTimer();
     cancel(); // страховка: completionPromise всегда закрывается
     await disposeNativeSession(token, plugin);
+    // Нативная сессия завершена (успех, отмена, таймаут или ошибка)
+    resumeAfterVoice();
   }
 }
 
@@ -1140,6 +1156,7 @@ function handleFinal(text) {
   listening = false;
   syncMicButton();
   closeOverlay();
+  resumeAfterVoice();
   submitTranscript(text);
 }
 
@@ -1150,6 +1167,7 @@ function handleRecognitionEnd() {
   recognition = null;
   syncMicButton();
   closeOverlay();
+  resumeAfterVoice();
 
   const text = `${finalTranscript} ${interimTranscript}`.replace(/\s+/g, ' ').trim();
   finalTranscript = '';
@@ -1164,6 +1182,7 @@ function handleRecognitionError(code) {
   listening = false;
   syncMicButton();
   closeOverlay();
+  resumeAfterVoice();
 
   const message = VOICE_ERRORS[code] ?? VOICE_ERRORS.unknown;
   notifyStatus(message, { error: true, hold: 8000 });

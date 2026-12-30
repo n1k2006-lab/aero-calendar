@@ -18,6 +18,7 @@ import {
   WIDGET_STYLES,
   getEventsByDate,
   getState,
+  normalizeSeasonMusicVolume,
   parseISODate,
   resetState,
   setAiSettings,
@@ -51,6 +52,12 @@ import {
   formatGlassTransparencyBadge,
   normalizeGlassTransparency,
 } from './glass.js';
+import {
+  getSeasonMusicStatus,
+  initSeasonMusic,
+  setSeasonMusicVolumeLive,
+  toggleSeasonMusic,
+} from './season-music.js';
 
 const WEEKDAYS_FULL = [
   'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье',
@@ -100,6 +107,8 @@ function init() {
   initNewsFeed();
   const setView = initDock();
   initSettingsForm();
+  // Музыка сезонов: кнопка в шапке + подкарточка в «Внешний вид и ощущения»
+  initSeasonMusicUI();
 
   // Виджет рабочего стола: микрофон и тело виджета открывают нужную вкладку
   initWidgetBridge({ onAction: (action) => handleWidgetAction(action, setView) });
@@ -176,6 +185,97 @@ function applyGlassTheme(theme) {
   const root = document.documentElement;
   if (root && root.dataset.glassTheme !== next) root.dataset.glassTheme = next;
   return next;
+}
+
+/* ===== Музыка сезонов (Вивальди) ===== */
+
+/**
+ * Кнопка в шапке и подкарточка «Музыка сезонов (Вивальди)» в Настройках.
+ *
+ * Кнопка: клик → toggleSeasonMusic() прямо в обработчике (чтобы WebView
+ * разрешил play()) + мягкий тактильный отклик; во время игры на ней висит
+ * класс .is-playing с голубым свечением.
+ *
+ * Ползунок: input меняет громкость деки на лету (без записи в localStorage),
+ * change фиксирует значение в state.js и даёт отклик.
+ */
+function initSeasonMusicUI() {
+  const button = document.querySelector('#topbar-music-btn');
+  const toggle = document.querySelector('#visual-season-music');
+  const statusEl = document.querySelector('#visual-season-music-status');
+  const volumeInput = document.querySelector('#visual-season-music-volume');
+  const volumeValue = document.querySelector('#visual-season-music-volume-value');
+
+  /** Текст строки статуса: играет / пауза / ожидание касания / ошибка. */
+  const describeStatus = ({ status, track } = getSeasonMusicStatus()) => {
+    if (status === 'playing' && track) return `Играет: ${track.title}`;
+    if (status === 'waiting') return 'Ожидание касания…';
+    if (status === 'error') return 'Не удалось воспроизвести трек';
+    return 'На паузе';
+  };
+
+  const paintVolume = (level) => {
+    volumeInput?.style.setProperty('--range-pct', `${level}%`);
+    if (volumeValue) volumeValue.textContent = `${level}%`;
+  };
+
+  /** Синхронизация кнопки, тумблера, строки статуса и ползунка. */
+  const paint = (info = getSeasonMusicStatus()) => {
+    const state = getState();
+    const enabled = state.seasonMusicEnabled === true;
+    const playing = info?.status === 'playing';
+
+    button?.classList.toggle('is-playing', playing);
+    button?.setAttribute('aria-pressed', String(enabled));
+    button?.setAttribute('aria-label', enabled ? 'Выключить музыку сезона' : 'Включить музыку сезона');
+    if (button) button.title = enabled ? 'Выключить музыку сезона' : 'Включить музыку сезона';
+
+    toggle?.setAttribute('aria-checked', String(enabled));
+
+    if (statusEl) {
+      statusEl.textContent = enabled ? describeStatus(info) : 'Выключено';
+      statusEl.classList.toggle('is-playing', playing);
+    }
+
+    const level = normalizeSeasonMusicVolume(state.seasonMusicVolume);
+    if (volumeInput && document.activeElement !== volumeInput) {
+      volumeInput.value = String(level);
+    }
+    paintVolume(level);
+  };
+
+  // Кнопка в шапке: включение/выключение прямо в обработчике клика
+  button?.addEventListener('click', () => {
+    triggerHaptic('light');
+    toggleSeasonMusic();
+    paint();
+  });
+
+  // Тумблер в Настройках делает то же самое и сразу обновляет строку статуса
+  toggle?.addEventListener('click', () => {
+    toggleSeasonMusic();
+    paint();
+  });
+
+  // input — палец ещё тянет: меняем только громкость активной деки и бейдж
+  volumeInput?.addEventListener('input', () => {
+    const level = setSeasonMusicVolumeLive(volumeInput.value);
+    paintVolume(level);
+  });
+
+  // change — палец отпущен: фиксируем громкость в state.js и даём отклик
+  volumeInput?.addEventListener('change', () => {
+    const level = normalizeSeasonMusicVolume(volumeInput.value);
+    setVisualSettings({ seasonMusicVolume: level });
+    setSeasonMusicVolumeLive(level);
+    triggerHaptic('light');
+    paint();
+  });
+
+  // Смена сезона, автопауза в фоне и старт диктовки меняют статус плеера
+  initSeasonMusic({ onStatusChange: paint });
+  subscribe(() => paint());
+  paint();
 }
 
 /* ===== Часы и дата в шапке ===== */

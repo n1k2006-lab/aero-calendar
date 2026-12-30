@@ -20,7 +20,7 @@
  * Запуск: npm run test:visual (node scripts/visual-smoke-test.mjs)
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -60,6 +60,7 @@ const seasons = await import('../src/js/seasons.js');
 const haptics = await import('../src/js/haptics.js');
 const gyro = await import('../src/js/gyro-glass.js');
 const glass = await import('../src/js/glass.js');
+const music = await import('../src/js/season-music.js');
 
 /* ===== Мини-фреймворк ===== */
 
@@ -1533,8 +1534,171 @@ check(
 );
 check('public/bg/.gitkeep на месте', existsSync(join(root, 'public/bg/.gitkeep')));
 
-/* ===== Итог ===== */
+/* ===== Музыка сезонов (Вивальди) ===== */
 
+console.log('\nТест 12 — музыка сезонов: состояние, треки, разметка и файлы');
+
+const musicSource = readText('src/js/season-music.js');
+const voiceSource = readText('src/js/voice.js');
+const SEASONS_MUSIC = ['winter', 'spring', 'summer', 'autumn'];
+
+// --- state.js: дефолты, clamp и сохранение ---
+const musicDefaults = state.createDefaultState();
+check(
+  'state.js: seasonMusicEnabled по умолчанию false (приложение не заиграет само)',
+  musicDefaults.seasonMusicEnabled === false,
+  String(musicDefaults.seasonMusicEnabled),
+);
+check(
+  'state.js: seasonMusicVolume по умолчанию 35',
+  musicDefaults.seasonMusicVolume === 35,
+  String(musicDefaults.seasonMusicVolume),
+);
+check(
+  'state.js: clamp громкости музыки (-10 → 0, 140 → 100)',
+  state.normalizeSeasonMusicVolume(-10) === 0 && state.normalizeSeasonMusicVolume(140) === 100,
+  `${state.normalizeSeasonMusicVolume(-10)} / ${state.normalizeSeasonMusicVolume(140)}`,
+);
+check(
+  'state.js: нечисловая громкость музыки → 35',
+  state.normalizeSeasonMusicVolume('abc') === 35
+    && state.normalizeSeasonMusicVolume(undefined) === 35
+    && state.normalizeSeasonMusicVolume(null) === 35,
+);
+check(
+  'state.js: setVisualSettings сохраняет музыку (вкл + 70%)',
+  (() => {
+    state.setVisualSettings({ seasonMusicEnabled: true, seasonMusicVolume: 70 });
+    const saved = state.getState();
+    const stored = JSON.parse(localStorage.getItem(state.STORAGE_KEY) ?? '{}');
+    return saved.seasonMusicEnabled === true
+      && saved.seasonMusicVolume === 70
+      && stored.seasonMusicEnabled === true
+      && stored.seasonMusicVolume === 70;
+  })(),
+);
+check(
+  'state.js: setVisualSettings выключает музыку и обрезает громкость',
+  (() => {
+    state.setVisualSettings({ seasonMusicEnabled: false, seasonMusicVolume: 140 });
+    const saved = state.getState();
+    return saved.seasonMusicEnabled === false && saved.seasonMusicVolume === 100;
+  })(),
+);
+check(
+  'state.js: миграция старого сохранения без музыки → false / 35',
+  await (async () => {
+    // Пишем «старое» сохранение (без полей музыки) и перечитываем state.js
+    localStorage.setItem(state.STORAGE_KEY, JSON.stringify({ selectedDate: '2026-12-30', seasonMode: 'auto' }));
+    const migrated = await import(`../src/js/state.js?legacy=${Date.now()}`);
+    const loaded = migrated.getState();
+    return loaded.seasonMusicEnabled === false && loaded.seasonMusicVolume === 35;
+  })(),
+);
+
+// --- season-music.js: безопасный импорт и каталог треков ---
+check(
+  'season-music.js: безопасный импорт в Node и весь публичный API',
+  typeof music.initSeasonMusic === 'function'
+    && typeof music.toggleSeasonMusic === 'function'
+    && typeof music.setSeasonMusicVolumeLive === 'function'
+    && typeof music.pauseForVoice === 'function'
+    && typeof music.resumeAfterVoice === 'function'
+    && typeof music.getSeasonMusicStatus === 'function',
+);
+check(
+  'season-music.js: SEASON_TRACKS содержит все 4 сезона',
+  SEASONS_MUSIC.every((season) => Boolean(music.SEASON_TRACKS[season])),
+  Object.keys(music.SEASON_TRACKS).join(', '),
+);
+check(
+  'season-music.js: у каждого трека title, subtitle и file',
+  SEASONS_MUSIC.every((season) => {
+    const track = music.SEASON_TRACKS[season] ?? {};
+    return typeof track.title === 'string' && track.title.includes('Вивальди')
+      && typeof track.subtitle === 'string' && track.subtitle.startsWith('Концерт')
+      && typeof track.file === 'string' && /^[a-z]+\.mp3$/.test(track.file);
+  }),
+);
+check(
+  'season-music.js: файл сезона — ./audio/<сезон>.mp3 (как ./bg/…)',
+  music.SEASON_MUSIC_FOLDER === './audio'
+    && SEASONS_MUSIC.every((season) => music.SEASON_TRACKS[season].file === `${season}.mp3`)
+    && musicSource.includes('${SEASON_MUSIC_FOLDER}/${'),
+);
+check(
+  'season-music.js: две деки с loop, preload = none и кроссфейд 1200 мс',
+  music.CROSSFADE_MS === 1200
+    && /deck\.loop = true/.test(musicSource)
+    && /deck\.preload = 'none'/.test(musicSource)
+    && /decks\.a = createDeck\(\)/.test(musicSource)
+    && /decks\.b = createDeck\(\)/.test(musicSource),
+);
+check(
+  'season-music.js: статус по умолчанию paused, сезон из state.js',
+  music.getSeasonMusicStatus().status === 'paused'
+    && SEASONS_MUSIC.includes(music.getSeasonMusicStatus().season),
+);
+check(
+  'season-music.js: автопауза в фоне и запуск по первому касанию',
+  musicSource.includes("addEventListener('visibilitychange'")
+    && musicSource.includes("addEventListener('pagehide'")
+    && musicSource.includes('once: true')
+    && musicSource.includes("setStatus('waiting')"),
+);
+check(
+  'voice.js: музыка уступает микрофону и возвращается после диктовки',
+  /import \{ pauseForVoice, resumeAfterVoice \} from '\.\/season-music\.js'/.test(voiceSource)
+    && voiceSource.includes('pauseForVoice()')
+    && (voiceSource.match(/resumeAfterVoice\(\)/g) ?? []).length >= 4,
+);
+
+// --- Разметка и стили ---
+check(
+  'index.html: кнопка музыки в шапке рядом с часами (#topbar-music-btn)',
+  indexHtml.includes('id="topbar-music-btn"')
+    && indexHtml.indexOf('id="header-clock"') < indexHtml.indexOf('id="topbar-music-btn"'),
+);
+check(
+  'index.html: подкарточка «Музыка сезонов (Вивальди)» с тумблером и статусом',
+  indexHtml.includes('id="visual-season-music"')
+    && indexHtml.includes('id="visual-season-music-status"')
+    && indexHtml.includes('Музыка сезонов (Вивальди)'),
+);
+check(
+  'index.html: ползунок громкости 0..100 шаг 5 с классом .aero-range',
+  /class="aero-range" id="visual-season-music-volume"[\s\S]{0,140}min="0"/.test(indexHtml)
+    && /id="visual-season-music-volume"[\s\S]{0,140}step="5"/.test(indexHtml),
+);
+check(
+  'aero.css: кнопка музыки и мягкое голубое свечение .is-playing',
+  aeroCss.includes('.topbar-music {')
+    && /\.topbar-music\.is-playing\s*\{[^}]*var\(--aero-glow\)/.test(aeroCss),
+);
+check(
+  'aero.css: подкарточка музыки без собственного backdrop-filter',
+  (() => {
+    const block = aeroCss.match(/\.settings-music\s*\{[^}]*\}/)?.[0] ?? '';
+    return block.length > 0 && !/backdrop-filter/.test(block);
+  })(),
+);
+check(
+  'main.js: кнопка шапки переключает музыку с тактильным откликом',
+  mainSource.includes('#topbar-music-btn')
+    && /triggerHaptic\('light'\);[\s\S]{0,80}toggleSeasonMusic\(\);/.test(mainSource)
+    && mainSource.includes('initSeasonMusic({ onStatusChange: paint })'),
+);
+
+// --- Файлы треков ---
+check(
+  'public/audio: все 4 MP3 на месте и не пустые',
+  SEASONS_MUSIC.every((season) => {
+    const file = join(root, 'public', 'audio', `${season}.mp3`);
+    return existsSync(file) && statSync(file).size > 0;
+  }),
+);
+
+/* ===== Итог ===== */
 console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);
 if (failed > 0) process.exitCode = 1;
 

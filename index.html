@@ -50,6 +50,18 @@
           <span class="brand__date" id="header-date">Загрузка…</span>
         </div>
         <span class="brand__clock" id="header-clock">--:--</span>
+        <!-- Быстрая кнопка музыки сезона: включает/выключает фоновую музыку
+             Вивальди и загорается мягким голубым свечением (.is-playing).
+             Состояние живёт в state.js, звуком занимается season-music.js. -->
+        <button type="button" class="topbar-music aero-btn aero-btn--icon aero-btn--ghost" id="topbar-music-btn"
+          aria-label="Включить музыку сезона" aria-pressed="false" title="Музыка сезона">
+          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.7"
+            stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M9 17.5V6.2l10-2v11.3" />
+            <circle cx="6.5" cy="17.5" r="2.5" />
+            <circle cx="16.5" cy="15.5" r="2.5" />
+          </svg>
+        </button>
       </div>
       <div class="season-switch" id="season-switch" role="group" aria-label="Время года"></div>
     </header>
@@ -384,6 +396,31 @@
                     title="Хрустальный баланс — прозрачность по умолчанию">Баланс</button>
                   <button type="button" class="glass-range__preset" data-glass-preset="95"
                     title="Максимальная прозрачность: видно небо и частицы">Макс. стекло</button>
+                </div>
+              </div>
+
+              <!-- ===== Музыка сезонов (Вивальди) =====
+                   Фоновая музыка с кроссфейдом при смене сезона. Состояние
+                   (вкл/выкл и громкость) живёт в state.js, звуком управляет
+                   src/js/season-music.js двумя деками A/B. -->
+              <div class="settings-music aero-subcard" id="settings-season-music">
+                <div class="settings-music__head">
+                  <div class="settings-music__titles">
+                    <span class="field__label">Музыка сезонов (Вивальди)</span>
+                    <p class="settings-note">Смена сезона — плавный кроссфейд; пауза при диктовке голосом и сворачивании приложения.</p>
+                  </div>
+                  <button type="button" class="aero-switch" id="visual-season-music" role="switch" aria-checked="false"
+                    aria-label="Музыка сезонов (Вивальди)"></button>
+                </div>
+                <p class="settings-music__status" id="visual-season-music-status" role="status">Выключено</p>
+                <div class="glass-range">
+                  <div class="glass-range__head">
+                    <span class="field__label">Громкость музыки</span>
+                    <span class="glass-range__value" id="visual-season-music-volume-value">35%</span>
+                  </div>
+                  <input class="aero-range" id="visual-season-music-volume" type="range"
+                    min="0" max="100" step="5" value="35" style="--range-pct: 35%"
+                    aria-label="Громкость музыки сезонов" />
                 </div>
               </div>
 

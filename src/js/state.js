@@ -41,6 +41,14 @@ export const GLASS_THEMES = ['airy', 'dark'];
  * невидимым и пользователь видит аккуратные градиенты.
  */
 export const BG_STYLES = ['photo', 'gradient'];
+/**
+ * Фоновая музыка сезонов (Вивальди, «Времена года»):
+ *  - seasonMusicEnabled — по умолчанию false, чтобы приложение не заиграло
+ *    внезапно при первом запуске (Android WebView блокирует автозапуск);
+ *  - seasonMusicVolume  — громкость 0..100, по умолчанию 35%.
+ * Значения читает src/js/season-music.js, UI — шапка и Настройки.
+ */
+export const DEFAULT_SEASON_MUSIC_VOLUME = 35;
 
 /* ===== Настройки ИИ-ассистента (Этап 3) ===== */
 // OpenAI-совместимый шлюз и модель по умолчанию: после установки APK они уже
@@ -267,6 +275,10 @@ export function createDefaultState() {
     // Фон приложения: photo — фотореалистичный сезонный пейзаж (дефолт),
     // gradient — только сезонные градиенты
     bgStyle: 'photo',
+    // Фоновая музыка сезонов: выключена по умолчанию (автозапуск в WebView
+    // заблокирован), громкость — 35% от максимума
+    seasonMusicEnabled: false,
+    seasonMusicVolume: DEFAULT_SEASON_MUSIC_VOLUME,
     events: [
       // Тестовые события на сегодня — для проверки вёрстки на этапе 1
       {
@@ -308,6 +320,19 @@ function normalizeSpeechRate(value) {
 export function normalizeGlassTransparency(value) {
   if (!Number.isFinite(Number(value))) return 60;
   return Math.max(0, Math.min(100, Math.round(Number(value))));
+}
+
+/**
+ * Громкость сезонной музыки: целое число 0..100.
+ * Отсутствующее или битое значение ('abc', NaN, null, undefined) заменяется
+ * дефолтом 35, дробное — округляется, выход за диапазон обрезается
+ * (−10 → 0, 140 → 100), чтобы ползунок в Настройках не уехал за пределы.
+ */
+export function normalizeSeasonMusicVolume(value) {
+  if (value === null || value === undefined || value === '') return DEFAULT_SEASON_MUSIC_VOLUME;
+  const numeric = Number(value);
+  if (!Number.isFinite(numeric)) return DEFAULT_SEASON_MUSIC_VOLUME;
+  return Math.max(0, Math.min(100, Math.round(numeric)));
 }
 
 /* ===== Нормализация настроек ИИ ===== */
@@ -476,6 +501,10 @@ function normalizeState(raw) {
     glassTransparency: normalizeGlassTransparency(raw.glassTransparency),
     // Миграция: в старых сохранениях поля нет — включаем фото-пейзажи
     bgStyle: BG_STYLES.includes(raw.bgStyle) ? raw.bgStyle : 'photo',
+    // Миграция: музыки сезонов в старых сохранениях нет — выключена, 35%.
+    // Явно включённая пользователем музыка сохраняется между запусками.
+    seasonMusicEnabled: raw.seasonMusicEnabled === true,
+    seasonMusicVolume: normalizeSeasonMusicVolume(raw.seasonMusicVolume),
     events: Array.isArray(raw.events) ? raw.events.map(normalizeEvent) : [],
     alarms: Array.isArray(raw.alarms) ? raw.alarms.map(normalizeAlarm) : [],
   };
@@ -642,10 +671,12 @@ export function setClockSettings({ useSystemClock, systemClockSkipUi } = {}) {
  * Внешний вид и ощущения: атмосфера времени суток (и её ручной предпросмотр),
  * «живое стекло» от гироскопа, тактильный отклик, стиль прозрачности виджета,
  * стиль интерфейса («Воздушное Aero» / «Тёмное стекло»), прозрачность стекла
- * (0..100 — ползунок «Прозрачность стекла») и тип фона
- * (photo — сезонные пейзажи / gradient — только градиенты).
+ * (0..100 — ползунок «Прозрачность стекла»), тип фона
+ * (photo — сезонные пейзажи / gradient — только градиенты) и фоновая музыка
+ * сезонов (вкл/выкл + громкость 0..100).
  * Все переключатели по умолчанию включены, стиль виджета — «лёгкое стекло»,
- * стиль интерфейса — «воздушное Aero», прозрачность — 60%, фон — пейзаж.
+ * стиль интерфейса — «воздушное Aero», прозрачность — 60%, фон — пейзаж,
+ * музыка сезонов — выключена с громкостью 35%.
  */
 export function setVisualSettings({
   dayPhaseEnabled,
@@ -656,6 +687,8 @@ export function setVisualSettings({
   glassTheme,
   glassTransparency,
   bgStyle,
+  seasonMusicEnabled,
+  seasonMusicVolume,
 } = {}) {
   return commit((draft) => {
     if (typeof dayPhaseEnabled === 'boolean') draft.dayPhaseEnabled = dayPhaseEnabled;
@@ -671,6 +704,11 @@ export function setVisualSettings({
     }
     // Фон: photo | gradient, неизвестное значение не трогает текущий выбор
     if (BG_STYLES.includes(bgStyle)) draft.bgStyle = bgStyle;
+    // Музыка сезонов: включение сохраняется сразу, громкость обрезается в 0..100
+    if (typeof seasonMusicEnabled === 'boolean') draft.seasonMusicEnabled = seasonMusicEnabled;
+    if (seasonMusicVolume !== undefined) {
+      draft.seasonMusicVolume = normalizeSeasonMusicVolume(seasonMusicVolume);
+    }
   }, { type: 'visual-settings' });
 }
 

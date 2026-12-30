@@ -551,6 +551,12 @@ html[data-news-snap='true'] .news-card--immersive {
     padding: 3px 9px;
   }
 
+  /* Кнопка музыка сезона: чуть компактнее, чтобы шапка влезала в один ряд */
+  .topbar-music {
+    width: 30px;
+    height: 30px;
+  }
+
   .calendar-toolbar,
   .calendar-weekdays,
   .calendar-grid {

@@ -5175,3 +5175,88 @@ html[data-glass-theme='dark'] .dock {
   background: var(--glass-dock-bg, rgba(10, 24, 42, 0.50));
 }
 
+/* =========================================================
+   Музыка сезонов (Вивальди): кнопка в шапке и подкарточка
+   в Настройках. Стекло — как у остальных вложенных плиток:
+   только полупрозрачная заливка, собственного backdrop-filter
+   нет (иначе в Android WebView пропадает просвечивание фона).
+   ========================================================= */
+
+/* Круглая кнопка-нота рядом с капсулой часов. Базовые размеры берёт у
+   .aero-btn--icon, здесь — компактнее и со свечением при воспроизведении. */
+.topbar-music {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  min-height: 0;
+  padding: 0;
+  border-radius: 50%;
+  color: var(--aero-text-dim);
+  transition: color var(--aero-transition), background var(--aero-transition),
+    box-shadow var(--aero-transition), transform var(--aero-transition);
+}
+
+.topbar-music svg {
+  width: 17px;
+  height: 17px;
+}
+
+.topbar-music:hover {
+  color: var(--aero-text);
+}
+
+/* Активное воспроизведение: мягкое голубое свечение вокруг ноты */
+.topbar-music.is-playing {
+  color: #f4fbff;
+  background: linear-gradient(180deg, rgba(159, 226, 255, 0.34), rgba(159, 226, 255, 0.12));
+  box-shadow: 0 0 16px var(--aero-glow), inset 0 1px 0 rgba(255, 255, 255, 0.55),
+    inset 0 0 0 1px rgba(255, 255, 255, 0.24);
+}
+
+.topbar-music.is-playing svg {
+  filter: drop-shadow(0 0 6px rgba(159, 226, 255, 0.75));
+}
+
+/* Подкарточка «Музыка сезонов (Вивальди)»: стекло и блик даёт .aero-subcard */
+.settings-music {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+}
+
+.settings-music__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.settings-music__titles {
+  min-width: 0;
+}
+
+/* Живая строка статуса: «Играет: Вивальди — «Зима»» / «На паузе» / «Ожидание касания…» */
+.settings-music__status {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--aero-text-dim);
+  transition: color var(--aero-transition);
+}
+
+.settings-music__status.is-playing {
+  color: #eaf8ff;
+  text-shadow: 0 0 10px rgba(159, 226, 255, 0.55);
+}
+
+/* Ползунок громкости внутри подкарточки: без второй стеклянной подложки */
+.settings-music .glass-range {
+  padding: 0;
+  background: none;
+  border: 0;
+}
+
+
