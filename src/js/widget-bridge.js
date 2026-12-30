@@ -1,8 +1,9 @@
 /**
  * widget-bridge.js — мост между Aero Calendar и нативным Android-виджетом.
  *
- *  - buildWidgetSnapshot() — компактный JSON для RemoteViews: дата, погода,
- *    город и ближайшие задачи на сегодня и следующие 3 дня;
+ *  - buildWidgetSnapshot() — компактный JSON для RemoteViews: дата, числовой
+ *    WMO-код погоды, признак дня/ночи, короткий город и ближайшие задачи
+ *    на сегодня и следующие 3 дня;
  *  - syncWidgetSnapshot() — отправляет снимок в плагин AeroWidget с простой
  *    дедупликацией по содержимому (без updatedAt), чтобы не дёргать мост зря;
  *  - initWidgetBridge() — подписки на state.js и погоду, слушатель кликов
@@ -70,6 +71,39 @@ export function widgetWeatherEmoji(code, isDay = true) {
 }
 
 /**
+ * Короткое название города для виджета: «Гомель, Gomelskaya Oblast» → «Гомель».
+ * Регион и страну после первой запятой отбрасываем, чтобы строка поместилась.
+ */
+export function shortenWidgetCity(value) {
+  const raw = String(value ?? '').trim();
+  if (!raw) return '';
+
+  const comma = raw.indexOf(',');
+  if (comma <= 0) return raw;
+
+  const head = raw.slice(0, comma).trim();
+  return head || raw;
+}
+
+/**
+ * День или ночь: сначала верим погодным данным (isDay / is_day),
+ * а если поля нет — считаем по часам (06:00–20:59 — день).
+ */
+export function widgetIsDay(weatherData = null, now = new Date()) {
+  const current = weatherData?.current ?? weatherData ?? null;
+
+  if (current && typeof current.isDay === 'boolean') return current.isDay;
+
+  const rawFlag = current?.isDay ?? current?.is_day;
+  if (rawFlag !== undefined && rawFlag !== null && rawFlag !== '') {
+    return Number(rawFlag) !== 0;
+  }
+
+  const hours = now instanceof Date && !Number.isNaN(now.getTime()) ? now.getHours() : new Date().getHours();
+  return hours >= 6 && hours < 21;
+}
+
+/**
  * Собирает JSON-снимок для нативного виджета.
  * @param {object} state — состояние из state.js
  * @param {object|null} weatherData — данные Open-Meteo (current/daily/city)
@@ -113,14 +147,18 @@ export function buildWidgetSnapshot(state = getState(), weatherData = null, now 
   const weather = weatherData ?? readWeatherCache() ?? safeWeather();
   const data = weather?.current ?? null;
   const code = Number(data?.code);
+  const hasCode = Boolean(data) && Number.isFinite(code);
+  const isDay = widgetIsDay(weather, current);
 
   return {
     updatedAt: current.getTime(),
     todayIso,
     tempText: formatWidgetTemp(data?.temp),
-    weatherEmoji: data ? widgetWeatherEmoji(code, data?.isDay !== false) : '',
-    weatherDesc: Number.isFinite(code) ? describeWeather(code) : '',
-    city: resolveCity(weather, state),
+    weatherCode: hasCode ? Math.round(code) : -1,
+    isDay,
+    weatherEmoji: data ? widgetWeatherEmoji(code, isDay) : '',
+    weatherDesc: hasCode ? describeWeather(code) : '',
+    city: shortenWidgetCity(resolveCity(weather, state)),
     season: String(state?.seasonMode ?? 'auto'),
     tasks,
   };

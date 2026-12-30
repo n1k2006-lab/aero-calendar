@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Погода «ясно», кадр 1/3: тёплый ореол, ровные лучи и солнечный диск -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Мягкий тёплый ореол -->
+    <path
+        android:fillColor="#22FFB347"
+        android:pathData="M8.5,24a15.5,15.5 0 1,1 31,0a15.5,15.5 0 1,1 -31,0z" />
+
+    <!-- Восемь лучей: четыре группы по два противоположных луча -->
+    <group
+        android:pivotX="24"
+        android:pivotY="24"
+        android:rotation="0">
+        <path
+            android:fillColor="#FFFFB347"
+            android:pathData="M22.3,3.6h3.4v6.2h-3.4z" />
+        <path
+            android:fillColor="#FFFFB347"
+            android:pathData="M22.3,38.2h3.4v6.2h-3.4z" />
+    </group>
+
+    <group
+        android:pivotX="24"
+        android:pivotY="24"
+        android:rotation="45">
+        <path
+            android:fillColor="#FFFFB347"
+            android:pathData="M22.3,3.6h3.4v6.2h-3.4z" />
+        <path
+            android:fillColor="#FFFFB347"
+            android:pathData="M22.3,38.2h3.4v6.2h-3.4z" />
+    </group>
+
+    <group
+        android:pivotX="24"
+        android:pivotY="24"
+        android:rotation="90">
+        <path
+            android:fillColor="#FFFFB347"
+            android:pathData="M22.3,3.6h3.4v6.2h-3.4z" />
+        <path
+            android:fillColor="#FFFFB347"
+            android:pathData="M22.3,38.2h3.4v6.2h-3.4z" />
+    </group>
+
+    <group
+        android:pivotX="24"
+        android:pivotY="24"
+        android:rotation="135">
+        <path
+            android:fillColor="#FFFFB347"
+            android:pathData="M22.3,3.6h3.4v6.2h-3.4z" />
+        <path
+            android:fillColor="#FFFFB347"
+            android:pathData="M22.3,38.2h3.4v6.2h-3.4z" />
+    </group>
+
+    <!-- Солнечный диск и тёплое ядро -->
+    <path
+        android:fillColor="#FFFFCE3F"
+        android:pathData="M15,24a9,9 0 1,1 18,0a9,9 0 1,1 -18,0z" />
+    <path
+        android:fillColor="#FFFFE082"
+        android:pathData="M18,24a6,6 0 1,1 12,0a6,6 0 1,1 -12,0z" />
+
+    <!-- Глянцевый блик -->
+    <path
+        android:fillColor="#B3FFFFFF"
+        android:pathData="M17.5,20.5a4.5,4.5 0 1,1 9,0a4.5,4.5 0 1,1 -9,0z" />
+</vector>

@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Тёплый дневной Aero-фон виджета: голубовато-янтарный отблеск и золотой блик сверху -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Основная стеклянная подложка -->
+    <item>
+        <shape android:shape="rectangle">
+            <corners android:radius="24dp" />
+            <gradient
+                android:angle="270"
+                android:endColor="#A50A1828"
+                android:startColor="#8511283D"
+                android:type="linear" />
+            <stroke
+                android:width="1dp"
+                android:color="#4DFFFFFF" />
+        </shape>
+    </item>
+
+    <!-- Тёплый янтарный отблеск в верхней трети -->
+    <item
+        android:height="30dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <corners
+                android:bottomLeftRadius="16dp"
+                android:bottomRightRadius="16dp"
+                android:topLeftRadius="23dp"
+                android:topRightRadius="23dp" />
+            <gradient
+                android:angle="270"
+                android:endColor="#00FFD37A"
+                android:startColor="#3DFFD37A"
+                android:type="linear" />
+        </shape>
+    </item>
+
+    <!-- Верхний стеклянный блик -->
+    <item
+        android:height="26dp"
+        android:left="1dp"
+        android:right="1dp"
+        android:top="1dp">
+        <shape android:shape="rectangle">
+            <corners
+                android:bottomLeftRadius="14dp"
+                android:bottomRightRadius="14dp"
+                android:topLeftRadius="23dp"
+                android:topRightRadius="23dp" />
+            <gradient
+                android:angle="270"
+                android:endColor="#00FFFFFF"
+                android:startColor="#38FFFFFF"
+                android:type="linear" />
+        </shape>
+    </item>
+</layer-list>

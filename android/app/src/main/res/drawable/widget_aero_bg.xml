@@ -5,34 +5,34 @@
     <!-- Основная стеклянная подложка -->
     <item>
         <shape android:shape="rectangle">
-            <corners android:radius="22dp" />
+            <corners android:radius="24dp" />
             <gradient
                 android:angle="270"
-                android:endColor="#DE091624"
-                android:startColor="#CC0F2234"
+                android:endColor="#A8081422"
+                android:startColor="#8A0D1E2E"
                 android:type="linear" />
             <stroke
                 android:width="1dp"
-                android:color="#55FFFFFF" />
+                android:color="#4DFFFFFF" />
         </shape>
     </item>
 
     <!-- Верхний стеклянный блик (глянцевая грань) -->
     <item
-        android:height="46dp"
+        android:height="44dp"
         android:left="1dp"
         android:right="1dp"
         android:top="1dp">
         <shape android:shape="rectangle">
             <corners
-                android:bottomLeftRadius="10dp"
-                android:bottomRightRadius="10dp"
-                android:topLeftRadius="21dp"
-                android:topRightRadius="21dp" />
+                android:bottomLeftRadius="14dp"
+                android:bottomRightRadius="14dp"
+                android:topLeftRadius="23dp"
+                android:topRightRadius="23dp" />
             <gradient
                 android:angle="270"
                 android:endColor="#00FFFFFF"
-                android:startColor="#33FFFFFF"
+                android:startColor="#38FFFFFF"
                 android:type="linear" />
         </shape>
     </item>

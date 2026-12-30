@@ -1,0 +1,59 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Погода «снег», кадр 2/3: снежинки кружатся и опустились ниже -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <group android:translateY="1.4">
+        <path
+            android:fillColor="#3D1B3A5A"
+            android:pathData="M16.5,24h15a5.5,5.5 0 0 1 5.5,5.5v0a5.5,5.5 0 0 1 -5.5,5.5h-15a5.5,5.5 0 0 1 -5.5,-5.5v0a5.5,5.5 0 0 1 5.5,-5.5z" />
+        <path
+            android:fillColor="#3D1B3A5A"
+            android:pathData="M16.5,19a7.5,7.5 0 1,1 15,0a7.5,7.5 0 1,1 -15,0z" />
+    </group>
+    <path
+        android:fillColor="#FFD9EAF9"
+        android:pathData="M16.5,24h15a5.5,5.5 0 0 1 5.5,5.5v0a5.5,5.5 0 0 1 -5.5,5.5h-15a5.5,5.5 0 0 1 -5.5,-5.5v0a5.5,5.5 0 0 1 5.5,-5.5z" />
+    <path
+        android:fillColor="#FFEBF5FF"
+        android:pathData="M10.5,23a5.5,5.5 0 1,1 11,0a5.5,5.5 0 1,1 -11,0z" />
+    <path
+        android:fillColor="#FFF6FBFF"
+        android:pathData="M16.5,19a7.5,7.5 0 1,1 15,0a7.5,7.5 0 1,1 -15,0z" />
+    <path
+        android:fillColor="#FFE2F1FF"
+        android:pathData="M27,23.5a5,5 0 1,1 10,0a5,5 0 1,1 -10,0z" />
+
+    <group
+        android:pivotX="24"
+        android:pivotY="42"
+        android:rotation="15"
+        android:translateX="-9"
+        android:translateY="1.4">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M24,39l0.81,2.19l2.19,0.81l-2.19,0.81l-0.81,2.19l-0.81,-2.19l-2.19,-0.81l2.19,-0.81z" />
+    </group>
+    <group
+        android:pivotX="24"
+        android:pivotY="42"
+        android:rotation="15"
+        android:translateY="1.4">
+        <path
+            android:fillColor="#FFBFE4FF"
+            android:pathData="M24,39l0.81,2.19l2.19,0.81l-2.19,0.81l-0.81,2.19l-0.81,-2.19l-2.19,-0.81l2.19,-0.81z" />
+    </group>
+    <group
+        android:pivotX="24"
+        android:pivotY="42"
+        android:rotation="15"
+        android:translateX="9"
+        android:translateY="1.4">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M24,39l0.81,2.19l2.19,0.81l-2.19,0.81l-0.81,2.19l-0.81,-2.19l-2.19,-0.81l2.19,-0.81z" />
+    </group>
+</vector>

@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Погода «переменная облачность», кадр 3/3: солнце греет сильнее, облако левее -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <path
+        android:fillColor="#26FFB347"
+        android:pathData="M23,14.5a11,11 0 1,1 22,0a11,11 0 1,1 -22,0z" />
+
+    <group
+        android:pivotX="34"
+        android:pivotY="14.5"
+        android:scaleX="0.94"
+        android:scaleY="0.94"
+        android:rotation="24">
+        <path
+            android:fillColor="#FFF7BA44"
+            android:pathData="M32.9,2.4h2.2v4.4h-2.2z" />
+    </group>
+
+    <group
+        android:pivotX="34"
+        android:pivotY="14.5"
+        android:scaleX="0.94"
+        android:scaleY="0.94"
+        android:rotation="69">
+        <path
+            android:fillColor="#FFF7BA44"
+            android:pathData="M32.9,2.4h2.2v4.4h-2.2z" />
+    </group>
+
+    <group
+        android:pivotX="34"
+        android:pivotY="14.5"
+        android:scaleX="0.94"
+        android:scaleY="0.94"
+        android:rotation="339">
+        <path
+            android:fillColor="#FFF7BA44"
+            android:pathData="M32.9,2.4h2.2v4.4h-2.2z" />
+    </group>
+
+    <group
+        android:pivotX="34"
+        android:pivotY="14.5"
+        android:scaleX="0.94"
+        android:scaleY="0.94"
+        android:rotation="114">
+        <path
+            android:fillColor="#FFF7BA44"
+            android:pathData="M32.9,2.4h2.2v4.4h-2.2z" />
+    </group>
+
+    <group
+        android:pivotX="34"
+        android:pivotY="14.5"
+        android:scaleX="0.96"
+        android:scaleY="0.96">
+        <path
+            android:fillColor="#FFFFC93C"
+            android:pathData="M27,14.5a7,7 0 1,1 14,0a7,7 0 1,1 -14,0z" />
+        <path
+            android:fillColor="#FFFFEF9F"
+            android:pathData="M29.2,14.5a4.8,4.8 0 1,1 9.6,0a4.8,4.8 0 1,1 -9.6,0z" />
+    </group>
+
+    <group android:translateX="-1.6" android:translateY="1.2">
+        <path
+            android:fillColor="#3D4F7A9E"
+            android:pathData="M16.5,25h15a5.5,5.5 0 0 1 5.5,5.5v0a5.5,5.5 0 0 1 -5.5,5.5h-15a5.5,5.5 0 0 1 -5.5,-5.5v0a5.5,5.5 0 0 1 5.5,-5.5z" />
+        <path
+            android:fillColor="#3D4F7A9E"
+            android:pathData="M17.5,20.5a8.5,8.5 0 1,1 17,0a8.5,8.5 0 1,1 -17,0z" />
+    </group>
+
+    <group android:translateX="-1.6">
+        <path
+            android:fillColor="#FFDCEBF9"
+            android:pathData="M15,27h16a6,6 0 0 1 6,6v0a6,6 0 0 1 -6,6h-16a6,6 0 0 1 -6,-6v0a6,6 0 0 1 6,-6z" />
+        <path
+            android:fillColor="#FFF4FAFF"
+            android:pathData="M9.5,25a6.5,6.5 0 1,1 13,0a6.5,6.5 0 1,1 -13,0z" />
+        <path
+            android:fillColor="#FFF8FCFF"
+            android:pathData="M17.5,20.5a8.5,8.5 0 1,1 17,0a8.5,8.5 0 1,1 -17,0z" />
+        <path
+            android:fillColor="#FFF1F8FF"
+            android:pathData="M28.5,26a5.5,5.5 0 1,1 11,0a5.5,5.5 0 1,1 -11,0z" />
+    </group>
+</vector>

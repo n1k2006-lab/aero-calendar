@@ -108,6 +108,8 @@ check(
 check('снимок: напоминание помечено category=reminder', snapshot.tasks[1].category === 'reminder', snapshot.tasks[1].category);
 check('снимок: выполненные задачи не попадают', !titles.includes('Уже выполнено'), JSON.stringify(titles));
 check('снимок: город из погоды', snapshot.city === 'Москва', snapshot.city);
+check('снимок: weatherCode из погоды', snapshot.weatherCode === 73, String(snapshot.weatherCode));
+check('снимок: isDay из погоды', snapshot.isDay === true, String(snapshot.isDay));
 check('снимок: сезон из состояния', snapshot.season === state.getState().seasonMode, snapshot.season);
 check('снимок: updatedAt — время переданной даты', snapshot.updatedAt === NOW.getTime(), String(snapshot.updatedAt));
 
@@ -132,6 +134,43 @@ check('без погоды нет эмодзи и описания', noWeather.w
 check('formatWidgetTemp(null) → «--°»', bridge.formatWidgetTemp(null) === '--°');
 check('formatWidgetTemp(-2.6) → «-3°»', bridge.formatWidgetTemp(-2.6) === '-3°');
 check('formatWidgetTemp(14.2) → «14°»', bridge.formatWidgetTemp('14.2') === '14°');
+
+/* ===== Тест 2.1: короткий город, WMO-код и день/ночь ===== */
+
+console.log('\nТест 2.1 — weatherCode, isDay и короткий город для виджета');
+
+const gomel = bridge.buildWidgetSnapshot(
+  state.getState(),
+  { city: 'Гомель, Gomelskaya Oblast', current: { temp: 4.4, code: 61, isDay: true } },
+  NOW,
+);
+check('город обрезан до «Гомель»', gomel.city === 'Гомель', gomel.city);
+check('weatherCode 61 для дождя', gomel.weatherCode === 61, String(gomel.weatherCode));
+check('isDay=true из погоды', gomel.isDay === true, String(gomel.isDay));
+check('температура 4.4 → «4°»', gomel.tempText === '4°', gomel.tempText);
+check(
+  'shortenWidgetCity("Гомель, Gomelskaya Oblast")',
+  bridge.shortenWidgetCity('Гомель, Gomelskaya Oblast') === 'Гомель',
+);
+check('shortenWidgetCity("Минск") без запятой', bridge.shortenWidgetCity('Минск') === 'Минск');
+check('shortenWidgetCity(null) → пусто', bridge.shortenWidgetCity(null) === '');
+
+const nightByHour = bridge.buildWidgetSnapshot(
+  state.getState(),
+  { city: 'Сочи', current: { temp: 1, code: 0 } },
+  new Date(2026, 11, 30, 23, 10, 0),
+);
+check('без isDay в 23:10 → ночь', nightByHour.isDay === false, String(nightByHour.isDay));
+
+const dayByHour = bridge.buildWidgetSnapshot(
+  state.getState(),
+  { city: 'Сочи', current: { temp: 9, code: 2 } },
+  new Date(2026, 11, 30, 8, 0, 0),
+);
+check('без isDay в 08:00 → день', dayByHour.isDay === true, String(dayByHour.isDay));
+check('is_day = 0 → ночь', bridge.widgetIsDay({ current: { is_day: 0 } }) === false);
+check('is_day = 1 → день', bridge.widgetIsDay({ current: { is_day: 1 } }) === true);
+check('без погоды weatherCode = -1', noWeather.weatherCode === -1, String(noWeather.weatherCode));
 
 /* ===== Тест 3: будильник при пустом дне ===== */
 
@@ -242,6 +281,9 @@ const files = {
   medium: join(resDir, 'layout', 'widget_aero_medium.xml'),
   large: join(resDir, 'layout', 'widget_aero_large.xml'),
   bg: join(resDir, 'drawable', 'widget_aero_bg.xml'),
+  bgSun: join(resDir, 'drawable', 'widget_aero_bg_sun.xml'),
+  bgRain: join(resDir, 'drawable', 'widget_aero_bg_rain.xml'),
+  bgSnow: join(resDir, 'drawable', 'widget_aero_bg_snow.xml'),
   orb: join(resDir, 'drawable', 'widget_mic_orb.xml'),
   chip: join(resDir, 'drawable', 'widget_task_chip.xml'),
   mic: join(resDir, 'drawable', 'ic_widget_mic.xml'),
@@ -291,11 +333,49 @@ function readXml(path) {
   return { ok: true, text: raw, error: '' };
 }
 
-const xmlFiles = ['info', 'compact', 'medium', 'large', 'bg', 'orb', 'chip', 'mic', 'strings', 'manifest'];
+const WX_KINDS = ['sun', 'moon', 'partly', 'cloud', 'rain', 'snow', 'storm'];
+const WX_FRAMES = WX_KINDS.flatMap((kind) => [1, 2, 3].map((frame) => `ic_wx_${kind}_${frame}`));
+const BG_VARIANTS = ['widget_aero_bg', 'widget_aero_bg_sun', 'widget_aero_bg_rain', 'widget_aero_bg_snow'];
+
+const xmlFiles = ['info', 'compact', 'medium', 'large', 'strings', 'manifest'];
 
 xmlFiles.forEach((key) => {
   const status = readXml(files[key]);
   check(`XML ${key}: файл есть и корректен`, status.ok, status.error);
+});
+
+['bg', 'orb', 'chip', 'mic'].forEach((key) => {
+  const status = readXml(files[key]);
+  check(`XML ${key}: файл есть и корректен`, status.ok, status.error);
+});
+
+check('погодных кадров ровно 21 (7 состояний × 3 кадра)', WX_FRAMES.length === 21, String(WX_FRAMES.length));
+
+WX_FRAMES.forEach((name) => {
+  const status = readXml(join(resDir, 'drawable', `${name}.xml`));
+  check(
+    `кадр ${name}: валидный цветной VectorDrawable 48×48`,
+    status.ok
+      && status.text.includes('<vector')
+      && /android:width="48dp"/.test(status.text)
+      && /android:height="48dp"/.test(status.text)
+      && /android:viewportWidth="48"/.test(status.text)
+      && /android:viewportHeight="48"/.test(status.text)
+      && /android:fillColor="#[0-9A-Fa-f]{6,8}"/.test(status.text),
+    status.error,
+  );
+});
+
+BG_VARIANTS.forEach((name) => {
+  const status = readXml(join(resDir, 'drawable', `${name}.xml`));
+  check(
+    `фон ${name}: валидный Aero Glass layer-list с белой рамкой`,
+    status.ok
+      && status.text.includes('<layer-list')
+      && /android:color="#4DFFFFFF"/.test(status.text)
+      && /android:radius="24dp"/.test(status.text),
+    status.error,
+  );
 });
 
 ['provider', 'plugin', 'activity'].forEach((key) => {
@@ -406,23 +486,98 @@ check('info: widgetCategory home_screen', /android:widgetCategory="home_screen"/
 check('info: initialLayout — medium', /android:initialLayout="@layout\/widget_aero_medium"/.test(info));
 check('info: описание виджета из строк', /android:description="@string\/aero_widget_description"/.test(info));
 
-check('compact: дата, температура, строка задачи, микрофон', ['widget_date', 'widget_temp', 'widget_task_line', 'widget_mic_btn', 'widget_root']
-  .every((id) => compact.includes(`@+id/${id}`)));
-check('compact: кнопка микрофона 44dp', /@\+id\/widget_mic_btn"[\s\S]{0,160}android:layout_width="44dp"/.test(compact));
-check('compact: задача в одну строку с ellipsize', /@\+id\/widget_task_line"[\s\S]{0,400}android:ellipsize="end"/.test(compact));
+/* --- Hero-зона: крупные часы TextClock и живая погода в ViewFlipper --- */
 
-check('medium: три строки задач', /@\+id\/widget_task_row_3/.test(medium) && !/@\+id\/widget_task_row_4/.test(medium));
-check('medium: город и иконка погоды', medium.includes('@+id/widget_city') && medium.includes('@+id/widget_weather_icon'));
-check('medium: кнопка микрофона 46dp', /@\+id\/widget_mic_btn"[\s\S]{0,160}android:layout_width="46dp"/.test(medium));
+const layoutBody = { compact, medium, large };
 
-check('large: шесть строк задач', /@\+id\/widget_task_row_6/.test(large) && !/@\+id\/widget_task_row_7/.test(large));
-check('large: день недели, описание погоды, город', ['widget_weekday', 'widget_weather_desc', 'widget_city']
-  .every((id) => large.includes(`@+id/${id}`)));
-check('large: кнопка микрофона 48dp', /@\+id\/widget_mic_btn"[\s\S]{0,160}android:layout_width="48dp"/.test(large));
+const flipperCore = (layout) => /android:id="@\+id\/widget_weather_flipper"/.test(layout)
+  && /android:autoStart="true"/.test(layout)
+  && /android:flipInterval="850"/.test(layout)
+  && ['widget_weather_f1', 'widget_weather_f2', 'widget_weather_f3'].every((id) => layout.includes(`@+id/${id}`))
+  && (layout.match(/android:scaleType="fitCenter"/g) || []).length >= 3;
 
-check('drawable bg: тёмно-ледяной градиент', bg.includes('#CC0F2234') && bg.includes('#DE091624'));
-check('drawable bg: рамка и блик', bg.includes('#55FFFFFF') && bg.includes('#33FFFFFF') && bg.includes('#00FFFFFF'));
-check('drawable bg: скругление 22dp', /android:radius="22dp"/.test(bg));
+const noFlipAnimations = (layout) => !/android:(in|out)Animation/.test(layout);
+
+['compact', 'medium', 'large'].forEach((key) => {
+  const layout = layoutBody[key];
+  check(
+    `${key}: TextClock с форматами HH:mm`,
+    /<TextClock[\s\S]{0,1200}android:format24Hour="HH:mm"/.test(layout)
+      && /<TextClock[\s\S]{0,1200}android:format12Hour="HH:mm"/.test(layout),
+  );
+  check(
+    `${key}: ViewFlipper на 3 кадра без inAnimation/outAnimation`,
+    flipperCore(layout) && noFlipAnimations(layout),
+  );
+  check(
+    `${key}: шапка и микрофон на месте`,
+    layout.includes('@+id/widget_mic_btn') && layout.includes('@+id/widget_root') && layout.includes('@+id/widget_temp'),
+  );
+});
+
+check(
+  'compact: часы 32sp, дата, задача в одну строку, микрофон 44dp',
+  /<TextClock[\s\S]{0,1200}android:textSize="32sp"/.test(compact)
+    && compact.includes('@+id/widget_date')
+    && /@\+id\/widget_task_line"[\s\S]{0,400}android:ellipsize="end"/.test(compact)
+    && /@\+id\/widget_mic_btn"[\s\S]{0,200}android:layout_width="44dp"/.test(compact)
+    && /<ViewFlipper[\s\S]{0,400}android:layout_width="22dp"/.test(compact),
+);
+
+check(
+  'medium: часы 48sp, погода 40dp, температура 28sp, микрофон 46dp',
+  /<TextClock[\s\S]{0,1200}android:textSize="48sp"/.test(medium)
+    && /<ViewFlipper[\s\S]{0,400}android:layout_width="40dp"/.test(medium)
+    && /@\+id\/widget_temp"[\s\S]{0,900}android:textSize="28sp"/.test(medium)
+    && /@\+id\/widget_mic_btn"[\s\S]{0,200}android:layout_width="46dp"/.test(medium),
+);
+
+check(
+  'medium: строка дата · город · погода',
+  /@\+id\/widget_info_line"[\s\S]{0,900}android:ellipsize="end"/.test(medium)
+    && /@\+id\/widget_info_line"[\s\S]{0,900}android:textSize="13sp"/.test(medium),
+);
+check(
+  'medium: три плашки задач и строка «задач нет»',
+  /@\+id\/widget_task_row_3/.test(medium)
+    && !/@\+id\/widget_task_row_4/.test(medium)
+    && medium.includes('@+id/widget_tasks_empty'),
+);
+check(
+  'medium: контейнер задач с отступом 8dp',
+  /@\+id\/widget_tasks_container"[\s\S]{0,400}android:paddingTop="8dp"/.test(medium),
+);
+
+check(
+  'large: часы 54sp, погода 46dp, температура 30sp, микрофон 48dp',
+  /<TextClock[\s\S]{0,1200}android:textSize="54sp"/.test(large)
+    && /<ViewFlipper[\s\S]{0,400}android:layout_width="46dp"/.test(large)
+    && /@\+id\/widget_temp"[\s\S]{0,900}android:textSize="30sp"/.test(large)
+    && /@\+id\/widget_mic_btn"[\s\S]{0,200}android:layout_width="48dp"/.test(large),
+);
+check(
+  'large: шесть строк задач и строка «задач нет»',
+  /@\+id\/widget_task_row_6/.test(large)
+    && !/@\+id\/widget_task_row_7/.test(large)
+    && large.includes('@+id/widget_tasks_empty'),
+);
+check(
+  'large: контейнер задач с отступом 8dp и полная строка погоды',
+  /@\+id\/widget_tasks_container"[\s\S]{0,400}android:paddingTop="8dp"/.test(large)
+    && large.includes('@+id/widget_info_line'),
+);
+
+check('drawable bg: воздушный ледяной градиент', bg.includes('#8A0D1E2E') && bg.includes('#A8081422'));
+check('drawable bg: тонкая рамка и блик', bg.includes('#4DFFFFFF') && bg.includes('#38FFFFFF') && bg.includes('#00FFFFFF'));
+check('drawable bg: скругление 24dp', /android:radius="24dp"/.test(bg));
+
+const bgSun = readXml(files.bgSun).text;
+const bgRain = readXml(files.bgRain).text;
+const bgSnow = readXml(files.bgSnow).text;
+check('drawable bg_sun: тёплый дневной оттенок', bgSun.includes('#8511283D') && bgSun.includes('#A50A1828') && bgSun.includes('#3DFFD37A'));
+check('drawable bg_rain: сапфировый грозовой оттенок', bgRain.includes('#940B1D36') && bgRain.includes('#B2071224'));
+check('drawable bg_snow: морозный серебристый оттенок', bgSnow.includes('#88152C42') && bgSnow.includes('#A80C1C2E'));
+
 check('drawable orb: бирюзовый градиент и ободок', /android:type="radial"/.test(orb) && orb.includes('#77FFFFFF'));
 check('drawable chip: подложка задачи', chip.includes('#1FFFFFFF') && chip.includes('#24FFFFFF') && /android:radius="12dp"/.test(chip));
 check('drawable mic: вектор 24dp', /<vector/.test(mic) && /android:width="24dp"/.test(mic));
@@ -433,10 +588,55 @@ check(
 );
 
 check('provider: наследует AppWidgetProvider', /extends AppWidgetProvider/.test(provider));
-check('provider: выбор макета по minHeight', provider.includes('OPTION_APPWIDGET_MIN_HEIGHT')
-  && provider.includes('OPTION_APPWIDGET_MIN_WIDTH'));
-check('provider: пороги 110/200 и ширина города 220', /HEIGHT_MEDIUM = 110/.test(provider)
-  && /HEIGHT_LARGE = 200/.test(provider) && /WIDTH_CITY = 220/.test(provider));
+check('provider: выбор макета по minHeight', provider.includes('OPTION_APPWIDGET_MIN_HEIGHT'));
+check('provider: пороги высоты 110 и 216', /HEIGHT_MEDIUM = 110/.test(provider) && /HEIGHT_LARGE = 216/.test(provider));
+check(
+  'provider: pickWeatherFrames(int code, boolean isDay)',
+  /static int\[\] pickWeatherFrames\(int code, boolean isDay\)/.test(provider),
+);
+check(
+  'provider: pickBackgroundRes(int code, boolean isDay)',
+  /static int pickBackgroundRes\(int code, boolean isDay\)/.test(provider),
+);
+check(
+  'provider: чтение weatherCode и isDay из снимка',
+  provider.includes('json.optInt("weatherCode", -1)') && provider.includes('json.optBoolean("isDay", true)'),
+);
+check(
+  'provider: обрезка города по запятой на стороне Java',
+  provider.includes('static String shortenCity(String raw)') && provider.includes("raw.indexOf(',')"),
+);
+check(
+  'provider: динамический фон через setBackgroundResource',
+  provider.includes('views.setInt(R.id.widget_root, "setBackgroundResource"'),
+);
+check(
+  'provider: три кадра через setImageViewResource',
+  provider.includes('views.setImageViewResource(FRAME_IDS[index], frames[index])'),
+);
+check(
+  'provider: кадры солнца, месяца, облаков, дождя, снега и грозы',
+  ['FRAMES_SUN', 'FRAMES_MOON', 'FRAMES_PARTLY', 'FRAMES_CLOUD', 'FRAMES_RAIN', 'FRAMES_SNOW', 'FRAMES_STORM']
+    .every((name) => provider.includes(`int[] ${name} = {`)),
+);
+check(
+  'provider: фон под погоду из четырёх Aero-вариантов',
+  ['widget_aero_bg_sun', 'widget_aero_bg_rain', 'widget_aero_bg_snow', 'widget_aero_bg']
+    .every((name) => provider.includes(`R.drawable.${name}`)),
+);
+check(
+  'provider: формат даты «ср, 30 дек.» и «30 декабря, среда»',
+  provider.includes('SimpleDateFormat("EE, d MMM", RU)') && provider.includes('SimpleDateFormat("d MMMM, EEEE", RU)'),
+);
+check(
+  'provider: строка дата · город · погода через TextUtils.join',
+  provider.includes('views.setTextViewText(R.id.widget_info_line, infoText(now, snapshot, mode))')
+    && provider.includes('TextUtils.join(" · ", parts)'),
+);
+check(
+  'layout: ни одного android:inAnimation / android:outAnimation',
+  [compact, medium, large].every(noFlipAnimations),
+);
 check('provider: перехват смены даты/времени/пояса', ['ACTION_DATE_CHANGED', 'ACTION_TIME_CHANGED', 'ACTION_TIMEZONE_CHANGED']
   .every((action) => provider.includes(`Intent.${action}`)));
 check('provider: кастомный экшен обновления', provider.includes('AERO_WIDGET_REFRESH'));

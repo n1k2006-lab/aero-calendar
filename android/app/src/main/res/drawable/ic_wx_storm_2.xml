@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Погода «гроза», кадр 2/3: вспышка молнии с жёлтым ореолом -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <group android:translateY="1.4">
+        <path
+            android:fillColor="#3D08192B"
+            android:pathData="M17.5,22h13a5.5,5.5 0 0 1 5.5,5.5v0a5.5,5.5 0 0 1 -5.5,5.5h-13a5.5,5.5 0 0 1 -5.5,-5.5v0a5.5,5.5 0 0 1 5.5,-5.5z" />
+        <path
+            android:fillColor="#3D08192B"
+            android:pathData="M16.5,17a7.5,7.5 0 1,1 15,0a7.5,7.5 0 1,1 -15,0z" />
+    </group>
+    <path
+        android:fillColor="#FF6484A4"
+        android:pathData="M17.5,22h13a5.5,5.5 0 0 1 5.5,5.5v0a5.5,5.5 0 0 1 -5.5,5.5h-13a5.5,5.5 0 0 1 -5.5,-5.5v0a5.5,5.5 0 0 1 5.5,-5.5z" />
+    <path
+        android:fillColor="#FF7492B1"
+        android:pathData="M11.5,21a5.5,5.5 0 1,1 11,0a5.5,5.5 0 1,1 -11,0z" />
+    <path
+        android:fillColor="#FF8AA6C3"
+        android:pathData="M16.5,17a7.5,7.5 0 1,1 15,0a7.5,7.5 0 1,1 -15,0z" />
+    <path
+        android:fillColor="#FF6E8BA9"
+        android:pathData="M26.5,21.5a4.5,4.5 0 1,1 9,0a4.5,4.5 0 1,1 -9,0z" />
+
+    <group android:translateX="-11" android:translateY="1.6">
+        <path
+            android:fillColor="#FF7ADDFF"
+            android:pathData="M24,34.6a1.4,1.4 0 0 1 1.4,1.4v3a1.4,1.4 0 0 1 -2.8,0v-3a1.4,1.4 0 0 1 1.4,-1.4z" />
+    </group>
+    <group android:translateX="11" android:translateY="1.6">
+        <path
+            android:fillColor="#FF7ADDFF"
+            android:pathData="M24,34.6a1.4,1.4 0 0 1 1.4,1.4v3a1.4,1.4 0 0 1 -2.8,0v-3a1.4,1.4 0 0 1 1.4,-1.4z" />
+    </group>
+
+    <!-- Ореол вспышки -->
+    <group
+        android:pivotX="24.5"
+        android:pivotY="39"
+        android:scaleX="1.22"
+        android:scaleY="1.22">
+        <path
+            android:fillColor="#4DFFE14D"
+            android:pathData="M28,32L19.5,43L23,43L21,47L30,36L25.5,36Z" />
+    </group>
+    <path
+        android:fillColor="#FFFFE14D"
+        android:pathData="M28,32L19.5,43L23,43L21,47L30,36L25.5,36Z" />
+</vector>

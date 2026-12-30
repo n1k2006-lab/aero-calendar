@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Погода «ясно», кадр 3/3: ореол мягче, лучи короче и повёрнуты на 20° -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <path
+        android:fillColor="#1AFFB347"
+        android:pathData="M9.5,24a14.5,14.5 0 1,1 29,0a14.5,14.5 0 1,1 -29,0z" />
+
+    <group
+        android:pivotX="24"
+        android:pivotY="24"
+        android:rotation="20">
+        <path
+            android:fillColor="#FFF7BA44"
+            android:pathData="M22.3,4.6h3.4v5.2h-3.4z" />
+        <path
+            android:fillColor="#FFF7BA44"
+            android:pathData="M22.3,38.2h3.4v5.2h-3.4z" />
+    </group>
+
+    <group
+        android:pivotX="24"
+        android:pivotY="24"
+        android:rotation="65">
+        <path
+            android:fillColor="#FFF7BA44"
+            android:pathData="M22.3,4.6h3.4v5.2h-3.4z" />
+        <path
+            android:fillColor="#FFF7BA44"
+            android:pathData="M22.3,38.2h3.4v5.2h-3.4z" />
+    </group>
+
+    <group
+        android:pivotX="24"
+        android:pivotY="24"
+        android:rotation="110">
+        <path
+            android:fillColor="#FFF7BA44"
+            android:pathData="M22.3,4.6h3.4v5.2h-3.4z" />
+        <path
+            android:fillColor="#FFF7BA44"
+            android:pathData="M22.3,38.2h3.4v5.2h-3.4z" />
+    </group>
+
+    <group
+        android:pivotX="24"
+        android:pivotY="24"
+        android:rotation="155">
+        <path
+            android:fillColor="#FFF7BA44"
+            android:pathData="M22.3,4.6h3.4v5.2h-3.4z" />
+        <path
+            android:fillColor="#FFF7BA44"
+            android:pathData="M22.3,38.2h3.4v5.2h-3.4z" />
+    </group>
+
+    <path
+        android:fillColor="#FFF7C43A"
+        android:pathData="M15.4,24a8.6,8.6 0 1,1 17.2,0a8.6,8.6 0 1,1 -17.2,0z" />
+    <path
+        android:fillColor="#FFFFE082"
+        android:pathData="M18.2,24a5.8,5.8 0 1,1 11.6,0a5.8,5.8 0 1,1 -11.6,0z" />
+    <path
+        android:fillColor="#99FFFFFF"
+        android:pathData="M17.6,20.6a4.4,4.4 0 1,1 8.8,0a4.4,4.4 0 1,1 -8.8,0z" />
+</vector>

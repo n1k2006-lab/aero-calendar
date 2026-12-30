@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Паспорт адаптивного Aero-виджета: 4×1 … 4×3+, обновление раз в 30 минут -->
+<!-- Паспорт адаптивного Aero-виджета-часов: 4×1 … 4×3+, обновление раз в 30 минут -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/aero_widget_description"
     android:initialLayout="@layout/widget_aero_medium"

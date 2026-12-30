@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Погода «облачно», кадр 2/3: облака разъезжаются в разные стороны -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <group android:translateX="-0.9">
+        <group android:translateY="1.4">
+            <path
+                android:fillColor="#3D0E2A44"
+                android:pathData="M19.5,21h18a5.5,5.5 0 0 1 5.5,5.5v0a5.5,5.5 0 0 1 -5.5,5.5h-18a5.5,5.5 0 0 1 -5.5,-5.5v0a5.5,5.5 0 0 1 5.5,-5.5z" />
+            <path
+                android:fillColor="#3D0E2A44"
+                android:pathData="M22.5,15.5a7.5,7.5 0 1,1 15,0a7.5,7.5 0 1,1 -15,0z" />
+        </group>
+        <path
+            android:fillColor="#FF8FB0CE"
+            android:pathData="M19.5,21h18a5.5,5.5 0 0 1 5.5,5.5v0a5.5,5.5 0 0 1 -5.5,5.5h-18a5.5,5.5 0 0 1 -5.5,-5.5v0a5.5,5.5 0 0 1 5.5,-5.5z" />
+        <path
+            android:fillColor="#FFA4C1DA"
+            android:pathData="M15,19.5a6,6 0 1,1 12,0a6,6 0 1,1 -12,0z" />
+        <path
+            android:fillColor="#FFB4CFE5"
+            android:pathData="M22.5,15.5a7.5,7.5 0 1,1 15,0a7.5,7.5 0 1,1 -15,0z" />
+        <path
+            android:fillColor="#FF97B8D4"
+            android:pathData="M33,20a5,5 0 1,1 10,0a5,5 0 1,1 -10,0z" />
+    </group>
+
+    <group android:translateX="0.7">
+        <group android:translateY="1.4">
+            <path
+                android:fillColor="#3D0E2A44"
+                android:pathData="M10.5,27h19a5.5,5.5 0 0 1 5.5,5.5v0a5.5,5.5 0 0 1 -5.5,5.5h-19a5.5,5.5 0 0 1 -5.5,-5.5v0a5.5,5.5 0 0 1 5.5,-5.5z" />
+            <path
+                android:fillColor="#3D0E2A44"
+                android:pathData="M13,21a8,8 0 1,1 16,0a8,8 0 1,1 -16,0z" />
+        </group>
+        <path
+            android:fillColor="#FFE3EEF9"
+            android:pathData="M10.5,27h19a5.5,5.5 0 0 1 5.5,5.5v0a5.5,5.5 0 0 1 -5.5,5.5h-19a5.5,5.5 0 0 1 -5.5,-5.5v0a5.5,5.5 0 0 1 5.5,-5.5z" />
+        <path
+            android:fillColor="#FFF4FAFF"
+            android:pathData="M6,25a6,6 0 1,1 12,0a6,6 0 1,1 -12,0z" />
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:pathData="M13,21a8,8 0 1,1 16,0a8,8 0 1,1 -16,0z" />
+        <path
+            android:fillColor="#FFF0F7FF"
+            android:pathData="M25,25.5a5,5 0 1,1 10,0a5,5 0 1,1 -10,0z" />
+    </group>
+</vector>

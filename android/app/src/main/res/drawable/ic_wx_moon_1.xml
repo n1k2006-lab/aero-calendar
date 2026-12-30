@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Погода «ясно ночью», кадр 1/3: золотисто-кремовый полумесяц и первая яркая звезда -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Мягкое ночное свечение вокруг месяца -->
+    <path
+        android:fillColor="#16FFE9A8"
+        android:pathData="M5,24a17,17 0 1,1 34,0a17,17 0 1,1 -34,0z" />
+
+    <!-- Тёплый контур-ореол месяца -->
+    <group
+        android:pivotX="24"
+        android:pivotY="24"
+        android:scaleX="1.06"
+        android:scaleY="1.06">
+        <path
+            android:fillColor="#2EFFDF9E"
+            android:pathData="M33,9A16,16 0 1 0 33,39A16,16 0 0 1 33,9Z" />
+    </group>
+
+    <!-- Основной полумесяц -->
+    <path
+        android:fillColor="#FFF7DFA6"
+        android:pathData="M33,9A16,16 0 1 0 33,39A16,16 0 0 1 33,9Z" />
+
+    <!-- Кремовый блик по внутренней грани -->
+    <group
+        android:pivotX="24"
+        android:pivotY="24"
+        android:scaleX="0.86"
+        android:scaleY="0.86">
+        <path
+            android:fillColor="#FFFFF6DC"
+            android:pathData="M33,9A16,16 0 1 0 33,39A16,16 0 0 1 33,9Z" />
+    </group>
+
+    <!-- Звёзды: первая ярче всех -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M38.5,7.8l0.86,2.34l2.34,0.86l-2.34,0.86l-0.86,2.34l-0.86,-2.34l-2.34,-0.86l2.34,-0.86z" />
+    <path
+        android:fillColor="#66EAF6FF"
+        android:pathData="M41,23.8l0.59,1.61l1.61,0.59l-1.61,0.59l-0.59,1.61l-0.59,-1.61l-1.61,-0.59l1.61,-0.59z" />
+    <path
+        android:fillColor="#CCEAF6FF"
+        android:pathData="M16,6.4l0.7,1.9l1.9,0.7l-1.9,0.7l-0.7,1.9l-0.7,-1.9l-1.9,-0.7l1.9,-0.7z" />
+</vector>

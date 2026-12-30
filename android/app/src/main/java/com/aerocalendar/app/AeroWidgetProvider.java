@@ -28,16 +28,20 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * AeroWidgetProvider — адаптивный Aero Glass виджет рабочего стола.
+ * AeroWidgetProvider — адаптивный Aero Glass виджет, который заменяет верхние
+ * системные часы: крупный TextClock, цветная трёхкадровая анимация погоды
+ * (ViewFlipper), динамический оттенок стекла под погоду и плашки задач.
  *
  * Три макета подбираются по OPTION_APPWIDGET_MIN_HEIGHT:
- *   &lt; 110dp  → widget_aero_compact (4×1)
- *   110..199 → widget_aero_medium  (4×2)
- *   &gt;= 200dp → widget_aero_large   (4×3+)
+ *   &lt; 110dp   → widget_aero_compact (4×1)
+ *   110..215  → widget_aero_medium  (4×2, основной режим)
+ *   &gt;= 216dp → widget_aero_large   (4×3+)
  *
- * Строки задач — фиксированные слоты LinearLayout/TextView с VISIBLE/GONE:
- * без RemoteViewsService и ListView, поэтому виджет мгновенно обновляется
- * на любом лаунчере и не зависит от фоновых адаптеров.
+ * В RemoteViews используются только @RemoteView-классы: LinearLayout,
+ * FrameLayout, TextView, ImageView, TextClock и ViewFlipper. Кадры погоды
+ * переключаются штатным автопереключением (autoStart + flipInterval) — без
+ * android:inAnimation / android:outAnimation, чтобы гарантированно избежать
+ * InflateException на лаунчерах Honor MagicOS и Android.
  *
  * Данные берутся из JSON-снимка SharedPreferences("aero_widget_prefs"),
  * который пишет JS-мост через плагин AeroWidget.
@@ -64,8 +68,7 @@ public class AeroWidgetProvider extends AppWidgetProvider {
 
     /** Пороги адаптивности. */
     private static final int HEIGHT_MEDIUM = 110;
-    private static final int HEIGHT_LARGE = 200;
-    private static final int WIDTH_CITY = 220;
+    private static final int HEIGHT_LARGE = 216;
 
     /** Сколько строк задач помещается в каждый макет. */
     private static final int COMPACT_TASKS = 1;
@@ -83,6 +86,35 @@ public class AeroWidgetProvider extends AppWidgetProvider {
     private static final int COLOR_PAST = 0x8AFFFFFF;
 
     private static final Locale RU = new Locale("ru", "RU");
+
+    /* ===== Кадры цветной анимации погоды ===== */
+
+    private static final int[] FRAMES_SUN = {
+        R.drawable.ic_wx_sun_1, R.drawable.ic_wx_sun_2, R.drawable.ic_wx_sun_3,
+    };
+    private static final int[] FRAMES_MOON = {
+        R.drawable.ic_wx_moon_1, R.drawable.ic_wx_moon_2, R.drawable.ic_wx_moon_3,
+    };
+    private static final int[] FRAMES_PARTLY = {
+        R.drawable.ic_wx_partly_1, R.drawable.ic_wx_partly_2, R.drawable.ic_wx_partly_3,
+    };
+    private static final int[] FRAMES_CLOUD = {
+        R.drawable.ic_wx_cloud_1, R.drawable.ic_wx_cloud_2, R.drawable.ic_wx_cloud_3,
+    };
+    private static final int[] FRAMES_RAIN = {
+        R.drawable.ic_wx_rain_1, R.drawable.ic_wx_rain_2, R.drawable.ic_wx_rain_3,
+    };
+    private static final int[] FRAMES_SNOW = {
+        R.drawable.ic_wx_snow_1, R.drawable.ic_wx_snow_2, R.drawable.ic_wx_snow_3,
+    };
+    private static final int[] FRAMES_STORM = {
+        R.drawable.ic_wx_storm_1, R.drawable.ic_wx_storm_2, R.drawable.ic_wx_storm_3,
+    };
+
+    /** Три ImageView внутри ViewFlipper — единый набор для всех макетов. */
+    private static final int[] FRAME_IDS = {
+        R.id.widget_weather_f1, R.id.widget_weather_f2, R.id.widget_weather_f3,
+    };
 
     private static final int[] MEDIUM_ROWS = {
         R.id.widget_task_row_1, R.id.widget_task_row_2, R.id.widget_task_row_3,
@@ -177,20 +209,18 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         }
 
         int minHeight = options == null ? 0 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_HEIGHT, 0);
-        int minWidth = options == null ? 0 : options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0);
 
         int mode;
         if (minHeight >= HEIGHT_LARGE) mode = MODE_LARGE;
         else if (minHeight < HEIGHT_MEDIUM) mode = MODE_COMPACT;
         else mode = MODE_MEDIUM;
 
-        boolean showCity = minWidth >= WIDTH_CITY;
         int limit = mode == MODE_COMPACT ? COMPACT_TASKS : (mode == MODE_LARGE ? LARGE_TASKS : MEDIUM_TASKS);
 
         Snapshot snapshot = readSnapshot(context);
         List<Task> tasks = selectTasks(snapshot.tasks, limit);
 
-        RemoteViews views = buildViews(context, mode, snapshot, tasks, showCity);
+        RemoteViews views = buildViews(context, mode, snapshot, tasks);
         attachClicks(context, views);
 
         try {
@@ -202,8 +232,7 @@ public class AeroWidgetProvider extends AppWidgetProvider {
 
     /* ===== Построение RemoteViews по выбранному макету ===== */
 
-    private static RemoteViews buildViews(Context context, int mode, Snapshot snapshot,
-                                          List<Task> tasks, boolean showCity) {
+    private static RemoteViews buildViews(Context context, int mode, Snapshot snapshot, List<Task> tasks) {
         int layoutRes;
         if (mode == MODE_COMPACT) layoutRes = R.layout.widget_aero_compact;
         else if (mode == MODE_LARGE) layoutRes = R.layout.widget_aero_large;
@@ -212,11 +241,21 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         RemoteViews views = new RemoteViews(context.getPackageName(), layoutRes);
         Date now = new Date();
 
-        // Дата и температура есть во всех трёх макетах
-        views.setTextViewText(R.id.widget_date, dateText(now, mode));
+        // Динамический Aero-оттенок стекла под текущую погоду
+        views.setInt(R.id.widget_root, "setBackgroundResource",
+            pickBackgroundRes(snapshot.weatherCode, snapshot.isDay));
+
+        // Три цветных кадра живой погоды внутри ViewFlipper
+        int[] frames = pickWeatherFrames(snapshot.weatherCode, snapshot.isDay);
+        for (int index = 0; index < FRAME_IDS.length && index < frames.length; index += 1) {
+            views.setImageViewResource(FRAME_IDS[index], frames[index]);
+        }
+
         views.setTextViewText(R.id.widget_temp, snapshot.tempText);
 
         if (mode == MODE_COMPACT) {
+            views.setTextViewText(R.id.widget_date, shortDateText(now));
+
             Task first = tasks.isEmpty() ? null : tasks.get(0);
             CharSequence line = first == null
                 ? context.getString(R.string.aero_widget_tasks_empty)
@@ -225,17 +264,7 @@ public class AeroWidgetProvider extends AppWidgetProvider {
             return views;
         }
 
-        if (mode == MODE_LARGE) {
-            views.setTextViewText(R.id.widget_weekday, weekdayText(now));
-            views.setTextViewText(R.id.widget_weather_desc, snapshot.weatherDesc);
-        }
-
-        views.setTextViewText(R.id.widget_weather_icon, snapshot.weatherEmoji);
-
-        boolean cityVisible = showCity && !TextUtils.isEmpty(snapshot.city);
-        views.setViewVisibility(R.id.widget_city, cityVisible ? View.VISIBLE : View.GONE);
-        views.setTextViewText(R.id.widget_city, snapshot.city);
-
+        views.setTextViewText(R.id.widget_info_line, infoText(now, snapshot, mode));
         bindTasks(views, context, tasks, mode);
         return views;
     }
@@ -275,6 +304,53 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         }
     }
 
+    /**
+     * Информационная строка под часами: «ср, 30 дек. · Гомель · Облачно»
+     * для compact/medium и «30 декабря, среда · Гомель · Переменная облачность»
+     * для large. Пустые части аккуратно выпадают вместе с разделителем.
+     */
+    private static String infoText(Date now, Snapshot snapshot, int mode) {
+        List<String> parts = new ArrayList<>();
+        parts.add(mode == MODE_LARGE ? longDateText(now) : shortDateText(now));
+
+        if (!TextUtils.isEmpty(snapshot.city)) parts.add(snapshot.city);
+        if (!TextUtils.isEmpty(snapshot.weatherDesc)) parts.add(snapshot.weatherDesc);
+
+        return TextUtils.join(" · ", parts);
+    }
+
+    /* ===== Дата и время (локаль ru-RU, системные часы) ===== */
+
+    /** «ср, 30 дек.» — компактный стиль для виджетов 4×1 и 4×2. */
+    private static String shortDateText(Date now) {
+        return new SimpleDateFormat("EE, d MMM", RU).format(now);
+    }
+
+    /** «30 декабря, среда» — полный стиль для виджета 4×3+. */
+    private static String longDateText(Date now) {
+        return new SimpleDateFormat("d MMMM, EEEE", RU).format(now);
+    }
+
+    private static String isoDate(Calendar calendar) {
+        return String.format(
+            Locale.US,
+            "%04d-%02d-%02d",
+            calendar.get(Calendar.YEAR),
+            calendar.get(Calendar.MONTH) + 1,
+            calendar.get(Calendar.DAY_OF_MONTH)
+        );
+    }
+
+    private static String todayIso() {
+        return isoDate(Calendar.getInstance());
+    }
+
+    private static String dateIso(int plusDays) {
+        Calendar calendar = Calendar.getInstance();
+        calendar.add(Calendar.DAY_OF_YEAR, plusDays);
+        return isoDate(calendar);
+    }
+
     /* ===== Чтение снимка из SharedPreferences ===== */
 
     private static Snapshot readSnapshot(Context context) {
@@ -289,9 +365,10 @@ public class AeroWidgetProvider extends AppWidgetProvider {
 
             String temp = json.optString("tempText", "--°").trim();
             snapshot.tempText = temp.isEmpty() ? "--°" : temp;
-            snapshot.weatherEmoji = json.optString("weatherEmoji", "").trim();
             snapshot.weatherDesc = json.optString("weatherDesc", "").trim();
-            snapshot.city = json.optString("city", "").trim();
+            snapshot.city = shortenCity(json.optString("city", "").trim());
+            snapshot.weatherCode = json.optInt("weatherCode", -1);
+            snapshot.isDay = json.optBoolean("isDay", true);
 
             JSONArray tasks = json.optJSONArray("tasks");
             if (tasks == null) return snapshot;
@@ -314,6 +391,58 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         }
 
         return snapshot;
+    }
+
+    /** «Гомель, Gomelskaya Oblast» → «Гомель»: обрезаем регион и страну. */
+    static String shortenCity(String raw) {
+        if (TextUtils.isEmpty(raw)) return "";
+
+        int comma = raw.indexOf(',');
+        if (comma <= 0) return raw;
+
+        String head = raw.substring(0, comma).trim();
+        return head.isEmpty() ? raw : head;
+    }
+
+    /* ===== Выбор погодной анимации и оттенка стекла ===== */
+
+    /**
+     * Три кадра анимации по WMO-коду Open-Meteo:
+     *   0        → солнце (ночью — месяц);
+     *   1, 2     → солнце за облаком (ночью код 1 — месяц);
+     *   3, 45, 48→ облака;
+     *   51..67, 80..82 → дождь;
+     *   71..77, 85, 86 → снег;
+     *   95..99   → гроза;
+     *   прочее   → солнце за облаком днём и месяц ночью.
+     */
+    static int[] pickWeatherFrames(int code, boolean isDay) {
+        if (code == 0) return isDay ? FRAMES_SUN : FRAMES_MOON;
+        if (code == 1) return isDay ? FRAMES_PARTLY : FRAMES_MOON;
+        if (code == 2) return FRAMES_PARTLY;
+        if (code == 3 || code == 45 || code == 48) return FRAMES_CLOUD;
+        if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) return FRAMES_RAIN;
+        if ((code >= 71 && code <= 77) || code == 85 || code == 86) return FRAMES_SNOW;
+        if (code >= 95 && code <= 99) return FRAMES_STORM;
+
+        return isDay ? FRAMES_PARTLY : FRAMES_MOON;
+    }
+
+    /** Динамический Aero-оттенок стекла под погоду. */
+    static int pickBackgroundRes(int code, boolean isDay) {
+        if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82) || (code >= 95 && code <= 99)) {
+            return R.drawable.widget_aero_bg_rain;
+        }
+
+        if ((code >= 71 && code <= 77) || code == 85 || code == 86) {
+            return R.drawable.widget_aero_bg_snow;
+        }
+
+        if (isDay && (code == 0 || code == 1 || code == 2)) {
+            return R.drawable.widget_aero_bg_sun;
+        }
+
+        return R.drawable.widget_aero_bg;
     }
 
     /* ===== Выбор задач: сегодня по времени, затем ближайшее завтра ===== */
@@ -392,52 +521,6 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         return nowMinutes - taskMinutes > minutes;
     }
 
-    /* ===== Дата и время (локаль ru-RU, системные часы) ===== */
-
-    private static String dateText(Date now, int mode) {
-        if (mode == MODE_COMPACT) {
-            String day = new SimpleDateFormat("d MMM", RU).format(now).replace(".", "").trim();
-            return day + " · " + weekdayShort(now);
-        }
-        if (mode == MODE_LARGE) {
-            return new SimpleDateFormat("d MMMM", RU).format(now);
-        }
-        return new SimpleDateFormat("d MMMM, EEEE", RU).format(now);
-    }
-
-    private static String weekdayShort(Date now) {
-        return capitalize(new SimpleDateFormat("EE", RU).format(now));
-    }
-
-    private static String weekdayText(Date now) {
-        return capitalize(new SimpleDateFormat("EEEE", RU).format(now));
-    }
-
-    private static String capitalize(String value) {
-        if (value == null || value.isEmpty()) return "";
-        return value.substring(0, 1).toUpperCase(RU) + value.substring(1);
-    }
-
-    private static String isoDate(Calendar calendar) {
-        return String.format(
-            Locale.US,
-            "%04d-%02d-%02d",
-            calendar.get(Calendar.YEAR),
-            calendar.get(Calendar.MONTH) + 1,
-            calendar.get(Calendar.DAY_OF_MONTH)
-        );
-    }
-
-    private static String todayIso() {
-        return isoDate(Calendar.getInstance());
-    }
-
-    private static String dateIso(int plusDays) {
-        Calendar calendar = Calendar.getInstance();
-        calendar.add(Calendar.DAY_OF_YEAR, plusDays);
-        return isoDate(calendar);
-    }
-
     /* ===== Клики: тело виджета и кнопка микрофона ===== */
 
     private static void attachClicks(Context context, RemoteViews views) {
@@ -496,9 +579,10 @@ public class AeroWidgetProvider extends AppWidgetProvider {
     private static class Snapshot {
 
         String tempText = "--°";
-        String weatherEmoji = "";
         String weatherDesc = "";
         String city = "";
+        int weatherCode = -1;
+        boolean isDay = true;
         final List<Task> tasks = new ArrayList<>();
     }
 
