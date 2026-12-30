@@ -20,6 +20,55 @@ export const ALARM_MELODY_IDS = ['crystal', 'aero', 'soft', 'chime'];
 export const DEFAULT_AI_BASE_URL = 'https://ai.starimg.ru/v1';
 export const DEFAULT_AI_MODEL = 'deepseek-v4.1-flash-1214';
 
+/* ===== Часть 2: цепочка бесплатных моделей и резервный шлюз ===== */
+
+/** Резервные модели основного шлюза — включаются при 429/таймауте/снятии модели. */
+export const DEFAULT_AI_FALLBACK_MODELS = [
+  'google/gemma-3-27b-it:free',
+  'meta-llama/llama-3.3-70b-instruct:free',
+  'qwen/qwen3-32b:free',
+];
+
+/** Больше 8 резервных моделей держать бессмысленно: чат будет «думать» слишком долго. */
+export const AI_FALLBACK_LIMIT = 8;
+
+/**
+ * Пресеты провайдеров: один клик в настройках подставляет Base URL, основную
+ * модель и список бесплатных резервных моделей.
+ */
+export const AI_PROVIDER_PRESETS = {
+  openrouter: {
+    id: 'openrouter',
+    label: 'OpenRouter (Бесплатно)',
+    baseUrl: 'https://openrouter.ai/api/v1',
+    model: 'openrouter/free',
+    fallbackModels: [
+      'google/gemma-3-27b-it:free',
+      'meta-llama/llama-3.3-70b-instruct:free',
+      'qwen/qwen3-32b:free',
+      'deepseek/deepseek-r1-0528:free',
+    ],
+  },
+  groq: {
+    id: 'groq',
+    label: 'Groq (Быстрый Free)',
+    baseUrl: 'https://api.groq.com/openai/v1',
+    model: 'llama-3.3-70b-versatile',
+    fallbackModels: ['llama-3.1-8b-instant', 'gemma2-9b-it'],
+  },
+  starimg: {
+    id: 'starimg',
+    label: 'StarImg / DeepSeek',
+    baseUrl: 'https://ai.starimg.ru/v1',
+    model: 'deepseek-v4.1-flash-1214',
+    fallbackModels: [],
+  },
+};
+
+/** Порядок чипсов-пресетов в настройках. */
+export const AI_PROVIDER_PRESET_IDS = ['openrouter', 'groq', 'starimg'];
+
+
 /* ===== Голосовые настройки (Этап 4) ===== */
 export const AI_SPEECH_RATES = [0.9, 1, 1.15, 1.3];
 export const DEFAULT_AI_SPEECH_RATE = 1;
@@ -61,6 +110,12 @@ export function createDefaultState() {
     deepseekApiKey: '',
     aiBaseUrl: DEFAULT_AI_BASE_URL,
     aiModel: DEFAULT_AI_MODEL,
+    // Резервные бесплатные модели основного шлюза (автопереключение при 429)
+    aiFallbackModels: [...DEFAULT_AI_FALLBACK_MODELS],
+    // Резервный провайдер: используется, если основной недоступен (401/403/сеть)
+    aiBackupBaseUrl: '',
+    aiBackupApiKey: '',
+    aiBackupModel: '',
     aiAutoSpeak: false,
     aiSpeechRate: DEFAULT_AI_SPEECH_RATE,
     aiVoiceUri: '',
@@ -106,8 +161,11 @@ function normalizeSpeechRate(value) {
 
 /* ===== Нормализация настроек ИИ ===== */
 
-/** Модель: латиница, цифры, точка, дефис, подчёркивание и слэш (deepseek-v4.1-flash-1214). */
-const AI_MODEL_RE = /^[\w.\-/]+$/;
+/**
+ * Модель: латиница, цифры, точка, дефис, подчёркивание, слэш и двоеточие
+ * (deepseek-v4.1-flash-1214, google/gemma-3-27b-it:free).
+ */
+const AI_MODEL_RE = /^[\w.\-/:]+$/;
 
 /**
  * Приводит Base URL к виду `https://host/путь` без завершающих слэшей и без
@@ -137,6 +195,51 @@ export function normalizeAiBaseUrl(value) {
 export function normalizeAiModel(value) {
   const cleaned = String(value ?? '').trim();
   return cleaned && AI_MODEL_RE.test(cleaned) ? cleaned : DEFAULT_AI_MODEL;
+}
+
+/**
+ * Список резервных моделей: принимает массив или строку из textarea
+ * (по одной на строку / через запятую). Дубликаты убираются, лимит — 8.
+ */
+export function normalizeFallbackModels(value) {
+  const list = Array.isArray(value)
+    ? value
+    : String(value ?? '').split(/[\n,;]+/u);
+
+  const result = [];
+  for (const item of list) {
+    const cleaned = String(item ?? '').trim();
+    if (!cleaned || !AI_MODEL_RE.test(cleaned)) continue;
+    const model = normalizeAiModel(cleaned);
+    if (result.includes(model)) continue;
+    result.push(model);
+    if (result.length >= AI_FALLBACK_LIMIT) break;
+  }
+  return result;
+}
+
+/** Опциональный Base URL резервного шлюза: пустое значение остаётся пустым. */
+export function normalizeBackupBaseUrl(value) {
+  const cleaned = String(value ?? '')
+    .replace(/\s+/g, '')
+    .replace(/\/(?:chat\/completions|models)\/?$/i, '')
+    .replace(/\/+$/, '');
+
+  if (!cleaned) return '';
+
+  try {
+    const url = new URL(cleaned);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return '';
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  } catch (error) {
+    return '';
+  }
+}
+
+/** Опциональная модель резервного шлюза: пустое значение остаётся пустым. */
+export function normalizeBackupModel(value) {
+  const cleaned = String(value ?? '').trim();
+  return cleaned && AI_MODEL_RE.test(cleaned) ? cleaned : '';
 }
 
 function normalizeEvent(raw) {
@@ -184,6 +287,14 @@ function normalizeState(raw) {
     deepseekApiKey: typeof raw.deepseekApiKey === 'string' ? raw.deepseekApiKey : '',
     aiBaseUrl: normalizeAiBaseUrl(raw.aiBaseUrl),
     aiModel: normalizeAiModel(raw.aiModel),
+    // Миграция: в старых сохранениях списка нет — подставляем бесплатный резерв,
+    // явно очищенный пользователем список [] остаётся пустым.
+    aiFallbackModels: raw.aiFallbackModels === undefined || raw.aiFallbackModels === null
+      ? [...DEFAULT_AI_FALLBACK_MODELS]
+      : normalizeFallbackModels(raw.aiFallbackModels),
+    aiBackupBaseUrl: normalizeBackupBaseUrl(raw.aiBackupBaseUrl),
+    aiBackupApiKey: typeof raw.aiBackupApiKey === 'string' ? raw.aiBackupApiKey.trim() : '',
+    aiBackupModel: normalizeBackupModel(raw.aiBackupModel),
     aiAutoSpeak: Boolean(raw.aiAutoSpeak),
     aiSpeechRate: normalizeSpeechRate(raw.aiSpeechRate),
     aiVoiceUri: typeof raw.aiVoiceUri === 'string' ? raw.aiVoiceUri.trim() : '',
@@ -297,10 +408,24 @@ export function setApiKey(key) {
  * скорость речи и выбранный голос. Пустые значения возвращают дефолты.
  * Любой корректный http(s)-Base URL и любое допустимое имя модели сохраняются.
  */
-export function setAiSettings({ baseUrl, model, autoSpeak, speechRate, voiceUri, nativePopup, offlineParser } = {}) {
+export function setAiSettings({
+  baseUrl,
+  model,
+  fallbackModels,
+  autoSpeak,
+  speechRate,
+  voiceUri,
+  nativePopup,
+  offlineParser,
+  backupBaseUrl,
+  backupApiKey,
+  backupModel,
+} = {}) {
   return commit((draft) => {
     if (typeof baseUrl === 'string') draft.aiBaseUrl = normalizeAiBaseUrl(baseUrl);
     if (typeof model === 'string') draft.aiModel = normalizeAiModel(model);
+    // Резервные модели: массив или строка из textarea — нормализуем и дедуплицируем
+    if (fallbackModels !== undefined) draft.aiFallbackModels = normalizeFallbackModels(fallbackModels);
     if (typeof autoSpeak === 'boolean') draft.aiAutoSpeak = autoSpeak;
     if (speechRate !== undefined) draft.aiSpeechRate = normalizeSpeechRate(speechRate);
     if (typeof voiceUri === 'string') draft.aiVoiceUri = voiceUri.trim();
@@ -308,6 +433,10 @@ export function setAiSettings({ baseUrl, model, autoSpeak, speechRate, voiceUri,
     if (typeof nativePopup === 'boolean') draft.aiNativePopup = nativePopup;
     // true — быстрые команды разбираются офлайн, false — всегда запрос к ИИ
     if (typeof offlineParser === 'boolean') draft.aiOfflineParser = offlineParser;
+    // Резервный провайдер: пустые строки отключают резерв
+    if (typeof backupBaseUrl === 'string') draft.aiBackupBaseUrl = normalizeBackupBaseUrl(backupBaseUrl);
+    if (typeof backupApiKey === 'string') draft.aiBackupApiKey = backupApiKey.trim();
+    if (typeof backupModel === 'string') draft.aiBackupModel = normalizeBackupModel(backupModel);
   }, { type: 'ai-settings' });
 }
 

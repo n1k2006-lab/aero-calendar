@@ -9,6 +9,7 @@ import '../styles/seasons.css';
 import '../styles/layout.css';
 
 import {
+  AI_PROVIDER_PRESETS,
   DEFAULT_AI_BASE_URL,
   DEFAULT_AI_MODEL,
   getEventsByDate,
@@ -242,6 +243,13 @@ function initSettingsForm() {
   const keyToggle = form.querySelector('#deepseek-key-toggle');
   const baseUrlInput = form.querySelector('#ai-base-url');
   const modelInput = form.querySelector('#ai-model');
+  const fallbackModelsInput = form.querySelector('#ai-fallback-models');
+  const backupBaseUrlInput = form.querySelector('#ai-backup-base-url');
+  const backupKeyInput = form.querySelector('#ai-backup-key');
+  const backupKeyToggle = form.querySelector('#ai-backup-key-toggle');
+  const backupModelInput = form.querySelector('#ai-backup-model');
+  const backupDetails = form.querySelector('#ai-backup');
+  const presetButtons = Array.from(form.querySelectorAll('[data-ai-preset]'));
   const autoSpeakSwitch = form.querySelector('#ai-auto-speak');
   const rateSelect = form.querySelector('#ai-speech-rate');
   const voiceSelect = form.querySelector('#ai-voice');
@@ -304,8 +312,20 @@ function initSettingsForm() {
   };
 
   const clearDirty = () => {
-    [keyInput, baseUrlInput, modelInput].forEach((input) => {
-      if (input) delete input.dataset.dirty;
+    [keyInput, baseUrlInput, modelInput, fallbackModelsInput, backupBaseUrlInput, backupKeyInput, backupModelInput]
+      .forEach((input) => {
+        if (input) delete input.dataset.dirty;
+      });
+  };
+
+  // Подсветка чипса-пресета, который сейчас сохранён в state.js
+  const syncPresetChips = () => {
+    const state = getState();
+    presetButtons.forEach((button) => {
+      const preset = AI_PROVIDER_PRESETS[button.dataset.aiPreset ?? ''];
+      const active = Boolean(preset) && state.aiBaseUrl === preset.baseUrl;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
     });
   };
 
@@ -316,6 +336,13 @@ function initSettingsForm() {
     if (canFill(keyInput)) keyInput.value = state.deepseekApiKey ?? '';
     if (canFill(baseUrlInput)) baseUrlInput.value = state.aiBaseUrl ?? DEFAULT_AI_BASE_URL;
     if (canFill(modelInput)) modelInput.value = state.aiModel ?? DEFAULT_AI_MODEL;
+    if (canFill(fallbackModelsInput)) {
+      fallbackModelsInput.value = Array.isArray(state.aiFallbackModels) ? state.aiFallbackModels.join('\n') : '';
+    }
+    if (canFill(backupBaseUrlInput)) backupBaseUrlInput.value = state.aiBackupBaseUrl ?? '';
+    if (canFill(backupKeyInput)) backupKeyInput.value = state.aiBackupApiKey ?? '';
+    if (canFill(backupModelInput)) backupModelInput.value = state.aiBackupModel ?? '';
+    if (backupDetails && state.aiBackupBaseUrl) backupDetails.open = true;
     if (rateSelect && document.activeElement !== rateSelect) {
       rateSelect.value = String(state.aiSpeechRate ?? 1);
     }
@@ -324,6 +351,7 @@ function initSettingsForm() {
     syncClockSwitches();
     syncNativePopupSwitch();
     syncOfflineParserSwitch();
+    syncPresetChips();
   };
 
   /** Считывает ВСЕ поля формы в локальные переменные — источник истины при сохранении. */
@@ -331,6 +359,10 @@ function initSettingsForm() {
     apiKey: (keyInput?.value ?? '').trim(),
     baseUrl: (baseUrlInput?.value ?? '').trim(),
     model: (modelInput?.value ?? '').trim(),
+    fallbackModels: fallbackModelsInput?.value ?? '',
+    backupBaseUrl: (backupBaseUrlInput?.value ?? '').trim(),
+    backupApiKey: (backupKeyInput?.value ?? '').trim(),
+    backupModel: (backupModelInput?.value ?? '').trim(),
     autoSpeak,
     speechRate: Number(rateSelect?.value ?? 1),
     voiceUri: voiceSelect?.value ?? '',
@@ -350,6 +382,10 @@ function initSettingsForm() {
       setAiSettings({
         baseUrl: values.baseUrl,
         model: values.model,
+        fallbackModels: values.fallbackModels,
+        backupBaseUrl: values.backupBaseUrl,
+        backupApiKey: values.backupApiKey,
+        backupModel: values.backupModel,
         autoSpeak: values.autoSpeak,
         speechRate: values.speechRate,
         voiceUri: values.voiceUri,
@@ -399,10 +435,52 @@ function initSettingsForm() {
     keyInput?.focus({ preventScroll: true });
   });
 
+  // Отдельный глаз для ключа резервного шлюза
+  let backupKeyVisible = false;
+  backupKeyToggle?.addEventListener('click', () => {
+    backupKeyVisible = !backupKeyVisible;
+    if (backupKeyInput) backupKeyInput.type = backupKeyVisible ? 'text' : 'password';
+    backupKeyToggle.setAttribute('aria-pressed', String(backupKeyVisible));
+    backupKeyToggle.setAttribute('aria-label', backupKeyVisible ? 'Скрыть ключ резервного шлюза' : 'Показать ключ резервного шлюза');
+    backupKeyToggle.title = backupKeyVisible ? 'Скрыть ключ' : 'Показать ключ';
+    backupKeyInput?.focus({ preventScroll: true });
+  });
+
   // Правка текстовых полей делает их источником истины до сохранения:
-  // subscribe()->sync() не затрёт введённые Base URL, модель и ключ.
-  [keyInput, baseUrlInput, modelInput].forEach((input) => {
-    input?.addEventListener('input', () => markDirty(input));
+  // subscribe()->sync() не затрёт введённые Base URL, модель и ключи.
+  [keyInput, baseUrlInput, modelInput, fallbackModelsInput, backupBaseUrlInput, backupKeyInput, backupModelInput]
+    .forEach((input) => {
+      input?.addEventListener('input', () => markDirty(input));
+    });
+
+  // Чипсы-пресеты: подставляют Base URL, модель и список резервных моделей,
+  // не трогая ключ и настройки резервного шлюза.
+  presetButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      const preset = AI_PROVIDER_PRESETS[button.dataset.aiPreset ?? ''];
+      if (!preset) return;
+
+      if (baseUrlInput) {
+        baseUrlInput.value = preset.baseUrl;
+        markDirty(baseUrlInput);
+      }
+      if (modelInput) {
+        modelInput.value = preset.model;
+        markDirty(modelInput);
+      }
+      if (fallbackModelsInput) {
+        fallbackModelsInput.value = preset.fallbackModels.join('\n');
+        markDirty(fallbackModelsInput);
+      }
+
+      presetButtons.forEach((chip) => {
+        const active = chip === button;
+        chip.classList.toggle('is-active', active);
+        chip.setAttribute('aria-pressed', String(active));
+      });
+
+      showStatus(`Пресет «${preset.label}» подставлен — нажмите «Сохранить»`, { hold: 6000 });
+    });
   });
 
   // Тумблер автоозвучки сохраняется сразу — так понятнее обратная связь
@@ -476,8 +554,8 @@ function initSettingsForm() {
     // потом проверяем именно сохранённые значения.
     const values = saveFormValues();
 
-    if (!values.apiKey) {
-      showStatus('Сначала укажите ключ DeepSeek API', { error: true });
+    if (!values.apiKey && !values.backupApiKey) {
+      showStatus('Сначала укажите ключ DeepSeek API или ключ резервного шлюза', { error: true });
       keyInput?.focus();
       return;
     }
@@ -485,7 +563,7 @@ function initSettingsForm() {
     const label = testButton.textContent;
     testButton.disabled = true;
     testButton.textContent = 'Проверяем…';
-    showStatus('Проверяем подключение к DeepSeek…', { hold: 20000 });
+    showStatus('Проверяем подключение к ИИ…', { hold: 20000 });
 
     try {
       const result = await checkConnection();

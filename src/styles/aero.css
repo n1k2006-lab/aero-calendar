@@ -1791,6 +1791,18 @@ select.aero-input option {
   -webkit-backdrop-filter: blur(8px) saturate(150%);
 }
 
+/* Тег модели, ответившей на запрос (цепочка автопереключения) */
+.ai-tag--model {
+  padding: 3px 9px;
+  font-size: 0.66rem;
+  letter-spacing: 0.02em;
+  text-transform: none;
+  background: rgba(0, 0, 0, 0.3);
+  border-top: 1px solid rgba(255, 255, 255, 0.3);
+  color: var(--aero-text-dim);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
 .ai-tools {
   display: flex;
   flex-wrap: wrap;
@@ -2386,6 +2398,122 @@ select.aero-input option {
   flex-direction: column;
   gap: 12px;
   padding: 12px 14px 14px;
+}
+
+/* ===== Часть 2: пресеты провайдеров и резервный шлюз ===== */
+
+.ai-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ai-preset {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 6px 12px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgba(255, 255, 255, 0.4);
+  border-left: 1px solid rgba(255, 255, 255, 0.18);
+  border-right: 1px solid rgba(255, 255, 255, 0.18);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--aero-text);
+  white-space: nowrap;
+  transition: background var(--aero-transition), transform var(--aero-transition), border-color var(--aero-transition);
+}
+
+.ai-preset:hover {
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.ai-preset:active {
+  transform: translateY(1px);
+}
+
+.ai-preset:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+.ai-preset.is-active {
+  background: linear-gradient(180deg, rgba(159, 226, 255, 0.34), rgba(255, 255, 255, 0.14));
+  border-top-color: rgba(255, 255, 255, 0.62);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+.aero-subcard {
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.06);
+  border-top: 1px solid rgba(255, 255, 255, 0.2);
+  border-left: 1px solid rgba(255, 255, 255, 0.09);
+  border-right: 1px solid rgba(255, 255, 255, 0.09);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+.aero-subcard__summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 16px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--aero-text-dim);
+  cursor: pointer;
+  list-style: none;
+  transition: color var(--aero-transition), background var(--aero-transition);
+}
+
+.aero-subcard__summary::-webkit-details-marker {
+  display: none;
+}
+
+.aero-subcard__summary:hover {
+  color: var(--aero-text);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.aero-subcard__summary:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+.aero-subcard__summary svg {
+  flex: none;
+  transition: transform var(--aero-transition);
+}
+
+.aero-subcard[open] .aero-subcard__summary {
+  color: var(--aero-text);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.aero-subcard[open] .aero-subcard__summary svg {
+  transform: rotate(180deg);
+}
+
+.aero-subcard__body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px 14px;
+}
+
+textarea.aero-input {
+  min-height: 76px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  line-height: 1.5;
+  resize: vertical;
+  font-family: inherit;
 }
 
 .settings-toggle {

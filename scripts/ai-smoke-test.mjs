@@ -34,6 +34,32 @@ globalThis.document = {
 
 globalThis.window = globalThis;
 
+/* Озвучка (TTS): нужна, чтобы проверить speak() в текстовом режиме ИИ */
+const spokenTexts = [];
+
+globalThis.speechSynthesis = {
+  speaking: false,
+  getVoices: () => [{ name: 'Google русский', lang: 'ru-RU', voiceURI: 'google-ru', default: true, localService: false }],
+  speak(utterance) {
+    spokenTexts.push(utterance.text);
+    this.speaking = true;
+    utterance.onstart?.();
+  },
+  cancel() {
+    this.speaking = false;
+  },
+};
+
+globalThis.SpeechSynthesisUtterance = class SpeechSynthesisUtterance {
+  constructor(text) {
+    this.text = text;
+    this.lang = '';
+    this.rate = 1;
+    this.pitch = 1;
+    this.voice = null;
+  }
+};
+
 let lastRequest = null;
 let nextResponse = null;
 let fetchCalls = 0;
@@ -593,6 +619,239 @@ check(
   'офлайн: «Отменить изменения» работает',
   undoOk === true && !state.getState().alarms.some((alarm) => alarm.time === '07:30'),
   JSON.stringify(state.getState().alarms),
+);
+
+/* ===== Тест 11: автопереключение моделей (429 → резервная модель) ===== */
+
+console.log('\nТест 11 — 429 на первой модели → переключение на резервную');
+
+state.resetState();
+state.setApiKey('sk-openrouter');
+state.setAiSettings({
+  baseUrl: 'https://openrouter.ai/api/v1',
+  model: 'openrouter/free',
+  fallbackModels: ['google/gemma-3-27b-it:free', 'meta-llama/llama-3.3-70b-instruct:free'],
+  backupBaseUrl: '',
+  backupApiKey: '',
+  backupModel: '',
+});
+
+const fallbackCalls = [];
+nextResponse = (url, options = {}) => {
+  const body = JSON.parse(options.body);
+  fallbackCalls.push({
+    model: body.model,
+    url,
+    referer: options.headers?.['HTTP-Referer'],
+    title: options.headers?.['X-Title'],
+  });
+
+  if (body.model === 'openrouter/free') return failResponse(429);
+  return okResponse(JSON.stringify({ reply: 'Перенёс планёрку на час позже.', actions: [] }));
+};
+
+const fallbackResult = await assistant.askAssistant('перенеси планёрку на час позже');
+
+check('429: ответ ok', fallbackResult.ok === true, JSON.stringify(fallbackResult));
+check('429: первый запрос — openrouter/free', fallbackCalls[0]?.model === 'openrouter/free', JSON.stringify(fallbackCalls));
+check('429: второй запрос — резервная модель', fallbackCalls[1]?.model === 'google/gemma-3-27b-it:free', JSON.stringify(fallbackCalls));
+check('429: ровно два запроса', fallbackCalls.length === 2, String(fallbackCalls.length));
+check('429: usedModel — вторая модель', fallbackResult.usedModel === 'google/gemma-3-27b-it:free', String(fallbackResult.usedModel));
+check('429: usedProvider = fallback', fallbackResult.usedProvider === 'fallback', String(fallbackResult.usedProvider));
+check('429: attempts[0].status = 429', fallbackResult.attempts?.[0]?.status === 429, JSON.stringify(fallbackResult.attempts));
+check('429: 401-путь не тронут (attempts[1].ok)', fallbackResult.attempts?.[1]?.ok === true, JSON.stringify(fallbackResult.attempts));
+check('OpenRouter: HTTP-Referer', fallbackCalls[0]?.referer === 'https://aero-calendar.local', String(fallbackCalls[0]?.referer));
+check('OpenRouter: X-Title', fallbackCalls[0]?.title === 'Aero Calendar', String(fallbackCalls[0]?.title));
+
+const fallbackChat = JSON.parse(storage.get('aero_ai_chat_v1'));
+check(
+  '429: тег модели сохранён в истории',
+  fallbackChat.at(-1)?.model === 'google/gemma-3-27b-it:free',
+  JSON.stringify(fallbackChat.at(-1)),
+);
+
+/* ===== Тест 12: 401 → пропуск fallback-моделей и переход на backup ===== */
+
+console.log('\nТест 12 — 401 основного ключа → сразу резервный провайдер');
+
+state.resetState();
+state.setApiKey('sk-broken-primary');
+state.setAiSettings({
+  baseUrl: 'https://openrouter.ai/api/v1',
+  model: 'openrouter/free',
+  fallbackModels: ['google/gemma-3-27b-it:free', 'qwen/qwen3-32b:free'],
+  backupBaseUrl: 'https://ai.starimg.ru/v1',
+  backupApiKey: 'sk-backup',
+  backupModel: 'deepseek-v4.1-flash-1214',
+});
+
+const authCalls = [];
+nextResponse = (url, options = {}) => {
+  authCalls.push({ url, auth: options.headers?.Authorization, body: JSON.parse(options.body) });
+  if (String(url).includes('ai.starimg.ru')) {
+    return okResponse(JSON.stringify({ reply: 'Резервный шлюз на связи.', actions: [] }));
+  }
+  return failResponse(401);
+};
+
+const authResult = await assistant.askAssistant('перенеси планёрку на час позже');
+
+check('401: два запроса (primary + backup)', authCalls.length === 2, JSON.stringify(authCalls.map((item) => item.body.model)));
+check('401: fallback-модели пропущены', authCalls[0].body.model === 'openrouter/free' && authCalls[1].body.model === 'deepseek-v4.1-flash-1214', JSON.stringify(authCalls.map((item) => item.body.model)));
+check('401: резервный ключ в Authorization', authCalls[1].auth === 'Bearer sk-backup', String(authCalls[1].auth));
+check('401: usedProvider = backup', authResult.usedProvider === 'backup', String(authResult.usedProvider));
+check('401: ответ получен', authResult.ok === true && authResult.reply === 'Резервный шлюз на связи.', JSON.stringify(authResult));
+check('401: attempts содержат auth', authResult.attempts?.[0]?.reason === 'auth', JSON.stringify(authResult.attempts));
+
+const authChat = JSON.parse(storage.get('aero_ai_chat_v1'));
+check('401: тег «резерв» в истории', authChat.at(-1)?.provider === 'backup', JSON.stringify(authChat.at(-1)));
+check('401: резервная модель в истории', authChat.at(-1)?.model === 'deepseek-v4.1-flash-1214', JSON.stringify(authChat.at(-1)));
+
+/* ===== Тест 13: текстовый режим ИИ (без JSON) и JSON-история ===== */
+
+console.log('\nТест 13 — информационный вопрос идёт в текстовый режим');
+
+state.resetState();
+state.setApiKey('sk-text-mode');
+state.setAiSettings({
+  baseUrl: 'https://api.starimg.ru/v1',
+  model: 'deepseek-v4.1-flash-1214',
+  fallbackModels: [],
+  autoSpeak: true,
+  backupBaseUrl: '',
+  backupApiKey: '',
+  backupModel: '',
+});
+
+spokenTexts.length = 0;
+
+const photoAnswer = '**Фотосинтез** — процесс, в котором растения превращают свет в энергию.\n'
+  + '- Углекислый газ и вода превращаются в глюкозу и кислород.';
+
+nextResponse = okResponse(photoAnswer);
+const textResult = await assistant.askAssistant('объясни как работает фотосинтез');
+const textRequestBody = JSON.parse(lastRequest.options.body);
+const textChat = JSON.parse(storage.get('aero_ai_chat_v1'));
+
+check('text: mode = text', textResult.mode === 'text', String(textResult.mode));
+check('text: ответ без markdown', !/[*#`]/u.test(textResult.reply) && textResult.reply.includes('Фотосинтез'), textResult.reply);
+check('text: нет JSON-обёртки', !textResult.reply.trim().startsWith('{'), textResult.reply);
+check('text: пузырь не raw', textChat.at(-1)?.raw === false && textChat.at(-1)?.error === false, JSON.stringify(textChat.at(-1)));
+check('text: озвучка вызвана', spokenTexts.some((item) => item.includes('Фотосинтез')), JSON.stringify(spokenTexts));
+check('text: запрос без response_format', textRequestBody.response_format === undefined, JSON.stringify(textRequestBody.response_format));
+check('text: temperature 0.7', textRequestBody.temperature === 0.7, String(textRequestBody.temperature));
+check(
+  'text: системный промпт без JSON-контракта',
+  textRequestBody.messages[0].content.includes('БЕЗ JSON')
+    && !textRequestBody.messages[0].content.includes('"actions"'),
+  textRequestBody.messages[0].content.slice(0, 160),
+);
+check('text: модель в истории', textChat.at(-1)?.model === 'deepseek-v4.1-flash-1214', JSON.stringify(textChat.at(-1)?.model));
+
+// Следующий запрос календаря снова идёт в JSON-режиме и видит текст прошлого ответа
+nextResponse = okResponse(JSON.stringify({ reply: 'Перенёс планёрку на час позже.', actions: [] }));
+const afterText = await assistant.askAssistant('перенеси планёрку на час позже');
+const afterTextBody = JSON.parse(lastRequest.options.body);
+const textModeAssistantHistory = afterTextBody.messages.filter((message) => message.role === 'assistant');
+let textModeHistory = null;
+try {
+  textModeHistory = JSON.parse(textModeAssistantHistory.at(-1)?.content ?? '');
+} catch (error) {
+  textModeHistory = null;
+}
+
+check('text→actions: mode = actions', afterText.mode === 'actions', String(afterText.mode));
+check('text→actions: JSON-история валидна', Boolean(textModeHistory), String(textModeAssistantHistory.at(-1)?.content));
+check('text→actions: прошлый текстовый ответ внутри JSON', String(textModeHistory?.reply ?? '').includes('Фотосинтез'), JSON.stringify(textModeHistory));
+check(
+  'text→actions: system снова JSON-контракт',
+  afterTextBody.messages[0].content.includes('"actions"') && afterTextBody.messages[0].content.includes('add_event'),
+);
+
+state.setAiSettings({ autoSpeak: false });
+
+/* ===== Тест 14: пресеты провайдеров и миграция новых полей ===== */
+
+console.log('\nТест 14 — AI_PROVIDER_PRESETS и нормализация новых полей');
+
+const presets = state.AI_PROVIDER_PRESETS;
+check('пресет openrouter: baseUrl', presets.openrouter.baseUrl === 'https://openrouter.ai/api/v1', presets.openrouter.baseUrl);
+check('пресет openrouter: model', presets.openrouter.model === 'openrouter/free', presets.openrouter.model);
+check('пресет openrouter: 4 бесплатные модели', presets.openrouter.fallbackModels.length === 4, String(presets.openrouter.fallbackModels.length));
+check('пресет openrouter: deepseek r1 в резерве', presets.openrouter.fallbackModels.includes('deepseek/deepseek-r1-0528:free'));
+check('пресет groq: baseUrl', presets.groq.baseUrl === 'https://api.groq.com/openai/v1', presets.groq.baseUrl);
+check('пресет groq: model', presets.groq.model === 'llama-3.3-70b-versatile', presets.groq.model);
+check(
+  'пресет groq: резервные модели',
+  JSON.stringify(presets.groq.fallbackModels) === '["llama-3.1-8b-instant","gemma2-9b-it"]',
+  JSON.stringify(presets.groq.fallbackModels),
+);
+check('пресет starimg: пустой резерв', presets.starimg.fallbackModels.length === 0);
+check('пресет starimg: модель DeepSeek', presets.starimg.model === 'deepseek-v4.1-flash-1214');
+
+state.resetState();
+state.setAiSettings({
+  baseUrl: presets.openrouter.baseUrl,
+  model: presets.openrouter.model,
+  fallbackModels: presets.openrouter.fallbackModels,
+});
+check('пресет сохранён: baseUrl', state.getState().aiBaseUrl === 'https://openrouter.ai/api/v1', state.getState().aiBaseUrl);
+check('пресет сохранён: model', state.getState().aiModel === 'openrouter/free', state.getState().aiModel);
+check(
+  'пресет сохранён: fallback-модели',
+  JSON.stringify(state.getState().aiFallbackModels) === JSON.stringify(presets.openrouter.fallbackModels),
+  JSON.stringify(state.getState().aiFallbackModels),
+);
+
+state.setAiSettings({ fallbackModels: 'a/model, a/model\nb/model; c/model' });
+check(
+  'резерв: строка → массив без дубликатов',
+  JSON.stringify(state.getState().aiFallbackModels) === '["a/model","b/model","c/model"]',
+  JSON.stringify(state.getState().aiFallbackModels),
+);
+
+state.setAiSettings({ fallbackModels: Array.from({ length: 9 }, (_, index) => `m/model-${index}`) });
+check('резерв: максимум 8 моделей', state.getState().aiFallbackModels.length === 8, String(state.getState().aiFallbackModels.length));
+
+state.setAiSettings({ fallbackModels: 'плохая модель с пробелом, , ok/model' });
+check('резерв: невалидные ID отброшены', JSON.stringify(state.getState().aiFallbackModels) === '["ok/model"]', JSON.stringify(state.getState().aiFallbackModels));
+
+state.setAiSettings({
+  backupBaseUrl: '  https://ai.starimg.ru/v1/  ',
+  backupApiKey: '  sk-backup  ',
+  backupModel: ' deepseek-v4.1-flash-1214 ',
+});
+check('backup: baseUrl нормализован', state.getState().aiBackupBaseUrl === 'https://ai.starimg.ru/v1', state.getState().aiBackupBaseUrl);
+check('backup: ключ обрезан', state.getState().aiBackupApiKey === 'sk-backup', state.getState().aiBackupApiKey);
+check('backup: модель сохранена', state.getState().aiBackupModel === 'deepseek-v4.1-flash-1214', state.getState().aiBackupModel);
+
+state.setAiSettings({ backupBaseUrl: 'ftp://bad.host', backupModel: 'плохая модель' });
+check('backup: битый URL → пусто', state.getState().aiBackupBaseUrl === '', state.getState().aiBackupBaseUrl);
+check('backup: битая модель → пусто', state.getState().aiBackupModel === '', state.getState().aiBackupModel);
+
+// Миграция старого сохранения: текущие ключ/URL/модель не теряются
+storage.set('aero_calendar_v1', JSON.stringify({
+  deepseekApiKey: 'sk-legacy',
+  aiBaseUrl: 'https://ai.starimg.ru/v1',
+  aiModel: 'deepseek-v4.1-flash-1214',
+  events: [],
+  alarms: [],
+}));
+const migratedPart2 = await import('../src/js/state.js?reload=fallback-migration');
+check('миграция: ключ сохранён', migratedPart2.getState().deepseekApiKey === 'sk-legacy', migratedPart2.getState().deepseekApiKey);
+check('миграция: baseUrl сохранён', migratedPart2.getState().aiBaseUrl === 'https://ai.starimg.ru/v1', migratedPart2.getState().aiBaseUrl);
+check('миграция: model сохранён', migratedPart2.getState().aiModel === 'deepseek-v4.1-flash-1214', migratedPart2.getState().aiModel);
+check(
+  'миграция: fallback по умолчанию',
+  JSON.stringify(migratedPart2.getState().aiFallbackModels)
+    === '["google/gemma-3-27b-it:free","meta-llama/llama-3.3-70b-instruct:free","qwen/qwen3-32b:free"]',
+  JSON.stringify(migratedPart2.getState().aiFallbackModels),
+);
+check(
+  'миграция: backup пуст',
+  migratedPart2.getState().aiBackupBaseUrl === ''
+    && migratedPart2.getState().aiBackupApiKey === ''
+    && migratedPart2.getState().aiBackupModel === '',
 );
 
 /* ===== Итог ===== */

@@ -15,6 +15,9 @@
  *  - история чата в localStorage (aero_ai_chat_v1, последние 40 сообщений);
  *  - офлайн-слой (Часть 1): local-parser.js перехватывает таймеры, будильники,
  *    простые события, расписание и погоду до проверки ключа и до сети;
+ *  - Часть 2: цепочка моделей (основная → бесплатные резервные → резервный шлюз)
+ *    с автопереключением на 429/402/404/408/5xx/таймауте и двумя режимами ответа:
+ *    строгий JSON для действий календаря и чистый текст для разговорных вопросов;
  *  - export askAssistant(text, { fromVoice }) — точка входа для голосового модуля Этапа 4.
  */
 
@@ -61,8 +64,12 @@ export const ASSISTANT_CONTRACT = `{
 const CHAT_KEY = 'aero_ai_chat_v1';
 const CHAT_LIMIT = 40;
 const API_HISTORY_LIMIT = 10;
+const TEXT_HISTORY_LIMIT = 6;
 const WEATHER_CACHE_KEY = 'aero_weather_cache_v1';
-const REQUEST_TIMEOUT = 45000;
+/** Один кандидат цепочки: зависшая бесплатная модель не должна вешать чат. */
+const ATTEMPT_TIMEOUT = 18000;
+const ACTION_TEMPERATURE = 0.3;
+const TEXT_TEMPERATURE = 0.7;
 const MAX_ACTIONS = 25;
 const MAX_EVENTS_IN_PROMPT = 80;
 const MAX_ALARMS_IN_PROMPT = 40;
@@ -96,15 +103,22 @@ const MELODY_ALIASES = {
 };
 
 const ERROR_MESSAGES = {
-  network: 'Не удалось связаться с DeepSeek. Проверьте интернет-соединение и попробуйте ещё раз.',
-  timeout: 'DeepSeek слишком долго не отвечает. Отправьте команду ещё раз чуть позже.',
-  unauthorized: 'DeepSeek отклонил API-ключ (ошибка 401). Проверьте ключ в настройках.',
-  payment: 'На балансе DeepSeek недостаточно средств (ошибка 402). Пополните баланс, чтобы ассистент снова заработал.',
-  'rate-limit': 'Слишком много запросов к DeepSeek (ошибка 429). Подождите минуту и повторите.',
-  'bad-request': 'DeepSeek отклонил запрос (ошибка 400). Проверьте Base URL и модель в расширенных настройках ИИ.',
-  server: 'Сервис DeepSeek временно недоступен. Попробуйте чуть позже.',
-  unknown: 'Не удалось получить ответ от DeepSeek. Попробуйте ещё раз.',
+  network: 'Не удалось связаться с ИИ-провайдером. Проверьте интернет-соединение и попробуйте ещё раз.',
+  timeout: 'Провайдер слишком долго не отвечает. Отправьте команду ещё раз чуть позже.',
+  unauthorized: 'Провайдер отклонил API-ключ (ошибка 401). Проверьте ключ в настройках.',
+  payment: 'На балансе провайдера недостаточно средств (ошибка 402). Пополните баланс, чтобы ассистент снова заработал.',
+  'rate-limit': 'Слишком много запросов к провайдеру (ошибка 429). Подождите минуту и повторите.',
+  'bad-request': 'Провайдер отклонил запрос (ошибка 400). Проверьте Base URL и модель в расширенных настройках ИИ.',
+  server: 'Сервис ИИ временно недоступен. Попробуйте чуть позже.',
+  unknown: 'Не удалось получить ответ от ИИ. Попробуйте ещё раз.',
 };
+
+/** 401/403: ключ основного провайдера бесполезен для всех его моделей. */
+const AUTH_STATUSES = new Set([401, 403]);
+
+/** Режимы ответа: строгий JSON для действий и чистый текст для разговорных вопросов. */
+const ACTION_INTENT_RE = /(поставь|создай|добавь|удали|перенеси|отмени|таймер|будильник|напомни)/i;
+const TEXT_INTENT_RE = /(расскажи|объясни|кто так(ой|ая|ие)|что такое|почему|как работает|посоветуй|придумай|переведи|рецепт|история|сравни|в чем разница|в чём разница)/i;
 
 const ICONS = {
   speaker: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11 5 6.5 9H3v6h3.5L11 19V5Z" /><path d="M15.5 8.5a5 5 0 0 1 0 7" /><path d="M18 6a8.5 8.5 0 0 1 0 12" /></svg>',
@@ -166,7 +180,16 @@ export function initAssistant() {
 }
 
 export function isAssistantConfigured() {
-  return Boolean((getState().deepseekApiKey || '').trim());
+  const state = getState();
+  const primaryKey = String(state.deepseekApiKey ?? '').trim();
+  if (primaryKey) return true;
+
+  // Резервный шлюз тоже делает ассистента рабочим, даже без основного ключа
+  return Boolean(
+    String(state.aiBackupBaseUrl ?? '').trim()
+    && String(state.aiBackupApiKey ?? '').trim()
+    && String(state.aiBackupModel ?? '').trim(),
+  );
 }
 
 /* ===== Привязка интерфейса ===== */
@@ -277,7 +300,7 @@ function syncComposer() {
     const defaultText = busy
       ? 'Думаю…'
       : configured
-        ? 'DeepSeek · готов'
+        ? 'ИИ · готов'
         : offlineReady
           ? 'Офлайн-режим готов (добавьте ключ для ИИ)'
           : 'Ключ не задан';
@@ -331,6 +354,8 @@ function loadHistory() {
         raw: Boolean(item.raw),
         error: Boolean(item.error),
         offline: Boolean(item.offline),
+        model: typeof item.model === 'string' ? item.model.slice(0, 120) : '',
+        provider: item.provider === 'backup' ? 'backup' : (item.provider === 'fallback' ? 'fallback' : 'primary'),
         appliedActions: Array.isArray(item.appliedActions)
           ? item.appliedActions.filter((action) => action && typeof action === 'object').slice(0, MAX_ACTIONS)
           : [],
@@ -348,8 +373,8 @@ function saveHistory() {
     const payload = messages
       .filter((message) => message.role === 'user' || message.role === 'assistant')
       .slice(-CHAT_LIMIT)
-      .map(({ id, role, text, at, badges, hadChanges, undone, raw, error, offline, appliedActions, prompt }) => ({
-        id, role, text, at, badges, hadChanges, undone, raw, error, offline, appliedActions, prompt,
+      .map(({ id, role, text, at, badges, hadChanges, undone, raw, error, offline, model, provider, appliedActions, prompt }) => ({
+        id, role, text, at, badges, hadChanges, undone, raw, error, offline, model, provider, appliedActions, prompt,
       }));
     localStorage.setItem(CHAT_KEY, JSON.stringify(payload));
   } catch (error) {
@@ -371,6 +396,8 @@ function pushMessage(message) {
     raw: false,
     error: false,
     offline: false,
+    model: '',
+    provider: '',
     appliedActions: [],
     prompt: '',
     ...message,
@@ -450,9 +477,14 @@ function assistantMarkup(message) {
     ? `<pre class="ai-raw">${escapeHtml(message.text)}</pre>`
     : `<p class="ai-bubble__text">${escapeHtml(message.text)}</p>`;
 
-  const badges = (message.offline || message.badges.length)
+  const modelTag = message.model
+    ? `<span class="ai-tag ai-tag--model">${escapeHtml(message.provider === 'backup' ? `резерв · ${message.model}` : message.model)}</span>`
+    : '';
+
+  const badges = (message.offline || message.model || message.badges.length)
     ? `<div class="ai-tags">${[
       message.offline ? '<span class="ai-tag ai-tag--offline">⚡ Офлайн</span>' : '',
+      modelTag,
       ...message.badges.map((badge) => `<span class="ai-tag">${escapeHtml(badge)}</span>`),
     ].join('')}</div>`
     : '';
@@ -657,8 +689,7 @@ function pad(value) {
 }
 
 /** Полный системный промпт: правила, JSON-контракт, дата/время, погода, события, будильники. */
-function buildSystemPrompt() {
-  const state = getState();
+function buildSystemPrompt(state = getState()) {
   const now = new Date();
   const iso = formatISODate(now);
   const weekday = WEEKDAYS_FULL[(now.getDay() + 6) % 7];
@@ -738,6 +769,86 @@ function buildSystemPrompt() {
   ].join('\n');
 }
 
+/* ===== Часть 2: режимы ответа ===== */
+
+/**
+ * Классификатор: информационный/разговорный вопрос → 'text',
+ * все команды и работа с расписанием → 'actions' (строгий JSON).
+ */
+export function detectAiMode(userText) {
+  const text = String(userText ?? '').toLowerCase().trim();
+  if (!text) return 'actions';
+  // Любая команда изменения календаря и часов важнее «разговорных» слов
+  if (ACTION_INTENT_RE.test(text)) return 'actions';
+  return TEXT_INTENT_RE.test(text) ? 'text' : 'actions';
+}
+
+/** Убирает markdown, чтобы ответ читался голосом и не требовал рендера. */
+export function cleanAiText(value) {
+  return String(value ?? '')
+    .replace(/```[a-z-]*/gi, ' ')
+    .replace(/\*\*(.+?)\*\*/g, '$1')
+    .replace(/__(.+?)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/^\s{0,3}#{1,6}\s*/gm, '')
+    .replace(/^\s*[-*•–]\s+/gm, '')
+    .replace(/^\s*\d+[.)]\s+/gm, '')
+    .replace(/[*#`]/g, '')
+    .replace(/[ \t]+/g, ' ')
+    .replace(/\s*\n\s*/g, ' ')
+    .trim();
+}
+
+/** Текст для пузыря: если модель всё же вернула JSON — достаём field reply. */
+export function extractTextAnswer(value) {
+  const cleaned = cleanAiText(value);
+  if (cleaned.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(cleaned);
+      if (typeof parsed?.reply === 'string' && parsed.reply.trim()) return cleanAiText(parsed.reply);
+    } catch (error) {
+      // обычный текст, начинающийся с фигурной скобки — оставляем как есть
+    }
+  }
+  return cleaned;
+}
+
+/** Компактный промпт текстового режима: живой ответ без JSON и markdown. */
+function buildTextSystemPrompt(state = getState()) {
+  const now = new Date();
+  const iso = formatISODate(now);
+  const weekday = WEEKDAYS_FULL[(now.getDay() + 6) % 7];
+  const time = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+
+  const todayEvents = state.events
+    .filter((event) => event.date === iso && !event.completed)
+    .sort((a, b) => (a.time || '99:99').localeCompare(b.time || '99:99'))
+    .slice(0, 5);
+  const eventsLine = todayEvents.length
+    ? todayEvents.map((event) => (event.time ? `${event.time} ${event.title}` : event.title)).join('; ')
+    : 'на сегодня событий нет';
+
+  const cachedWeather = readWeatherCache();
+  const weatherLine = cachedWeather?.current
+    ? `${cachedWeather.city || state.city?.name || 'город'}: ${formatTemp(cachedWeather.current.temp)}°C, `
+      + `${describeWeather(cachedWeather.current.code).toLowerCase()}, `
+      + `ветер ${Math.round(Number(cachedWeather.current.wind) || 0)} м/с`
+    : 'данных о погоде нет';
+
+  return [
+    'Ты — Aero Calendar, дружелюбный ассистент календаря и напоминаний.',
+    'Сейчас пользователь задаёт информационный или разговорный вопрос — отвечай текстом.',
+    'Стиль: по-русски, живо и лаконично, 1–4 коротких предложения, только факты по делу.',
+    'БЕЗ JSON, БЕЗ markdown: не используй **, #, __, обратные кавычки, таблицы и списки с символами.',
+    'Пиши готовый текст для озвучки голосом: цельные предложения, без эмодзи и лишних скобок.',
+    'Не выдумывай события, погоду и даты: используй только данные ниже, а если их нет — честно скажи.',
+    '',
+    `ТЕКУЩИЙ МОМЕНТ: ${iso}, ${weekday}, ${time}.`,
+    `СОБЫТИЯ СЕГОДНЯ: ${eventsLine}.`,
+    `ПОГОДА: ${weatherLine}.`,
+  ].join('\n');
+}
+
 /* ===== Диалог и парсинг ответа ===== */
 
 /** Последние 10 сообщений диалога для контекста модели. */
@@ -763,6 +874,17 @@ function buildApiHistory() {
         }),
       };
     });
+}
+
+/** История для текстового режима: прошлые ответы идут обычным текстом. */
+function buildTextHistory() {
+  return messages
+    .filter((message) => (message.role === 'user' || message.role === 'assistant')
+      && message.text
+      && !message.error
+      && !message.raw)
+    .slice(-TEXT_HISTORY_LIMIT)
+    .map((message) => ({ role: message.role, content: message.text }));
 }
 
 /** Достаёт JSON из ответа модели: поддерживает JSON-обёртки и мусор вокруг объекта. */
@@ -1260,47 +1382,348 @@ function errorCodeForStatus(status) {
   return 'unknown';
 }
 
-async function requestCompletion(prompt, config, history, extraMessages = []) {
+/* ===== Часть 2: цепочка моделей ===== */
+
+/** Модель из списка резервных: только безопасные символы (включая «:free»). */
+function cleanModelId(value) {
+  const cleaned = String(value ?? '').trim();
+  return /^[\w.\-/:]+$/.test(cleaned) ? cleaned : '';
+}
+
+/**
+ * Очередь кандидатов: основная модель → бесплатные резервные модели того же
+ * ключа → резервный провайдер (если он полностью настроен).
+ */
+export function buildCandidateQueue(state = getState()) {
+  const queue = [];
+  const apiKey = String(state.deepseekApiKey ?? '').trim();
+  const baseUrl = normalizeAiBaseUrl(state.aiBaseUrl || DEFAULT_AI_BASE_URL);
+  const model = normalizeAiModel(state.aiModel || DEFAULT_AI_MODEL);
+
+  if (apiKey) {
+    queue.push({ provider: 'primary', baseUrl, apiKey, model });
+
+    const seen = new Set([model]);
+    const fallbacks = Array.isArray(state.aiFallbackModels) ? state.aiFallbackModels : [];
+    fallbacks.forEach((item) => {
+      const fallbackModel = cleanModelId(item);
+      if (!fallbackModel || seen.has(fallbackModel)) return;
+      seen.add(fallbackModel);
+      queue.push({ provider: 'fallback', baseUrl, apiKey, model: fallbackModel });
+    });
+  }
+
+  const backupBaseUrl = String(state.aiBackupBaseUrl ?? '').trim();
+  const backupApiKey = String(state.aiBackupApiKey ?? '').trim();
+  const backupModel = cleanModelId(state.aiBackupModel);
+  if (backupBaseUrl && backupApiKey && backupModel) {
+    queue.push({ provider: 'backup', baseUrl: backupBaseUrl, apiKey: backupApiKey, model: backupModel });
+  }
+
+  return queue;
+}
+
+/** OpenRouter требует HTTP-Referer и X-Title — добавляем заголовки только для него. */
+function isOpenRouterBase(baseUrl) {
+  return /openrouter\.ai/i.test(String(baseUrl ?? ''));
+}
+
+/** Один запрос к одному кандидату: зависшая бесплатная модель обрывается за 18 секунд. */
+async function requestCandidate({ candidate, messages, mode }) {
   const controller = new AbortController();
-  const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+  const timeout = window.setTimeout(() => controller.abort(), ATTEMPT_TIMEOUT);
+
+  const headers = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${candidate.apiKey}`,
+  };
+  if (isOpenRouterBase(candidate.baseUrl)) {
+    headers['HTTP-Referer'] = 'https://aero-calendar.local';
+    headers['X-Title'] = 'Aero Calendar';
+  }
+
+  const body = {
+    model: candidate.model,
+    messages,
+    temperature: mode === 'text' ? TEXT_TEMPERATURE : ACTION_TEMPERATURE,
+    stream: false,
+  };
+  // response_format поддерживают не все бесплатные модели — только JSON-режим.
+  if (mode !== 'text') body.response_format = { type: 'json_object' };
 
   try {
-    const response = await fetch(buildApiUrl(config.baseUrl, '/chat/completions'), {
+    const response = await fetch(buildApiUrl(candidate.baseUrl, '/chat/completions'), {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${config.key}`,
-      },
-      body: JSON.stringify({
-        model: config.model,
-        messages: [
-          { role: 'system', content: buildSystemPrompt() },
-          ...history,
-          { role: 'user', content: prompt },
-          ...extraMessages,
-        ],
-        response_format: { type: 'json_object' },
-        temperature: 0.3,
-        stream: false,
-      }),
+      headers,
+      body: JSON.stringify(body),
       signal: controller.signal,
     });
 
     if (!response.ok) {
-      console.warn(`[ai-assistant] DeepSeek HTTP ${response.status}`);
-      return { error: errorCodeForStatus(response.status), status: response.status };
+      return {
+        ok: false,
+        status: response.status,
+        error: AUTH_STATUSES.has(response.status) ? 'auth' : 'http',
+      };
     }
 
-    const data = await response.json();
+    let data = null;
+    try {
+      data = await response.json();
+    } catch (error) {
+      return { ok: false, status: response.status, error: 'empty' };
+    }
+
     const content = data?.choices?.[0]?.message?.content;
-    return { content: typeof content === 'string' ? content : '' };
+    const text = typeof content === 'string' ? content.trim() : '';
+    if (!text) return { ok: false, status: response.status, error: 'empty' };
+
+    return { ok: true, content: text };
   } catch (error) {
-    const code = error?.name === 'AbortError' ? 'timeout' : 'network';
-    console.warn('[ai-assistant] Ошибка запроса к DeepSeek:', error);
-    return { error: code };
+    return { ok: false, error: error?.name === 'AbortError' ? 'timeout' : 'network' };
   } finally {
     window.clearTimeout(timeout);
   }
+}
+
+/* ===== Часть 2: автопереключение и живые статусы ===== */
+
+/** Живой текст в плашке #ai-status на время перебора моделей. */
+function setLiveStatus(text, { error = false } = {}) {
+  statusOverride = { text: String(text), error: Boolean(error) };
+  window.clearTimeout(statusTimer);
+  syncComposer();
+}
+
+function clearLiveStatus() {
+  statusOverride = null;
+  window.clearTimeout(statusTimer);
+  syncComposer();
+}
+
+/** Короткая причина попытки для сводки «все модели недоступны». */
+function attemptReason(attempt) {
+  if (!attempt) return 'ошибка';
+  if (attempt.reason === 'auth') return 'ключ отклонён';
+  if (attempt.reason === 'timeout') return 'таймаут';
+  if (attempt.reason === 'network') return 'сеть';
+  if (attempt.reason === 'empty') return 'пустой ответ';
+  if (attempt.reason === 'bad-json') return 'невалидный JSON';
+  if (attempt.status) return `HTTP ${attempt.status}`;
+  return attempt.reason ?? 'ошибка';
+}
+
+/** Код ошибки последней попытки — совместим с ERROR_MESSAGES. */
+function attemptErrorCode(attempt) {
+  if (!attempt) return 'unknown';
+  if (attempt.reason === 'auth') return 'unauthorized';
+  if (attempt.reason === 'timeout') return 'timeout';
+  if (attempt.reason === 'network') return 'network';
+  if (attempt.status) return errorCodeForStatus(attempt.status);
+  return 'unknown';
+}
+
+/** Понятная сводка: базовое сообщение + короткий список попыток. */
+function summarizeAttempts(attempts = []) {
+  const last = attempts[attempts.length - 1];
+  const base = ERROR_MESSAGES[attemptErrorCode(last)] ?? ERROR_MESSAGES.unknown;
+  if (attempts.length < 2) return base;
+
+  const details = attempts
+    .slice(-4)
+    .map((attempt) => `${attempt.model || 'модель'} — ${attemptReason(attempt)}`)
+    .join('; ');
+  return `${base} Попытки: ${details}.`;
+}
+
+/**
+ * Перебирает цепочку кандидатов по порядку: 429/402/404/408/5xx/сеть/таймаут/
+ * пустой ответ → следующий кандидат; 401/403 → сразу резервный шлюз (резервные
+ * модели того же ключа пропускаются); не-JSON в режиме actions → один быстрый
+ * повтор на первой модели, затем следующая.
+ * Возвращает { content, parsed, usedModel, usedProvider, attempts }.
+ */
+export async function requestWithFallback({ messages, mode = 'actions', state = getState(), onAttempt } = {}) {
+  const queue = buildCandidateQueue(state);
+  const attempts = [];
+  let lastBrokenContent = '';
+  let jsonRetryUsed = false;
+
+  const notify = (payload) => {
+    if (typeof onAttempt !== 'function') return;
+    try {
+      onAttempt(payload);
+    } catch (error) {
+      console.warn('[ai-assistant] onAttempt:', error);
+    }
+  };
+
+  if (!queue.length) {
+    return { ok: false, reason: 'no-candidates', errorCode: 'no-key', attempts, content: '' };
+  }
+
+  for (let index = 0; index < queue.length; index += 1) {
+    const candidate = queue[index];
+    const label = candidate.model;
+    const nextCandidate = queue[index + 1] ?? null;
+
+    setLiveStatus(`Думает… (${label})`);
+    notify({ phase: 'start', index, total: queue.length, provider: candidate.provider, model: label });
+
+    const result = await requestCandidate({ candidate, messages, mode });
+    const attempt = { provider: candidate.provider, model: label };
+
+    // 401/403: ключ основного провайдера не работает — резервные модели того же
+    // ключа бессмысленны, сразу переходим к резервному шлюзу (если он настроен).
+    if (!result.ok && AUTH_STATUSES.has(result.status)) {
+      attempts.push({ ...attempt, status: result.status, reason: 'auth' });
+      notify({
+        phase: 'error',
+        index,
+        total: queue.length,
+        provider: candidate.provider,
+        model: label,
+        reason: 'auth',
+        status: result.status,
+      });
+
+      const backupIndex = queue.findIndex((item, position) => position > index && item.provider === 'backup');
+      if (backupIndex > index) {
+        setLiveStatus('Ключ отклонён, пробую резервный шлюз…');
+        index = backupIndex - 1;
+        continue;
+      }
+
+      return { ok: false, reason: 'auth', errorCode: 'unauthorized', attempts, content: '' };
+    }
+
+    if (!result.ok) {
+      attempts.push({ ...attempt, status: result.status, reason: result.error ?? 'http' });
+      notify({
+        phase: 'error',
+        index,
+        total: queue.length,
+        provider: candidate.provider,
+        model: label,
+        reason: result.error ?? 'http',
+        status: result.status,
+      });
+
+      if (nextCandidate) {
+        const reasonText = result.status === 429
+          ? 'Лимит'
+          : result.error === 'timeout'
+            ? 'Модель не ответила'
+            : result.error === 'network'
+              ? 'Сбой сети'
+              : result.error === 'empty'
+                ? 'Пустой ответ'
+                : `Ошибка ${result.status ?? ''}`.trim();
+        setLiveStatus(`${reasonText}, пробую ${nextCandidate.model}…`);
+      }
+      continue;
+    }
+
+    // Текстовый режим: содержимое — готовый ответ, JSON не нужен
+    if (mode === 'text') {
+      attempts.push({ ...attempt, ok: true });
+      notify({ phase: 'done', index, total: queue.length, provider: candidate.provider, model: label });
+      return {
+        ok: true,
+        content: result.content,
+        parsed: null,
+        usedModel: label,
+        usedProvider: candidate.provider,
+        attempts,
+      };
+    }
+
+    let parsed = extractJson(result.content);
+    let content = result.content;
+
+    // Один быстрый повтор на первой модели, если JSON не разобрался
+    if (!parsed && index === 0 && !jsonRetryUsed) {
+      jsonRetryUsed = true;
+      setLiveStatus(`Уточняю формат… (${label})`);
+      const retry = await requestCandidate({
+        candidate,
+        messages: [...messages, { role: 'user', content: JSON_RETRY_HINT }],
+        mode,
+      });
+      if (retry.ok) {
+        content = retry.content;
+        parsed = extractJson(retry.content);
+      }
+    }
+
+    if (parsed) {
+      attempts.push({ ...attempt, ok: true });
+      notify({ phase: 'done', index, total: queue.length, provider: candidate.provider, model: label });
+      return {
+        ok: true,
+        content,
+        parsed,
+        usedModel: label,
+        usedProvider: candidate.provider,
+        attempts,
+      };
+    }
+
+    lastBrokenContent = content;
+    attempts.push({ ...attempt, reason: 'bad-json' });
+    notify({
+      phase: 'error',
+      index,
+      total: queue.length,
+      provider: candidate.provider,
+      model: label,
+      reason: 'bad-json',
+    });
+
+    if (nextCandidate) setLiveStatus(`Невалидный ответ, пробую ${nextCandidate.model}…`);
+  }
+
+  if (lastBrokenContent) {
+    return { ok: false, reason: 'bad-json', errorCode: 'parse', attempts, content: lastBrokenContent };
+  }
+
+  return {
+    ok: false,
+    reason: 'exhausted',
+    errorCode: attemptErrorCode(attempts[attempts.length - 1]),
+    attempts,
+    content: '',
+  };
+}
+
+/**
+ * Прямой текстовый запрос через ту же цепочку моделей.
+ * Пригодится в Части 3 для пересказа RSS-новостей и утреннего брифинга.
+ */
+export async function askAiTextDirect({ systemPrompt, userPrompt, state = getState(), onAttempt } = {}) {
+  const messages = [];
+  if (systemPrompt) messages.push({ role: 'system', content: String(systemPrompt) });
+  messages.push({ role: 'user', content: String(userPrompt ?? '') });
+
+  const result = await requestWithFallback({ messages, mode: 'text', state, onAttempt });
+  if (!result.ok) {
+    return {
+      ok: false,
+      text: '',
+      error: result.errorCode ?? 'unknown',
+      attempts: result.attempts ?? [],
+    };
+  }
+
+  const text = extractTextAnswer(result.content);
+  return {
+    ok: Boolean(text),
+    text,
+    usedModel: result.usedModel,
+    usedProvider: result.usedProvider,
+    attempts: result.attempts ?? [],
+    error: text ? '' : 'empty',
+  };
 }
 
 /**
@@ -1332,66 +1755,113 @@ export async function askAssistant(text, { fromVoice = false, forceAi = false } 
     }
   }
 
-  const history = buildApiHistory();
+  const state = getState();
+  const mode = detectAiMode(prompt);
+  const queue = buildCandidateQueue(state);
+  const history = mode === 'text' ? buildTextHistory() : buildApiHistory();
   const snapshot = captureSnapshot();
-  const config = getAiConfig();
 
   pushMessage({ role: 'user', text: prompt, fromVoice });
   saveHistory();
   render();
 
-  if (!config.key) {
+  if (!queue.length) {
     // Подсказка-карточка «Указать API-ключ в настройках» появляется в render().
-    return { ok: false, reply: '', actions: [], changes: 0, badges: [], error: 'no-key' };
+    return { ok: false, reply: '', actions: [], changes: 0, badges: [], error: 'no-key', mode };
   }
 
   busy = true;
   render();
 
-  let response;
+  const requestMessages = [
+    {
+      role: 'system',
+      content: mode === 'text' ? buildTextSystemPrompt(state) : buildSystemPrompt(state),
+    },
+    ...history,
+    { role: 'user', content: prompt },
+  ];
+
+  let result;
   try {
-    response = await requestCompletion(prompt, config, history);
+    result = await requestWithFallback({ messages: requestMessages, mode, state });
   } catch (error) {
     console.warn('[ai-assistant] Непредвиденная ошибка запроса:', error);
-    response = { error: 'unknown' };
-  }
-
-  let payload = response.error ? null : extractJson(response.content);
-
-  // Один тихий повтор: OpenAI-совместимые прокси иногда отвечают обычным текстом
-  if (!response.error && !payload) {
-    try {
-      const retry = await requestCompletion(prompt, config, history, [
-        { role: 'user', content: JSON_RETRY_HINT },
-      ]);
-      if (!retry.error) payload = extractJson(retry.content);
-    } catch (error) {
-      console.warn('[ai-assistant] Повторный запрос JSON не удался:', error);
-    }
+    result = { ok: false, reason: 'network', errorCode: 'unknown', attempts: [] };
   }
 
   busy = false;
+  clearLiveStatus();
 
-  if (response.error) {
-    const message = ERROR_MESSAGES[response.error] ?? ERROR_MESSAGES.unknown;
+  if (!result.ok) {
+    // Битый JSON: показываем сырой ответ и даём кнопку «Повторить» (как раньше)
+    if (result.reason === 'bad-json' && result.content) {
+      const rawText = String(result.content).trim() || 'Модель вернула пустой ответ.';
+      pushMessage({ role: 'assistant', text: rawText, raw: true, error: true, prompt });
+      saveHistory();
+      render();
+
+      // Сбой формата не должен «глотать» озвучку ответа
+      if (getState().aiAutoSpeak || fromVoice) speak(rawText);
+
+      return {
+        ok: false,
+        reply: rawText,
+        actions: [],
+        changes: 0,
+        badges: [],
+        error: 'parse',
+        attempts: result.attempts,
+      };
+    }
+
+    const errorCode = result.errorCode ?? 'unknown';
+    const message = summarizeAttempts(result.attempts ?? []);
     pushMessage({ role: 'assistant', text: message, error: true, prompt });
     saveHistory();
     render();
-    return { ok: false, reply: message, actions: [], changes: 0, badges: [], error: response.error };
+    return {
+      ok: false,
+      reply: message,
+      actions: [],
+      changes: 0,
+      badges: [],
+      error: errorCode,
+      attempts: result.attempts,
+    };
   }
 
-  if (!payload) {
-    const rawText = String(response.content ?? '').trim() || 'Модель вернула пустой ответ.';
-    pushMessage({ role: 'assistant', text: rawText, raw: true, error: true, prompt });
+  // Текстовый режим: без JSON, без raw-пузыря и без серого pre
+  if (mode === 'text') {
+    const answer = extractTextAnswer(result.content) || 'Не удалось сформулировать ответ.';
+    const entry = pushMessage({
+      role: 'assistant',
+      text: answer,
+      model: result.usedModel,
+      provider: result.usedProvider,
+      prompt,
+    });
+
     saveHistory();
     render();
 
-    // Сбой формата не должен «глотать» озвучку ответа
-    if (getState().aiAutoSpeak || fromVoice) speak(rawText);
+    if (getState().aiAutoSpeak || fromVoice) speak(answer);
 
-    return { ok: false, reply: rawText, actions: [], changes: 0, badges: [], error: 'parse' };
+    return {
+      ok: true,
+      mode,
+      reply: answer,
+      actions: [],
+      changes: 0,
+      badges: [],
+      messageId: entry.id,
+      usedModel: result.usedModel,
+      usedProvider: result.usedProvider,
+      attempts: result.attempts,
+    };
   }
 
+  const payload = result.parsed ?? {};
   const reply = sanitizeReply(payload.reply) || 'Готово.';
   const actions = validateActions(payload.actions);
   const applied = actions.length ? await applyActions(actions) : { badges: [], changes: 0 };
@@ -1402,6 +1872,8 @@ export async function askAssistant(text, { fromVoice = false, forceAi = false } 
     badges: applied.badges,
     hadChanges: applied.changes > 0,
     appliedActions: actions,
+    model: result.usedModel,
+    provider: result.usedProvider,
     prompt,
   });
 
@@ -1414,11 +1886,15 @@ export async function askAssistant(text, { fromVoice = false, forceAi = false } 
 
   return {
     ok: true,
+    mode,
     reply,
     actions,
     changes: applied.changes,
     badges: applied.badges,
     messageId: entry.id,
+    usedModel: result.usedModel,
+    usedProvider: result.usedProvider,
+    attempts: result.attempts,
   };
 }
 
@@ -1464,10 +1940,16 @@ async function probeCompletion(config, signal) {
   }
 }
 
-export async function checkConnection() {
-  const config = getAiConfig();
-  if (!config.key) return { ok: false, message: 'Сначала укажите ключ DeepSeek API.' };
+/** Резервный провайдер проверяется только когда настроены все три поля. */
+function getBackupConfig(state = getState()) {
+  const baseUrl = String(state.aiBackupBaseUrl ?? '').trim();
+  const key = String(state.aiBackupApiKey ?? '').trim();
+  const model = String(state.aiBackupModel ?? '').trim();
+  return baseUrl && key && model ? { baseUrl: normalizeAiBaseUrl(baseUrl), key, model } : null;
+}
 
+/** Проверка одного шлюза: GET /models, для прокси — мини-запрос. */
+async function checkEndpoint(config, label) {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), 20000);
 
@@ -1505,18 +1987,61 @@ export async function checkConnection() {
       ok: true,
       message: models
         ? `Подключение работает · доступны модели: ${models}`
-        : 'Подключение к DeepSeek работает',
+        : `Подключение к ${label} работает`,
     };
   } catch (error) {
     return {
       ok: false,
       message: error?.name === 'AbortError'
-        ? 'DeepSeek не ответил за 20 секунд. Проверьте соединение и Base URL.'
-        : 'Не удалось связаться с DeepSeek. Проверьте интернет и Base URL.',
+        ? `${label} не ответил за 20 секунд. Проверьте соединение и Base URL.`
+        : `Не удалось связаться с ${label}. Проверьте интернет и Base URL.`,
     };
   } finally {
     window.clearTimeout(timeout);
   }
+}
+
+/**
+ * Проверка подключения из настроек: основной шлюз, а при его ошибке —
+ * доступность резервного провайдера.
+ */
+export async function checkConnection() {
+  const state = getState();
+  const primary = getAiConfig();
+  const backup = getBackupConfig(state);
+
+  if (!primary.key) {
+    if (!backup) return { ok: false, message: 'Сначала укажите ключ DeepSeek API.' };
+
+    const backupResult = await checkEndpoint(backup, 'резервный шлюз');
+    return backupResult.ok
+      ? { ok: true, message: `Основной ключ не задан, но резервный шлюз доступен · ${backupResult.message}` }
+      : { ok: false, message: `Резервный шлюз недоступен. ${backupResult.message}` };
+  }
+
+  const primaryResult = await checkEndpoint(primary, 'DeepSeek');
+  if (primaryResult.ok) {
+    return {
+      ok: true,
+      message: backup
+        ? `${primaryResult.message} Резервный шлюз настроен и включится при сбое основного.`
+        : primaryResult.message,
+    };
+  }
+
+  if (backup) {
+    const backupResult = await checkEndpoint(backup, 'резервный шлюз');
+    return {
+      ok: false,
+      message: `${primaryResult.message} Резервный шлюз ${
+        backupResult.ok
+          ? 'доступен — команды продолжат работать через него.'
+          : `недоступен: ${backupResult.message}`
+      }`,
+    };
+  }
+
+  return primaryResult;
 }
 
 /* ===== Вспомогательные функции ===== */
