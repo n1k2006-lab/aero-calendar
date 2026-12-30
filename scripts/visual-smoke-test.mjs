@@ -373,8 +373,8 @@ check(
   String((seasonsCss.match(/radial-gradient\((\d+(?:\.\d+)?)px \1px at/g) || []).length),
 );
 check(
-  'seasons.css: звёзды видны ночью (0.95) и приглушены на закате (0.35)',
-  /html\[data-day-phase='night'\] \.day-phase-stars\s*\{[^}]*opacity: 0\.95/.test(seasonsCss)
+  'seasons.css: звёзды видны ночью в полную силу (1) и приглушены на закате (0.35)',
+  /html\[data-day-phase='night'\] \.day-phase-stars\s*\{[^}]*opacity: 1;/.test(seasonsCss)
     && /html\[data-day-phase='dusk'\] \.day-phase-stars\s*\{[^}]*opacity: 0\.35/.test(seasonsCss),
 );
 check('seasons.css: медленное мерцание', seasonsCss.includes('@keyframes aeroStarsTwinkle'));
@@ -515,10 +515,10 @@ check(
   })(),
 );
 check(
-  'aero.css: карточки — переменные стекла (--glass-card-top) + blur(var(--glass-blur))',
+  'aero.css: карточки — переменные стекла (--glass-card-top) + var(--glass-backdrop)',
   /\.aero-panel,[\s\S]{0,400}background: linear-gradient\([^}]*var\(--glass-card-top, rgba\(255, 255, 255, 0\.34\)\)/
     .test(aeroCss)
-    && /\.aero-panel,[\s\S]{0,900}backdrop-filter: blur\(var\(--glass-blur, 8px\)\) saturate\(1\.35\)/
+    && /\.aero-panel,[\s\S]{0,900}backdrop-filter: var\(--glass-backdrop, blur\(var\(--glass-blur, 8px\)\) saturate\(1\.35\)\)/
       .test(aeroCss),
 );
 check(
@@ -1042,8 +1042,10 @@ check(
 );
 check('seasons.css: airy-ночь — прозрачная сапфировая (0.56)', seasonsCss.includes('rgba(4, 16, 44, 0.56) 56%'));
 check(
-  'seasons.css: dark-ночь остаётся глубокой (0.78)',
-  seasonsCss.includes("html[data-glass-theme='dark'][data-day-phase='night']") && seasonsCss.includes('rgba(5, 14, 36, 0.78) 58%'),
+  'seasons.css: dark-ночь — полуночный сапфир 0.56, а не плоский чёрный',
+  seasonsCss.includes("html[data-glass-theme='dark'][data-day-phase='night']")
+    && seasonsCss.includes('rgba(8, 28, 66, 0.56) 58%')
+    && !seasonsCss.includes('rgba(5, 14, 36, 0.78) 58%'),
 );
 check(
   'seasons.css: airy-фазы dawn/day/dusk переопределены',
@@ -1111,20 +1113,43 @@ const darkDense = glass.computeGlassCssVars(0, 'dark');
 const darkClear = glass.computeGlassCssVars(100, 'dark');
 
 check(
-  'airy: 60% — хрустальный баланс (card-top ≈ 0.178, blur 8px)',
-  airyCrystal['--glass-card-top'] === 'rgba(255, 255, 255, 0.178)'
-    && airyCrystal['--glass-blur'] === '8px',
+  'airy: 60% — классический мягкий Aero (card-top ≈ 0.154, blur 6px)',
+  airyCrystal['--glass-card-top'] === 'rgba(255, 255, 255, 0.154)'
+    && airyCrystal['--glass-blur'] === '6px',
   JSON.stringify({ top: airyCrystal['--glass-card-top'], blur: airyCrystal['--glass-blur'] }),
 );
 check(
-  'airy: 0% плотнее 100% (card-top 0.34 → 0.07)',
-  alphaOf(airyDense['--glass-card-top']) === 0.34 && alphaOf(airyClear['--glass-card-top']) === 0.07,
+  'airy: 0% плотнее 100% (card-top 0.34 → 0.03)',
+  alphaOf(airyDense['--glass-card-top']) === 0.34 && alphaOf(airyClear['--glass-card-top']) === 0.03,
   `${airyDense['--glass-card-top']} / ${airyClear['--glass-card-top']}`,
 );
 check(
-  'airy: blur на 0% больше, чем на 100% (14px → 4px)',
-  airyDense['--glass-blur'] === '14px' && airyClear['--glass-blur'] === '4px',
-  `${airyDense['--glass-blur']} / ${airyClear['--glass-blur']}`,
+  'airy: blur уходит в 0px (14px → 0px), 85% → 2px',
+  airyDense['--glass-blur'] === '14px'
+    && airyClear['--glass-blur'] === '0px'
+    && glass.computeGlassCssVars(85, 'airy')['--glass-blur'] === '2px',
+  `${airyDense['--glass-blur']} → ${airyClear['--glass-blur']}`,
+);
+check(
+  'airy 100%: настоящий хрусталь — все слои карточки ≤ 0.06',
+  ['--glass-card-top', '--glass-card-mid', '--glass-card-bottom', '--glass-subcard-bg']
+    .every((name) => alphaOf(airyClear[name]) <= 0.06),
+  ['--glass-card-top', '--glass-card-mid', '--glass-card-bottom', '--glass-subcard-bg']
+    .map((name) => `${name}=${alphaOf(airyClear[name])}`)
+    .join(', '),
+);
+check(
+  'airy 100%: backdrop-filter снят целиком (none), saturate вернулся к 1.00',
+  airyClear['--glass-backdrop'] === 'none'
+    && airyClear['--glass-saturate'] === '1.00'
+    && airyDense['--glass-backdrop'] === 'blur(14px) saturate(1.35)',
+  `${airyClear['--glass-backdrop']} / ${airyClear['--glass-saturate']}`,
+);
+check(
+  'airy 100%: статичный блик приглушён (--glass-glare-opacity < 0.5)',
+  Number(airyClear['--glass-glare-opacity']) < 0.5
+    && Number(airyDense['--glass-glare-opacity']) === 1,
+  `${airyDense['--glass-glare-opacity']} → ${airyClear['--glass-glare-opacity']}`,
 );
 check(
   'airy: подложка и док прозрачнее на 100%, чем на 0%',
@@ -1138,12 +1163,21 @@ check(
   airyClear['--glass-border-color'],
 );
 check(
-  'dark: 0% плотнее 100% (card-top 0.72 → 0.16), blur 14px → 4px',
-  alphaOf(darkDense['--glass-card-top']) === 0.72
-    && alphaOf(darkClear['--glass-card-top']) === 0.16
+  'dark: 0% плотнее 100% (card-top 0.74 → 0.04), blur 14px → 0px',
+  alphaOf(darkDense['--glass-card-top']) === 0.74
+    && alphaOf(darkClear['--glass-card-top']) === 0.04
     && darkDense['--glass-blur'] === '14px'
-    && darkClear['--glass-blur'] === '4px',
+    && darkClear['--glass-blur'] === '0px',
   `${darkDense['--glass-card-top']} / ${darkClear['--glass-card-top']}`,
+);
+check(
+  'dark 100%: настоящий хрусталь — все слои карточки ≤ 0.06, backdrop снят',
+  ['--glass-card-top', '--glass-card-mid', '--glass-card-bottom', '--glass-subcard-bg']
+    .every((name) => alphaOf(darkClear[name]) <= 0.06)
+    && darkClear['--glass-backdrop'] === 'none',
+  ['--glass-card-top', '--glass-card-mid', '--glass-card-bottom', '--glass-subcard-bg']
+    .map((name) => `${name}=${alphaOf(darkClear[name])}`)
+    .join(', '),
 );
 check(
   'dark: подложка и док прозрачнее на 100%, чем на 0%',
@@ -1152,7 +1186,7 @@ check(
   `${darkDense['--glass-dock-bg']} / ${darkClear['--glass-dock-bg']}`,
 );
 check(
-  'computeGlassCssVars: все 7 переменных на месте',
+  'computeGlassCssVars: все переменные стекла на месте (blur, saturate, backdrop, glare)',
   glass.GLASS_CSS_VARS.every((name) => typeof airyCrystal[name] === 'string')
     && glass.GLASS_CSS_VARS.every((name) => typeof darkClear[name] === 'string'),
   glass.GLASS_CSS_VARS.join(', '),
@@ -1162,14 +1196,19 @@ check(
 check(
   'applyGlassTransparency пишет переменные в document.documentElement.style',
   glass.applyGlassTransparency(100, 'airy') === true
-    && phaseStyle['--glass-card-top'] === 'rgba(255, 255, 255, 0.070)'
-    && phaseStyle['--glass-blur'] === '4px',
-  JSON.stringify({ top: phaseStyle['--glass-card-top'], blur: phaseStyle['--glass-blur'] }),
+    && phaseStyle['--glass-card-top'] === 'rgba(255, 255, 255, 0.030)'
+    && phaseStyle['--glass-blur'] === '0px'
+    && phaseStyle['--glass-backdrop'] === 'none',
+  JSON.stringify({
+    top: phaseStyle['--glass-card-top'],
+    blur: phaseStyle['--glass-blur'],
+    backdrop: phaseStyle['--glass-backdrop'],
+  }),
 );
 glass.applyGlassTransparency(20, 'dark');
 check(
   'applyGlassTransparency переключает палитру на dark',
-  phaseStyle['--glass-card-top'] === 'rgba(16, 36, 58, 0.608)',
+  phaseStyle['--glass-card-top'] === 'rgba(16, 36, 58, 0.600)',
   String(phaseStyle['--glass-card-top']),
 );
 check(
@@ -1201,8 +1240,14 @@ check(
 );
 check(
   'aero.css: --glass-card-top объявлена в :root и используется карточками',
-  aeroCss.includes('--glass-card-top: rgba(255, 255, 255, 0.178)')
+  aeroCss.includes('--glass-card-top: rgba(255, 255, 255, 0.154)')
     && aeroCss.includes('var(--glass-card-top'),
+);
+check(
+  'aero.css: :root задаёт --glass-backdrop, --glass-saturate и --glass-glare-opacity',
+  aeroCss.includes('--glass-backdrop: blur(6px) saturate(1.14)')
+    && aeroCss.includes('--glass-saturate: 1.14')
+    && aeroCss.includes('--glass-glare-opacity: 0.67'),
 );
 check(
   'aero.css: .aero-subcard БЕЗ backdrop-filter (тонкое стекло без вложенного размытия)',
@@ -1243,6 +1288,49 @@ check(
 check(
   'state.js: setVisualSettings поддерживает glassTransparency',
   stateSource.includes('glassTransparency') && stateSource.includes('normalizeGlassTransparency'),
+);
+
+/* ===== Тест 10: живой ночной фон и полный уход заливки на 100% ===== */
+
+console.log('\nТест 10 — ночной фон за стеклом, снег и читаемость на 100% прозрачности');
+
+check(
+  'seasons.css: dark+night — сапфир вместо чёрного (0.64/0.56/0.62)',
+  /html\[data-glass-theme='dark'\]\[data-day-phase='night'\] \.seasons-backdrop::before\s*\{[\s\S]{0,320}rgba\(6, 22, 56, 0\.64\) 0%[\s\S]{0,200}rgba\(8, 28, 66, 0\.56\) 58%[\s\S]{0,200}rgba\(4, 14, 38, 0\.62\) 100%/
+    .test(seasonsCss),
+);
+check(
+  'seasons.css: ночь звёзд — полная яркость слоя и мерцание от 0.68',
+  seasonsCss.includes('@keyframes aeroStarsTwinkle')
+    && /@keyframes aeroStarsTwinkle\s*\{\s*from\s*\{\s*opacity: 0\.68/.test(seasonsCss),
+);
+check(
+  'seasons.js: снежинки +25% альфы (SNOW_ALPHA_BOOST = 1.25)',
+  readText('src/js/seasons.js').includes('export const SNOW_ALPHA_BOOST = 1.25')
+    && readText('src/js/seasons.js').includes('randomBetween(0.35, 0.85) * SNOW_ALPHA_BOOST'),
+);
+check(
+  'seasons.js: ореол снежинок плотнее (shadowBlur 8, 0.55)',
+  readText('src/js/seasons.js').includes("ctx.shadowBlur = 8;")
+    && readText('src/js/seasons.js').includes('rgba(210, 240, 255, 0.55)'),
+);
+check(
+  'aero.css: тёмное стекло — контрастная тень цифр и заголовков',
+  aeroCss.includes('text-shadow: 0 1px 3px rgba(2, 8, 20, 0.78), 0 0 2px rgba(2, 8, 20, 0.55)')
+    && aeroCss.includes('html[data-glass-theme=\'dark\'] .cal-day__num'),
+);
+check(
+  'aero.css: hover ячеек и карточек, контейнер ввода и блоки Настроек читают --glass-*',
+  ['.cal-day:hover', '.event-item:hover', '.ai-preset:hover', '.ai-composer', '.settings-advanced']
+    .every((selector) => {
+      const block = aeroCss.match(new RegExp(`${selector.replace('.', '\\.')}\\s*\\{[^}]*\\}`))?.[0] ?? '';
+      return block.includes('var(--glass-subcard-bg');
+    }),
+);
+check(
+  'aero.css: ни .cal-day, ни .aero-input не держат плотной заливки вне переменных',
+  !/\.cal-day\s*\{[^}]*background: linear-gradient/.test(aeroCss)
+    && /\.aero-input\s*\{[^}]*background: var\(--glass-subcard-bg/.test(aeroCss),
 );
 
 /* ===== Итог ===== */

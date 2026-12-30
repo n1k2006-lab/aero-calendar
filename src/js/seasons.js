@@ -33,6 +33,12 @@ const SWITCH_OPTIONS = ['auto', ...SEASON_ORDER];
 let currentSeason = 'winter';
 let currentWeatherEffect = 'clear';
 
+/**
+ * +25% к альфе снежинок погодного слоя: при прозрачности стекла 80–100%
+ * снег идёт прямо за сеткой календаря и должен быть отчётливо виден.
+ */
+export const SNOW_ALPHA_BOOST = 1.25;
+
 /** Сезон по текущему месяцу (декабрь–февраль — зима и т. д.). */
 export function detectSeason(date = new Date()) {
   return MONTH_SEASONS[date.getMonth()];
@@ -532,7 +538,9 @@ function rebuildWeatherParticles() {
         speed: randomBetween(22, 58),
         sway: randomBetween(8, 26),
         phase: Math.random() * Math.PI * 2,
-        alpha: randomBetween(0.35, 0.85),
+        // +25% к альфе: при прозрачности стекла 80–100% снежинки должны быть
+        // отчётливо видны прямо за сеткой календаря и карточками Настроек
+        alpha: Math.min(1, randomBetween(0.35, 0.85) * SNOW_ALPHA_BOOST),
       });
     }
   }
@@ -596,8 +604,9 @@ function drawWeatherParticles() {
 
   if (particleCanvas.snowFlakes.length) {
     ctx.save();
-    ctx.shadowBlur = 6;
-    ctx.shadowColor = 'rgba(210, 240, 255, 0.45)';
+    // Чуть плотнее ореол: снежинки остаются чёткими на светлом и на ночном фоне
+    ctx.shadowBlur = 8;
+    ctx.shadowColor = 'rgba(210, 240, 255, 0.55)';
     particleCanvas.snowFlakes.forEach((flake) => {
       ctx.fillStyle = `rgba(255, 255, 255, ${flake.alpha})`;
       ctx.beginPath();

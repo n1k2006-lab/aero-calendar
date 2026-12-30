@@ -370,13 +370,16 @@ html[data-glass-theme='airy'][data-day-phase='night'] .seasons-backdrop::before 
   opacity: 1;
 }
 
-/* «Тёмное стекло»: ночь глубже (0.78), как и было */
+/* «Тёмное стекло + Ночь»: глубокий полуночный сапфир вместо плоского чёрного.
+   Затемнение смягчено (0.78 → 0.56), поэтому сквозь него продолжает мягко
+   светиться бирюзовая дуга северного сияния (зима) и оттенок другого сезона,
+   а прозрачность стекла 80–100% отчётливо читается. */
 html[data-glass-theme='dark'][data-day-phase='night'] .seasons-backdrop::before {
   background: linear-gradient(
     180deg,
-    rgba(3, 9, 24, 0.84) 0%,
-    rgba(5, 14, 36, 0.78) 58%,
-    rgba(3, 8, 22, 0.86) 100%
+    rgba(6, 22, 56, 0.64) 0%,
+    rgba(8, 28, 66, 0.56) 58%,
+    rgba(4, 14, 38, 0.62) 100%
   );
   opacity: 1;
 }
@@ -399,8 +402,10 @@ html[data-glass-theme='dark'][data-day-phase='night'] .seasons-backdrop::before 
   transition: opacity 0.45s ease, visibility 0s linear 0.45s;
 }
 
+/* Ночью звёзды горят в полную силу: при 80–100% прозрачности стекла они
+   проходят прямо за сеткой календаря и блоками Настроек */
 html[data-day-phase='night'] .day-phase-stars {
-  opacity: 0.95;
+  opacity: 1;
   visibility: visible;
   transition: opacity 0.45s ease;
 }
@@ -455,7 +460,7 @@ html[data-day-phase='dusk'] .day-phase-stars {
 
 @keyframes aeroStarsTwinkle {
   from {
-    opacity: 0.55;
+    opacity: 0.68;
   }
   to {
     opacity: 1;
@@ -470,6 +475,6 @@ html[data-day-phase='dusk'] .day-phase-stars {
 
   .day-phase-stars::before {
     animation: none;
-    opacity: 0.85;
+    opacity: 0.95;
   }
 }

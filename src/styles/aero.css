@@ -38,13 +38,19 @@
      ещё не успел отработать, карточка всё равно выглядит как настоящее стекло,
      а не как матовая плита. Никаких @property-анимаций: значения статичны,
      пересоздание текстур размытия в Android WebView не провоцируется. */
-  --glass-card-top: rgba(255, 255, 255, 0.178);
-  --glass-card-mid: rgba(210, 238, 255, 0.104);
-  --glass-card-bottom: rgba(12, 42, 78, 0.142);
-  --glass-subcard-bg: rgba(255, 255, 255, 0.110);
-  --glass-border-color: rgba(255, 255, 255, 0.408);
-  --glass-blur: 8px;
-  --glass-dock-bg: rgba(20, 56, 94, 0.336);
+  --glass-card-top: rgba(255, 255, 255, 0.154);
+  --glass-card-mid: rgba(210, 238, 255, 0.086);
+  --glass-card-bottom: rgba(12, 42, 78, 0.124);
+  --glass-subcard-bg: rgba(255, 255, 255, 0.089);
+  --glass-border-color: rgba(255, 255, 255, 0.420);
+  --glass-blur: 6px;
+  /* blur + saturate одной строкой: на 100% прозрачности glass.js пишет сюда
+     none — без размытия и без «молочной» плёнки saturate() */
+  --glass-saturate: 1.14;
+  --glass-backdrop: blur(6px) saturate(1.14);
+  /* Статичный блик ::before приглушается вместе с ростом прозрачности */
+  --glass-glare-opacity: 0.67;
+  --glass-dock-bg: rgba(20, 56, 94, 0.276);
 
   /* ===== «Живое стекло» (Часть 2) =====
      gyro-glass.js пишет ТОЛЬКО два смещения в пикселях (панели ±44px, сфера
@@ -193,16 +199,18 @@ svg {
   overflow: hidden;
   border-radius: var(--aero-radius);
   /* Настоящее прозрачное Aero Glass: альфа и сила размытия приходят из
-     переменных стекла (glass.js). При 60% верх ≈ 0.178, blur 8px — сквозь
-     карточку видны сезонный градиент, сияние фаз суток и падающий снег. */
+     переменных стекла (glass.js). При 60% верх ≈ 0.154, blur 6px, при 100% —
+     плёнка 0.03 и blur 0px: звёзды и снег видны сквозь карточку идеально чётко. */
   background: linear-gradient(
     180deg,
     var(--glass-card-top, rgba(255, 255, 255, 0.34)) 0%,
     var(--glass-card-mid, rgba(210, 238, 255, 0.20)) 52%,
     var(--glass-card-bottom, rgba(12, 42, 78, 0.28)) 100%
   );
-  backdrop-filter: blur(var(--glass-blur, 8px)) saturate(1.35);
-  -webkit-backdrop-filter: blur(var(--glass-blur, 8px)) saturate(1.35);
+  /* На 100% прозрачности glass.js пишет в --glass-backdrop none: ни blur,
+     ни saturate() не оставляют «молочной» плёнки поверх фона и <canvas> */
+  backdrop-filter: var(--glass-backdrop, blur(var(--glass-blur, 8px)) saturate(1.35));
+  -webkit-backdrop-filter: var(--glass-backdrop, blur(var(--glass-blur, 8px)) saturate(1.35));
   border: 1px solid var(--glass-border-color, rgba(255, 255, 255, 0.48));
   /* Верхняя грань всегда светлее: тонкий стеклянный блик остаётся виден даже
      на максимальной прозрачности */
@@ -598,7 +606,9 @@ html[data-live-glass='off'] .aero-subcard::before {
 }
 
 .cal-day:hover {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.08));
+  /* Hover тоже идёт через переменную стекла: на 90–100% прозрачности ячейка
+     не забеливается статичным градиентом, а лишь подсвечивает грань */
+  background: var(--glass-subcard-bg, rgba(255, 255, 255, 0.18));
   border-color: rgba(255, 255, 255, 0.3);
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.4);
   transform: translateY(-1px);
@@ -1768,7 +1778,7 @@ select.aero-input option {
   gap: 5px;
   padding: 10px 4px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.09);
+  background: var(--glass-subcard-bg, rgba(255, 255, 255, 0.09));
   border-top: 1px solid rgba(255, 255, 255, 0.28);
   border-left: 1px solid rgba(255, 255, 255, 0.1);
   border-right: 1px solid rgba(255, 255, 255, 0.1);
@@ -2258,7 +2268,7 @@ select.aero-input option {
 }
 
 .event-item:hover {
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24), rgba(255, 255, 255, 0.1));
+  background: var(--glass-subcard-bg, rgba(255, 255, 255, 0.2));
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.34);
 }
 
@@ -2489,7 +2499,8 @@ select.aero-input option {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.48), 0 8px 20px rgba(0, 0, 0, 0.22);
 }
 
-/* Поле ввода */
+/* Поле ввода: контейнер тоже прозрачный через переменную стекла —
+   на 100% прозрачности он не превращается в тёмную плашку поверх панели */
 .ai-composer {
   display: flex;
   flex-direction: column;
@@ -2497,7 +2508,7 @@ select.aero-input option {
   min-width: 0;
   padding: 12px;
   border-radius: 20px;
-  background: rgba(8, 18, 28, 0.3);
+  background: var(--glass-subcard-bg, rgba(8, 18, 28, 0.3));
   border-top: 1px solid rgba(255, 255, 255, 0.3);
   border-left: 1px solid rgba(255, 255, 255, 0.16);
   border-right: 1px solid rgba(255, 255, 255, 0.16);
@@ -2571,9 +2582,11 @@ select.aero-input option {
   color: var(--aero-accent);
 }
 
+/* Блок «Расширенные настройки ИИ»: тонкое стекло из переменной, без своей
+   плотной заливки — иначе на 100% прозрачности он остаётся серой плашкой */
 .settings-advanced {
   border-radius: 16px;
-  background: rgba(255, 255, 255, 0.07);
+  background: var(--glass-subcard-bg, rgba(255, 255, 255, 0.07));
   border-top: 1px solid rgba(255, 255, 255, 0.22);
   border-left: 1px solid rgba(255, 255, 255, 0.1);
   border-right: 1px solid rgba(255, 255, 255, 0.1);
@@ -2659,7 +2672,8 @@ select.aero-input option {
 }
 
 .ai-preset:hover {
-  background: rgba(255, 255, 255, 0.18);
+  background: var(--glass-subcard-bg, rgba(255, 255, 255, 0.18));
+  border-color: rgba(255, 255, 255, 0.34);
 }
 
 .ai-preset:active {
@@ -3115,8 +3129,8 @@ body.has-voice {
   background:
     radial-gradient(122% 122% at 50% 6%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.28) 36%, rgba(255, 255, 255, 0.08) 64%, rgba(255, 255, 255, 0.18) 100%),
     rgba(255, 255, 255, 0.16);
-  backdrop-filter: blur(var(--glass-blur, 8px)) saturate(1.35);
-  -webkit-backdrop-filter: blur(var(--glass-blur, 8px)) saturate(1.35);
+  backdrop-filter: var(--glass-backdrop, blur(var(--glass-blur, 8px)) saturate(1.35));
+  -webkit-backdrop-filter: var(--glass-backdrop, blur(var(--glass-blur, 8px)) saturate(1.35));
   border: 1px solid var(--glass-border-color, rgba(255, 255, 255, 0.45));
   box-shadow:
     0 12px 32px rgba(0, 0, 0, 0.25),
@@ -3411,7 +3425,7 @@ html[data-live-glass='off'] .dock__orb-glass::after {
   gap: 12px;
   padding: 10px 12px;
   border-radius: 16px;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.14), rgba(255, 255, 255, 0.05));
+  background: var(--glass-subcard-bg, rgba(255, 255, 255, 0.14));
   border-top: 1px solid rgba(255, 255, 255, 0.36);
   border-left: 1px solid rgba(255, 255, 255, 0.14);
   border-right: 1px solid rgba(255, 255, 255, 0.14);
@@ -3594,7 +3608,7 @@ html[data-live-glass='off'] .dock__orb-glass::after {
   gap: 8px;
   padding: 6px 8px 6px 10px;
   border-radius: 12px;
-  background: rgba(0, 0, 0, 0.16);
+  background: var(--glass-subcard-bg, rgba(0, 0, 0, 0.16));
   border-top: 1px solid rgba(255, 255, 255, 0.14);
   border-left: 1px solid rgba(255, 255, 255, 0.06);
   border-right: 1px solid rgba(255, 255, 255, 0.06);
@@ -4554,8 +4568,8 @@ html[data-glass-theme='airy'] .weather-card {
     var(--glass-card-mid, rgba(210, 238, 255, 0.20)) 52%,
     var(--glass-card-bottom, rgba(12, 42, 78, 0.28)) 100%
   );
-  backdrop-filter: blur(var(--glass-blur, 8px)) saturate(1.35);
-  -webkit-backdrop-filter: blur(var(--glass-blur, 8px)) saturate(1.35);
+  backdrop-filter: var(--glass-backdrop, blur(var(--glass-blur, 8px)) saturate(1.35));
+  -webkit-backdrop-filter: var(--glass-backdrop, blur(var(--glass-blur, 8px)) saturate(1.35));
   border: 1px solid var(--glass-border-color, rgba(255, 255, 255, 0.48));
   border-top-color: rgba(255, 255, 255, 0.62);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.58), 0 12px 32px rgba(6, 32, 64, 0.22);
@@ -4711,8 +4725,8 @@ html[data-glass-theme='dark'] .weather-card {
     var(--glass-card-mid, rgba(12, 28, 46, 0.68)) 52%,
     var(--glass-card-bottom, rgba(8, 20, 36, 0.78)) 100%
   );
-  backdrop-filter: blur(var(--glass-blur, 8px)) saturate(1.35);
-  -webkit-backdrop-filter: blur(var(--glass-blur, 8px)) saturate(1.35);
+  backdrop-filter: var(--glass-backdrop, blur(var(--glass-blur, 8px)) saturate(1.35));
+  -webkit-backdrop-filter: var(--glass-backdrop, blur(var(--glass-blur, 8px)) saturate(1.35));
   border: 1px solid var(--glass-border-color, rgba(190, 228, 255, 0.28));
   border-top-color: rgba(255, 255, 255, 0.42);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 12px 32px rgba(0, 0, 0, 0.34);
@@ -4747,6 +4761,37 @@ html[data-glass-theme='dark'] .empty-state,
 html[data-glass-theme='dark'] .brand__clock {
   background: var(--glass-subcard-bg, rgba(8, 22, 38, 0.42));
   border-color: rgba(255, 255, 255, 0.12);
+}
+
+/* Читаемость текста «Тёмного стекла» на 80–100% прозрачности: подложка почти
+   исчезает, поэтому цифры календаря и заголовки получают плотную тень —
+   на ночном небе, рассвете и зимнем сиянии текст читается без напряжения. */
+html[data-glass-theme='dark'] .panel-block__title,
+html[data-glass-theme='dark'] .calendar-title,
+html[data-glass-theme='dark'] .day-panel__date,
+html[data-glass-theme='dark'] .event-item__title,
+html[data-glass-theme='dark'] .weather-card__status,
+html[data-glass-theme='dark'] .hero-card__weekday,
+html[data-glass-theme='dark'] .brand__title,
+html[data-glass-theme='dark'] .brand__clock,
+html[data-glass-theme='dark'] .settings-clock__title,
+html[data-glass-theme='dark'] .cal-day__num,
+html[data-glass-theme='dark'] .alarm-item__label,
+html[data-glass-theme='dark'] .alarm-item__time {
+  text-shadow: 0 1px 3px rgba(2, 8, 20, 0.78), 0 0 2px rgba(2, 8, 20, 0.55);
+}
+
+html[data-glass-theme='dark'] .panel-block__kicker,
+html[data-glass-theme='dark'] .field__label,
+html[data-glass-theme='dark'] .hero-card__month,
+html[data-glass-theme='dark'] .hero-card__events,
+html[data-glass-theme='dark'] .weather-card__label,
+html[data-glass-theme='dark'] .weather-card__hint,
+html[data-glass-theme='dark'] .calendar-weekday,
+html[data-glass-theme='dark'] .settings-note,
+html[data-glass-theme='dark'] .event-item__notes,
+html[data-glass-theme='dark'] .day-panel__meta {
+  text-shadow: 0 1px 2px rgba(2, 8, 20, 0.7);
 }
 
 html[data-glass-theme='dark'] .season-switch {
@@ -4790,7 +4835,7 @@ html[data-glass-theme='dark'] .app-shell::before {
   margin-bottom: 4px;
   padding: 5px;
   border-radius: var(--aero-radius-pill);
-  background: rgba(8, 18, 28, 0.28);
+  background: var(--glass-subcard-bg, rgba(8, 18, 28, 0.28));
   border-top: 1px solid rgba(255, 255, 255, 0.26);
   border-left: 1px solid rgba(255, 255, 255, 0.14);
   border-right: 1px solid rgba(255, 255, 255, 0.14);
@@ -4856,7 +4901,7 @@ html[data-glass-theme='dark'] .app-shell::before {
 
 /* Тёмное стекло: контейнер глубже, активный сегмент — подсвеченный тёмный хрусталь */
 html[data-glass-theme='dark'] .glass-theme-switch {
-  background: rgba(4, 12, 22, 0.46);
+  background: var(--glass-subcard-bg, rgba(4, 12, 22, 0.46));
   border-top-color: rgba(255, 255, 255, 0.18);
   box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.45);
 }

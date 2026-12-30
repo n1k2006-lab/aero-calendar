@@ -15,8 +15,10 @@
  *    смена стиля, старт приложения);
  *  - движение блика остаётся строго на transform: translate3d(...) в gyro-glass.js.
  *
- * Контракт: 0 — плотное матовое стекло, 60 — хрустальный баланс по умолчанию,
- * 100 — максимальная прозрачность (почти невидимая подложка).
+ * Контракт: 0 — плотное матовое стекло (blur 14px), 60 — классический мягкий
+ * Aero (blur 6px), 80–100 — настоящий хрусталь: размытие уходит в 0px,
+ * заливка — в тончайшую плёнку, остаются только чёткая глянцевая грань и
+ * читаемый текст с тенью.
  *
  * Модуль безопасен в Node-тестах: без document.documentElement
  * applyGlassTransparency() просто вернёт false.
@@ -46,6 +48,9 @@ export const GLASS_CSS_VARS = [
   '--glass-subcard-bg',
   '--glass-border-color',
   '--glass-blur',
+  '--glass-saturate',
+  '--glass-backdrop',
+  '--glass-glare-opacity',
   '--glass-dock-bg',
 ];
 
@@ -77,8 +82,14 @@ export function formatGlassTransparencyBadge(value) {
  * Чистый расчёт CSS-переменных стекла.
  *
  * t = 0    → плотная матовая подложка и максимальный blur (14px);
- * t = 0.6  → хрустальный баланс: card-top ≈ 0.178, blur 8px;
- * t = 1    → почти невидимая подложка и лёгкий blur 4px (виден фон и снег).
+ * t = 0.6  → классический мягкий Aero: card-top ≈ 0.154, blur 6px;
+ * t = 0.85 → почти кристалл: blur 2px, подложка тоньше 0.08;
+ * t = 1    → НАСТОЯЩЕЕ чистое стекло: blur 0px, подложка ≤ 0.05, поэтому
+ *            звёзды, сияние фаз и снег видны сквозь карточку идеально чётко.
+ *
+ * Когда blur доходит до 0px, backdrop-filter целиком снимается
+ * (--glass-backdrop: none) и saturate() уходит в 1: иначе «нулевое» размытие
+ * всё равно оставляло бы молочную плёнку и лишний слой композита в WebView.
  *
  * Стеклянная грань (--glass-border-color) остаётся чёткой даже на 100%:
  * иначе карточка «растворяется» и края перестают читаться.
@@ -89,30 +100,45 @@ export function formatGlassTransparencyBadge(value) {
  */
 export function computeGlassCssVars(transparency, glassTheme = 'airy') {
   const t = Math.max(0, Math.min(100, Number(transparency) || 0)) / 100;
-  const blur = `${Math.round(14 - t * 10)}px`;
+
+  // Размытие линейно уходит в ноль: 14px → 6px (60%) → 2px (85%) → 0px (100%)
+  const blurPx = Math.max(0, Math.round(14 * (1 - t)));
+  const blur = `${blurPx}px`;
+  // Насыщенность тоже возвращается к 1.00: без этого стекло «мылит» цвет фона
+  const saturate = (1 + 0.35 * (1 - t)).toFixed(2);
+  // На 0px blur фильтр не нужен вовсе — снимаем его целиком, без плёнки
+  const backdrop = blurPx === 0 ? 'none' : `blur(${blur}) saturate(${saturate})`;
+  // Статичный блик ::before / ::after приглушается, чтобы не забеливать стекло
+  const glare = (1 - 0.55 * t).toFixed(3);
+  const common = {
+    '--glass-blur': blur,
+    '--glass-saturate': saturate,
+    '--glass-backdrop': backdrop,
+    '--glass-glare-opacity': glare,
+  };
 
   // «Тёмное стекло»: глубокие сине-чёрные панели с холодной гранью
   if (glassTheme === 'dark') {
     return {
-      '--glass-card-top': `rgba(16, 36, 58, ${(0.72 - t * 0.56).toFixed(3)})`,
-      '--glass-card-mid': `rgba(12, 28, 46, ${(0.68 - t * 0.54).toFixed(3)})`,
-      '--glass-card-bottom': `rgba(8, 20, 36, ${(0.78 - t * 0.58).toFixed(3)})`,
-      '--glass-subcard-bg': `rgba(8, 22, 38, ${(0.42 - t * 0.32).toFixed(3)})`,
-      '--glass-border-color': `rgba(190, 228, 255, ${(0.28 - t * 0.06).toFixed(3)})`,
-      '--glass-blur': blur,
-      '--glass-dock-bg': `rgba(10, 24, 42, ${(0.76 - t * 0.38).toFixed(3)})`,
+      '--glass-card-top': `rgba(16, 36, 58, ${(0.74 * (1 - t) + 0.04 * t).toFixed(3)})`,
+      '--glass-card-mid': `rgba(12, 28, 46, ${(0.68 * (1 - t) + 0.02 * t).toFixed(3)})`,
+      '--glass-card-bottom': `rgba(8, 20, 36, ${(0.78 * (1 - t) + 0.05 * t).toFixed(3)})`,
+      '--glass-subcard-bg': `rgba(8, 22, 38, ${(0.42 * (1 - t) + 0.02 * t).toFixed(3)})`,
+      '--glass-border-color': `rgba(190, 228, 255, ${(0.30 - t * 0.04).toFixed(3)})`,
+      '--glass-dock-bg': `rgba(10, 24, 42, ${(0.76 * (1 - t) + 0.18 * t).toFixed(3)})`,
+      ...common,
     };
   }
 
   // «Воздушное Aero» (по умолчанию): настоящее прозрачное Windows-стекло
   return {
-    '--glass-card-top': `rgba(255, 255, 255, ${(0.34 - t * 0.27).toFixed(3)})`,
-    '--glass-card-mid': `rgba(210, 238, 255, ${(0.20 - t * 0.16).toFixed(3)})`,
-    '--glass-card-bottom': `rgba(12, 42, 78, ${(0.28 - t * 0.23).toFixed(3)})`,
-    '--glass-subcard-bg': `rgba(255, 255, 255, ${(0.20 - t * 0.15).toFixed(3)})`,
-    '--glass-border-color': `rgba(255, 255, 255, ${(0.48 - t * 0.12).toFixed(3)})`,
-    '--glass-blur': blur,
-    '--glass-dock-bg': `rgba(20, 56, 94, ${(0.48 - t * 0.24).toFixed(3)})`,
+    '--glass-card-top': `rgba(255, 255, 255, ${(0.34 * (1 - t) + 0.03 * t).toFixed(3)})`,
+    '--glass-card-mid': `rgba(210, 238, 255, ${(0.20 * (1 - t) + 0.01 * t).toFixed(3)})`,
+    '--glass-card-bottom': `rgba(12, 42, 78, ${(0.28 * (1 - t) + 0.02 * t).toFixed(3)})`,
+    '--glass-subcard-bg': `rgba(255, 255, 255, ${(0.20 * (1 - t) + 0.015 * t).toFixed(3)})`,
+    '--glass-border-color': `rgba(255, 255, 255, ${(0.48 - t * 0.10).toFixed(3)})`,
+    '--glass-dock-bg': `rgba(20, 56, 94, ${(0.48 * (1 - t) + 0.14 * t).toFixed(3)})`,
+    ...common,
   };
 }
 
