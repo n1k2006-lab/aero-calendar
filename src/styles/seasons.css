@@ -4,40 +4,93 @@
    Слои .season-layer переключаются через opacity (плавный переход).
    ========================================================= */
 
-/* ===== Зима: ледяные синие тона ===== */
-.season-layer[data-season-layer='winter'] {
+/* =========================================================
+   Две выверенные палитры каждого сезона:
+     html[data-glass-theme='airy'] — яркая воздушная (по умолчанию);
+     html[data-glass-theme='dark'] — глубокая атмосферная.
+   Внутри каждой палитры — характерное верхнее световое пятно:
+   северное сияние зимой, сакуровый отсвет весной, солнечное
+   гало летом и медовое свечение у горизонта осенью.
+   ========================================================= */
+
+/* ===== Зима: кристальный мороз и северное сияние =====
+   airy — сочное арктическое небо + бирюзово-изумрудная дуга сияния в верхней трети */
+html[data-glass-theme='airy'] .season-layer[data-season-layer='winter'],
+html:not([data-glass-theme='dark']) .season-layer[data-season-layer='winter'] {
   background:
-    radial-gradient(900px 620px at 12% 2%, rgba(160, 214, 255, 0.5), transparent 62%),
-    radial-gradient(720px 540px at 88% 8%, rgba(178, 158, 255, 0.32), transparent 60%),
-    radial-gradient(1000px 720px at 50% 108%, rgba(74, 186, 226, 0.38), transparent 70%),
-    linear-gradient(164deg, #081422 0%, #0e2a41 34%, #17506f 68%, #6fb3d6 100%);
+    radial-gradient(116% 40% at 50% -6%, rgba(80, 245, 220, 0.28), transparent 66%),
+    radial-gradient(94% 38% at 74% 4%, rgba(120, 190, 255, 0.30), transparent 64%),
+    radial-gradient(78% 34% at 14% 0%, rgba(176, 236, 255, 0.24), transparent 62%),
+    radial-gradient(100% 46% at 50% 106%, rgba(74, 186, 226, 0.34), transparent 72%),
+    linear-gradient(168deg, #0a3d7a 0%, #1677c8 38%, #49b6f2 72%, #1961a8 100%);
 }
 
-/* ===== Весна: свежая зелень и розовые блики ===== */
-.season-layer[data-season-layer='spring'] {
+/* dark — глубокий ночной кобальт с приглушённым бирюзовым сиянием */
+html[data-glass-theme='dark'] .season-layer[data-season-layer='winter'] {
   background:
-    radial-gradient(880px 600px at 16% 0%, rgba(255, 214, 236, 0.42), transparent 62%),
-    radial-gradient(760px 560px at 86% 10%, rgba(190, 255, 214, 0.32), transparent 62%),
-    radial-gradient(1000px 700px at 50% 108%, rgba(146, 214, 132, 0.34), transparent 72%),
-    linear-gradient(164deg, #0a1f18 0%, #14503a 34%, #2f7f52 68%, #a8d86b 100%);
+    radial-gradient(108% 36% at 50% -8%, rgba(58, 196, 188, 0.16), transparent 66%),
+    radial-gradient(86% 34% at 76% 2%, rgba(72, 130, 196, 0.22), transparent 64%),
+    radial-gradient(96% 44% at 50% 108%, rgba(36, 104, 152, 0.28), transparent 72%),
+    linear-gradient(168deg, #04101f 0%, #0a2440 38%, #123a5c 72%, #061a2e 100%);
 }
 
-/* ===== Лето: тёплое золото и бирюза ===== */
-.season-layer[data-season-layer='summer'] {
+/* ===== Весна: цветущее небо и свежая мята =====
+   airy — весеннее небо → аквамарин + тёплый сакуровый отблеск сбоку и снизу */
+html[data-glass-theme='airy'] .season-layer[data-season-layer='spring'],
+html:not([data-glass-theme='dark']) .season-layer[data-season-layer='spring'] {
   background:
-    radial-gradient(900px 620px at 18% 0%, rgba(255, 226, 161, 0.42), transparent 60%),
-    radial-gradient(820px 560px at 88% 6%, rgba(126, 240, 255, 0.3), transparent 62%),
-    radial-gradient(1100px 760px at 52% 108%, rgba(255, 196, 110, 0.36), transparent 72%),
-    linear-gradient(164deg, #0a1a2a 0%, #0f4b6e 34%, #2f8fbf 68%, #ffcf8f 100%);
+    radial-gradient(96% 52% at 6% 88%, rgba(255, 174, 208, 0.34), transparent 66%),
+    radial-gradient(88% 48% at 92% 96%, rgba(255, 196, 220, 0.26), transparent 64%),
+    radial-gradient(90% 40% at 50% -6%, rgba(212, 244, 255, 0.32), transparent 66%),
+    radial-gradient(90% 42% at 18% 104%, rgba(94, 209, 200, 0.34), transparent 70%),
+    linear-gradient(166deg, #1669b2 0%, #2ca8e0 44%, #5ed1c8 100%);
 }
 
-/* ===== Осень: янтарные и медные оттенки ===== */
-.season-layer[data-season-layer='autumn'] {
+/* dark — глубокий морской вечер с мягким розово-бирюзовым оттенком */
+html[data-glass-theme='dark'] .season-layer[data-season-layer='spring'] {
   background:
-    radial-gradient(920px 620px at 14% 0%, rgba(255, 186, 110, 0.44), transparent 62%),
-    radial-gradient(780px 560px at 88% 8%, rgba(255, 132, 104, 0.3), transparent 62%),
-    radial-gradient(1040px 720px at 50% 108%, rgba(214, 122, 54, 0.4), transparent 72%),
-    linear-gradient(164deg, #1a1108 0%, #4a2412 34%, #93451c 68%, #e0a24a 100%);
+    radial-gradient(92% 50% at 8% 92%, rgba(232, 150, 186, 0.16), transparent 66%),
+    radial-gradient(86% 44% at 92% 98%, rgba(132, 226, 214, 0.14), transparent 66%),
+    linear-gradient(166deg, #06121f 0%, #10314a 44%, #2a5a63 100%);
+}
+
+/* ===== Лето: лазурный солнечный бриз =====
+   airy — лучистая средиземноморская лазурь + золотистое солнечное гало справа сверху */
+html[data-glass-theme='airy'] .season-layer[data-season-layer='summer'],
+html:not([data-glass-theme='dark']) .season-layer[data-season-layer='summer'] {
+  background:
+    radial-gradient(70% 52% at 88% -6%, rgba(255, 232, 148, 0.48), rgba(255, 196, 92, 0.16) 46%, transparent 72%),
+    radial-gradient(74% 44% at 12% 4%, rgba(196, 246, 255, 0.30), transparent 64%),
+    radial-gradient(96% 46% at 50% 108%, rgba(255, 226, 160, 0.30), transparent 72%),
+    linear-gradient(168deg, #0369a1 0%, #0ea5e9 38%, #22d3ee 72%, #0284c7 100%);
+}
+
+/* dark — тёплая тропическая лагуна ночью с бирюзово-золотым отблеском */
+html[data-glass-theme='dark'] .season-layer[data-season-layer='summer'] {
+  background:
+    radial-gradient(76% 46% at 88% -8%, rgba(255, 206, 120, 0.16), transparent 66%),
+    radial-gradient(80% 40% at 10% 6%, rgba(78, 200, 214, 0.16), transparent 64%),
+    linear-gradient(168deg, #04121c 0%, #07303f 40%, #0d5464 100%);
+}
+
+/* ===== Осень: янтарное золото и чистый ветер =====
+   airy — сине-стальное небо сверху, янтарь, мёд и терракота + медовое свечение у горизонта */
+html[data-glass-theme='airy'] .season-layer[data-season-layer='autumn'],
+html:not([data-glass-theme='dark']) .season-layer[data-season-layer='autumn'] {
+  background:
+    linear-gradient(180deg, rgba(30, 73, 118, 0.92) 0%, rgba(122, 74, 54, 0.10) 34%, rgba(124, 45, 18, 0.24) 100%),
+    radial-gradient(120% 46% at 50% 102%, rgba(255, 196, 110, 0.42), transparent 70%),
+    radial-gradient(84% 40% at 12% 0%, rgba(206, 232, 255, 0.26), transparent 62%),
+    radial-gradient(78% 44% at 88% 6%, rgba(255, 226, 170, 0.26), transparent 64%),
+    linear-gradient(172deg, #1e4976 0%, #9a4a24 46%, #d97724 78%, #7c2d12 100%);
+}
+
+/* dark — глубокий сливово-кофейный вечер с тёплым медным свечением */
+html[data-glass-theme='dark'] .season-layer[data-season-layer='autumn'] {
+  background:
+    radial-gradient(110% 44% at 50% 104%, rgba(226, 140, 74, 0.18), transparent 70%),
+    radial-gradient(80% 36% at 16% 2%, rgba(120, 92, 150, 0.16), transparent 62%),
+    linear-gradient(172deg, #150c14 0%, #2e1a20 46%, #4a2a1c 100%);
 }
 
 /* ===== Переключение слоёв: плавно проявляется только активный сезон ===== */
@@ -48,29 +101,79 @@ body.season-autumn .season-layer[data-season-layer='autumn'] {
   opacity: 1;
 }
 
-/* ===== Акценты сезонов ===== */
+/* ===== Акценты сезонов =====
+   --season-accent / --season-glow — собственные переменные сезона,
+   --aero-accent / --aero-glow наследуют их: кнопки, точки календаря и
+   тумблеры автоматически перекрашиваются в тон сезона. */
+.seasons-backdrop {
+  /* Базовый слой под кросс-фейдом сезонных градиентов: глубокий тон + мягкое
+     верхнее световое пятно. background статичен (никаких @property-анимаций и
+     переменных внутри градиента) — Android WebView не мерцает. */
+  background:
+    radial-gradient(124% 48% at 50% -10%, rgba(150, 210, 255, 0.20), transparent 68%),
+    radial-gradient(86% 40% at 84% 2%, rgba(255, 220, 170, 0.12), transparent 66%),
+    linear-gradient(180deg, #08131f 0%, #0a1a2b 48%, #071019 100%);
+}
+
+/* Зима: ледяной хрусталь и бирюзовое сияние */
 body.season-winter {
-  --aero-accent: #9fe2ff;
+  --season-accent: #a8f0ff;
+  --season-glow: rgba(110, 226, 255, 0.56);
+  --aero-accent: var(--season-accent);
   --aero-accent-2: #b9a7ff;
-  --aero-glow: rgba(150, 220, 255, 0.55);
+  --aero-glow: var(--season-glow);
 }
 
+/* Весна: свежая мята и сакуровый розовый */
 body.season-spring {
-  --aero-accent: #b6ffcf;
+  --season-accent: #c8ffe0;
+  --season-glow: rgba(170, 255, 210, 0.55);
+  --aero-accent: var(--season-accent);
   --aero-accent-2: #ffd7ef;
-  --aero-glow: rgba(160, 255, 200, 0.5);
+  --aero-glow: var(--season-glow);
 }
 
+/* Лето: тёплое золото и лазурь */
 body.season-summer {
-  --aero-accent: #ffe2a1;
+  --season-accent: #ffe9b0;
+  --season-glow: rgba(255, 224, 140, 0.58);
+  --aero-accent: var(--season-accent);
   --aero-accent-2: #8ef0ff;
-  --aero-glow: rgba(255, 220, 140, 0.5);
+  --aero-glow: var(--season-glow);
 }
 
+/* Осень: янтарь и медь */
 body.season-autumn {
-  --aero-accent: #ffc07a;
+  --season-accent: #ffc98a;
+  --season-glow: rgba(255, 176, 108, 0.56);
+  --aero-accent: var(--season-accent);
   --aero-accent-2: #ff9f7a;
-  --aero-glow: rgba(255, 170, 110, 0.5);
+  --aero-glow: var(--season-glow);
+}
+
+/* Тёмное стекло: акценты глубже и сдержаннее, чтобы не «светиться» на тёмных панелях */
+html[data-glass-theme='dark'] body.season-winter {
+  --season-accent: #9fe2ff;
+  --season-glow: rgba(150, 220, 255, 0.55);
+  --aero-accent-2: #b9a7ff;
+}
+
+html[data-glass-theme='dark'] body.season-spring {
+  --season-accent: #b6ffcf;
+  --season-glow: rgba(160, 255, 200, 0.5);
+  --aero-accent-2: #ffd7ef;
+}
+
+html[data-glass-theme='dark'] body.season-summer {
+  --season-accent: #ffe2a1;
+  --season-glow: rgba(255, 220, 140, 0.5);
+  --aero-accent-2: #8ef0ff;
+}
+
+html[data-glass-theme='dark'] body.season-autumn {
+  --season-accent: #ffc07a;
+  --season-glow: rgba(255, 170, 110, 0.5);
+  --aero-accent-2: #ff9f7a;
 }
 
 /* ===== Погодные оверлеи (включаются классами body.weather-*) ===== */
@@ -216,6 +319,64 @@ html[data-day-phase='night'] .seasons-backdrop::before {
     rgba(3, 9, 24, 0.82) 0%,
     rgba(7, 18, 42, 0.7) 60%,
     rgba(4, 10, 26, 0.84) 100%
+  );
+  opacity: 1;
+}
+
+/* =========================================================
+   Фазы суток в «Воздушном Aero»: свет прозрачный и цветной, чтобы
+   не убивать сезонную палитру; ночь — сапфировая, а не глухо-чёрная.
+   Значения заданы дискретно в правиле фазы: никаких анимаций фона.
+   ========================================================= */
+
+html[data-glass-theme='airy'][data-day-phase='dawn'] .seasons-backdrop::before {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 196, 168, 0.46) 0%,
+    rgba(255, 166, 186, 0.30) 50%,
+    rgba(72, 96, 150, 0.18) 100%
+  );
+  opacity: 1;
+}
+
+html[data-glass-theme='airy'][data-day-phase='day'] .seasons-backdrop::before {
+  background: linear-gradient(
+    180deg,
+    rgba(214, 244, 255, 0.40) 0%,
+    rgba(150, 214, 255, 0.18) 55%,
+    rgba(24, 92, 152, 0.08) 100%
+  );
+  opacity: 1;
+}
+
+html[data-glass-theme='airy'][data-day-phase='dusk'] .seasons-backdrop::before {
+  background: linear-gradient(
+    180deg,
+    rgba(96, 48, 122, 0.44) 0%,
+    rgba(226, 112, 92, 0.38) 52%,
+    rgba(255, 172, 96, 0.42) 100%
+  );
+  opacity: 1;
+}
+
+/* Сапфировая прозрачная ночь: сезонный цвет остаётся виден, звёзды — чёткие */
+html[data-glass-theme='airy'][data-day-phase='night'] .seasons-backdrop::before {
+  background: linear-gradient(
+    180deg,
+    rgba(4, 16, 44, 0.62) 0%,
+    rgba(4, 16, 44, 0.56) 56%,
+    rgba(3, 12, 32, 0.60) 100%
+  );
+  opacity: 1;
+}
+
+/* «Тёмное стекло»: ночь глубже (0.78), как и было */
+html[data-glass-theme='dark'][data-day-phase='night'] .seasons-backdrop::before {
+  background: linear-gradient(
+    180deg,
+    rgba(3, 9, 24, 0.84) 0%,
+    rgba(5, 14, 36, 0.78) 58%,
+    rgba(3, 8, 22, 0.86) 100%
   );
   opacity: 1;
 }

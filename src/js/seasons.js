@@ -365,39 +365,55 @@ export function getWeatherEffect() {
 
 /* ===== Canvas-частицы ===== */
 
+/*
+ * Палитры частиц. У каждого сезона свой характер:
+ *  - зима: мягкие снежинки разной глубины + 15% резких 6-лучевых кристаллов льда;
+ *  - весна: лепестки сакуры (нежно-розовые и белые), покачиваются и вращаются;
+ *  - лето: тёплые золотисто-белые боке и крошечные солнечные пылинки, парят вверх;
+ *  - осень: стилизованные листья (золото, медь, янтарно-алый) с порывом ветра.
+ */
 const PARTICLE_PALETTES = {
   winter: {
-    colors: ['rgba(255, 255, 255, ', 'rgba(214, 240, 255, '],
-    glow: 'rgba(170, 225, 255, 0.4)',
-    radius: [1.1, 3.2],
-    speed: [16, 44],
-    sway: [8, 24],
-    glowBlur: 5,
+    colors: ['rgba(255, 255, 255, ', 'rgba(214, 240, 255, ', 'rgba(188, 232, 255, '],
+    glow: 'rgba(170, 225, 255, 0.45)',
+    radius: [1.1, 3.6],
+    speed: [16, 48],
+    sway: [8, 26],
+    glowBlur: 6,
+    crystalRatio: 0.15,
   },
   spring: {
-    colors: ['rgba(255, 226, 242, ', 'rgba(206, 255, 224, ', 'rgba(255, 255, 255, '],
-    glow: 'rgba(200, 255, 220, 0.35)',
-    radius: [1.4, 3.4],
-    speed: [10, 26],
-    sway: [10, 30],
-    glowBlur: 4,
+    colors: ['rgba(255, 210, 234, ', 'rgba(255, 236, 246, ', 'rgba(255, 255, 255, ', 'rgba(188, 255, 224, '],
+    glow: 'rgba(255, 200, 226, 0.42)',
+    radius: [3.4, 6.4],
+    speed: [12, 30],
+    sway: [18, 40],
+    glowBlur: 5,
   },
   summer: {
-    colors: ['rgba(255, 232, 170, ', 'rgba(255, 255, 255, ', 'rgba(158, 244, 255, '],
-    glow: 'rgba(255, 224, 150, 0.45)',
-    radius: [1.2, 3],
-    speed: [6, 18],
-    sway: [12, 34],
-    glowBlur: 8,
+    colors: ['rgba(255, 236, 176, ', 'rgba(255, 255, 255, ', 'rgba(255, 208, 128, '],
+    glow: 'rgba(255, 224, 150, 0.5)',
+    radius: [1.8, 6.4],
+    speed: [4, 15],
+    sway: [10, 30],
+    glowBlur: 10,
   },
   autumn: {
-    colors: ['rgba(255, 196, 128, ', 'rgba(255, 150, 100, ', 'rgba(255, 226, 170, '],
-    glow: 'rgba(255, 170, 110, 0.35)',
-    radius: [1.6, 4.2],
-    speed: [18, 46],
-    sway: [14, 36],
-    glowBlur: 3,
+    colors: ['rgba(255, 196, 110, ', 'rgba(224, 118, 58, ', 'rgba(198, 74, 52, ', 'rgba(255, 224, 150, '],
+    glow: 'rgba(255, 170, 96, 0.38)',
+    radius: [3.4, 7],
+    speed: [20, 54],
+    sway: [18, 44],
+    glowBlur: 4,
   },
+};
+
+/** Плотность частиц: на сколько пикселей ширины приходится одна частица. */
+const SEASON_DENSITY = {
+  winter: 30,
+  spring: 34,
+  summer: 26,
+  autumn: 32,
 };
 
 const particleCanvas = {
@@ -411,6 +427,7 @@ const particleCanvas = {
   running: false,
   reduced: false,
   lastTime: 0,
+  time: 0,
   weatherEffect: 'clear',
   rainDrops: [],
   snowFlakes: [],
@@ -428,17 +445,47 @@ function getPalette(season) {
   return PARTICLE_PALETTES[season] ?? PARTICLE_PALETTES.winter;
 }
 
-function createSeasonParticle(season, { scattered = true } = {}) {
+/** Форма частицы: у каждого сезона свой силуэт (см. PARTICLE_PALETTES). */
+function pickShape(season, palette) {
+  if (season === 'winter') return Math.random() < palette.crystalRatio ? 'crystal' : 'flake';
+  if (season === 'spring') return 'petal';
+  if (season === 'summer') return Math.random() < 0.68 ? 'bokeh' : 'dust';
+  if (season === 'autumn') return 'leaf';
+  return 'flake';
+}
+
+function createSeasonParticle(season, { scattered = true, fromBottom = false } = {}) {
   const palette = getPalette(season);
+  const shape = pickShape(season, palette);
+  // Слой глубины: ближние частицы крупнее, быстрее и заметнее — снег получается многослойным
+  const depth = randomBetween(0.45, 1);
+  const sizeRange = shape === 'crystal'
+    ? [3.2, 5.4]
+    : shape === 'dust'
+      ? [0.7, 1.5]
+      : palette.radius;
+
+  const height = particleCanvas.height;
+
   return {
+    shape,
+    depth,
     x: Math.random() * particleCanvas.width,
-    y: scattered ? Math.random() * particleCanvas.height : -randomBetween(10, 90),
-    radius: randomBetween(palette.radius[0], palette.radius[1]),
-    speed: randomBetween(palette.speed[0], palette.speed[1]),
-    swayAmplitude: randomBetween(palette.sway[0], palette.sway[1]),
+    y: scattered
+      ? Math.random() * height
+      : fromBottom
+        ? height + randomBetween(10, 90)
+        : -randomBetween(10, 90),
+    radius: randomBetween(sizeRange[0], sizeRange[1]) * (0.7 + depth * 0.5),
+    speed: randomBetween(palette.speed[0], palette.speed[1]) * (0.6 + depth * 0.7),
+    swayAmplitude: randomBetween(palette.sway[0], palette.sway[1]) * (0.6 + depth * 0.6),
     swaySpeed: randomBetween(0.4, 1.1),
     phase: Math.random() * Math.PI * 2,
-    alpha: randomBetween(0.3, 0.85),
+    rotation: Math.random() * Math.PI * 2,
+    spin: randomBetween(-1.3, 1.3),
+    shimmer: Math.random() * Math.PI * 2,
+    shimmerSpeed: randomBetween(1.1, 2.8),
+    alpha: Math.min(0.95, randomBetween(0.3, 0.85) * (0.65 + depth * 0.45)),
     color: palette.colors[Math.floor(Math.random() * palette.colors.length)],
     glow: palette.glow,
     glowBlur: palette.glowBlur,
@@ -446,7 +493,8 @@ function createSeasonParticle(season, { scattered = true } = {}) {
 }
 
 function rebuildSeasonParticles() {
-  const count = Math.round(Math.min(52, Math.max(16, particleCanvas.width / 30)));
+  const density = SEASON_DENSITY[particleCanvas.season] ?? 30;
+  const count = Math.round(Math.min(64, Math.max(16, particleCanvas.width / density)));
   particleCanvas.particles = Array.from(
     { length: count },
     () => createSeasonParticle(particleCanvas.season),
@@ -580,23 +628,181 @@ export function setParticleSeason(season) {
   if (particleCanvas.reduced) drawSeasonFrame();
 }
 
+/** Резкий шестилучевой кристалл льда: три линии через центр + короткие веточки. */
+function drawIceCrystal(particle, alpha) {
+  const { ctx } = particleCanvas;
+  const radius = particle.radius * 1.9;
+  ctx.strokeStyle = `${particle.color}${alpha})`;
+  ctx.lineWidth = Math.max(0.7, particle.radius * 0.32);
+  ctx.beginPath();
+
+  for (let arm = 0; arm < 3; arm += 1) {
+    const angle = particle.rotation + (arm * Math.PI) / 3;
+    const dx = Math.cos(angle) * radius;
+    const dy = Math.sin(angle) * radius;
+    ctx.moveTo(particle.x - dx, particle.y - dy);
+    ctx.lineTo(particle.x + dx, particle.y + dy);
+
+    // Веточки на обоих концах луча — снежинка читается даже на маленьком экране
+    const branch = radius * 0.42;
+    for (const side of [-1, 1]) {
+      const spike = angle + side * 0.62;
+      ctx.moveTo(particle.x + dx, particle.y + dy);
+      ctx.lineTo(particle.x + dx + Math.cos(spike) * branch, particle.y + dy + Math.sin(spike) * branch);
+    }
+  }
+
+  ctx.stroke();
+}
+
+/** Лепесток сакуры: овал, который «переворачивается» к зрителю через scaleX(cos). */
+function drawPetal(particle, alpha) {
+  const { ctx } = particleCanvas;
+  const radius = particle.radius * 1.9;
+  ctx.save();
+  ctx.translate(particle.x, particle.y);
+  ctx.rotate(particle.rotation);
+  // 2D-перспектива: лепесток поворачивается вокруг своей оси и на миг становится уже
+  ctx.scale(Math.max(0.16, Math.abs(Math.cos(particle.rotation * 1.45))), 1);
+  ctx.beginPath();
+  ctx.moveTo(0, -radius);
+  ctx.quadraticCurveTo(radius * 0.95, -radius * 0.24, 0, radius);
+  ctx.quadraticCurveTo(-radius * 0.95, -radius * 0.24, 0, -radius);
+  ctx.fillStyle = `${particle.color}${alpha})`;
+  ctx.fill();
+  ctx.restore();
+}
+
+/** Осенний лист: стилизованная пластинка с прожилкой, вращается при падении. */
+function drawLeaf(particle, alpha) {
+  const { ctx } = particleCanvas;
+  const radius = particle.radius * 1.9;
+  ctx.save();
+  ctx.translate(particle.x, particle.y);
+  ctx.rotate(particle.rotation);
+  ctx.scale(Math.max(0.24, Math.abs(Math.cos(particle.rotation * 1.2))), 1);
+  ctx.beginPath();
+  ctx.moveTo(0, -radius);
+  ctx.quadraticCurveTo(radius * 0.95, -radius * 0.15, 0, radius);
+  ctx.quadraticCurveTo(-radius * 0.95, -radius * 0.15, 0, -radius);
+  ctx.fillStyle = `${particle.color}${alpha})`;
+  ctx.fill();
+
+  ctx.strokeStyle = `rgba(92, 44, 18, ${Math.min(1, alpha * 0.55)})`;
+  ctx.lineWidth = Math.max(0.6, particle.radius * 0.16);
+  ctx.beginPath();
+  ctx.moveTo(0, -radius * 0.9);
+  ctx.lineTo(0, radius * 0.9);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Летнее боке: мягкий тёплый ореол и светлая сердцевина. */
+function drawBokeh(particle, alpha) {
+  const { ctx } = particleCanvas;
+  const radius = particle.radius * 1.5;
+  ctx.fillStyle = `${particle.color}${Math.min(1, alpha * 0.34)})`;
+  ctx.beginPath();
+  ctx.arc(particle.x, particle.y, radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = `${particle.color}${alpha})`;
+  ctx.beginPath();
+  ctx.arc(particle.x, particle.y, radius * 0.52, 0, Math.PI * 2);
+  ctx.fill();
+}
+
+/**
+ * Отрисовка частицы по её форме. Мерцание (shimmer) у кристаллов и боке —
+ * синусоида по альфе: снежинки искрятся, а летние блики плавно дышат.
+ */
+function drawSeasonParticle(particle) {
+  const { ctx } = particleCanvas;
+  if (!ctx) return;
+
+  const shimmer = particle.shape === 'crystal' || particle.shape === 'bokeh'
+    ? 0.55 + 0.45 * Math.sin(particle.shimmer)
+    : 1;
+  const alpha = Math.max(0, Math.min(1, particle.alpha * shimmer));
+  if (alpha < 0.02) return;
+
+  ctx.shadowBlur = particle.glowBlur;
+  ctx.shadowColor = particle.glow;
+
+  if (particle.shape === 'crystal') {
+    drawIceCrystal(particle, alpha);
+    return;
+  }
+  if (particle.shape === 'petal') {
+    drawPetal(particle, alpha);
+    return;
+  }
+  if (particle.shape === 'leaf') {
+    drawLeaf(particle, alpha);
+    return;
+  }
+  if (particle.shape === 'bokeh') {
+    drawBokeh(particle, alpha);
+    return;
+  }
+
+  // Мягкая снежинка / солнечная пылинка
+  ctx.fillStyle = `${particle.color}${alpha})`;
+  ctx.beginPath();
+  ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2);
+  ctx.fill();
+}
+
 function drawSeasonFrame() {
   const { ctx, width, height } = particleCanvas;
   if (!ctx) return;
 
   ctx.clearRect(0, 0, width, height);
 
-  particleCanvas.particles.forEach((particle) => {
-    ctx.fillStyle = `${particle.color}${particle.alpha})`;
-    ctx.shadowBlur = particle.glowBlur;
-    ctx.shadowColor = particle.glow;
-    ctx.beginPath();
-    ctx.arc(particle.x, particle.y, particle.radius, 0, Math.PI * 2);
-    ctx.fill();
-  });
+  particleCanvas.particles.forEach(drawSeasonParticle);
 
   ctx.shadowBlur = 0;
+  ctx.shadowColor = 'transparent';
   drawWeatherParticles();
+}
+
+/** Движение частицы: у каждого сезона свой характер полёта. */
+function updateSeasonParticle(particle, delta, time) {
+  particle.phase += particle.swaySpeed * delta;
+  particle.shimmer += particle.shimmerSpeed * delta;
+  particle.rotation += particle.spin * delta;
+
+  switch (particle.shape) {
+    case 'bokeh':
+    case 'dust':
+      // Летний воздух: боке и пылинки медленно всплывают и уходят вбок
+      particle.y -= particle.speed * delta;
+      particle.x += Math.sin(particle.phase * 0.8) * particle.swayAmplitude * delta + particle.depth * 9 * delta;
+      break;
+    case 'leaf':
+      // Осенний порыв ветра: общая тяга + личный ритм покачивания
+      particle.y += particle.speed * delta;
+      particle.x += (Math.sin(particle.phase) * particle.swayAmplitude + Math.sin(time * 0.35) * 36) * delta;
+      break;
+    case 'petal':
+      // Лепесток качается по синусоиде и одновременно вращается
+      particle.y += particle.speed * delta;
+      particle.x += Math.sin(particle.phase) * particle.swayAmplitude * delta;
+      break;
+    default:
+      // Снежинки и кристаллы льда
+      particle.y += particle.speed * delta;
+      particle.x += Math.sin(particle.phase) * particle.swayAmplitude * delta;
+  }
+}
+
+/** Частица ушла за край экрана: возвращаем её с противоположной стороны. */
+function recycleSeasonParticle(particle) {
+  const rising = particle.shape === 'bokeh' || particle.shape === 'dust';
+  Object.assign(particle, createSeasonParticle(particleCanvas.season, {
+    scattered: false,
+    fromBottom: rising,
+  }));
 }
 
 function animateSeasonParticles(timestamp) {
@@ -606,19 +812,22 @@ function animateSeasonParticles(timestamp) {
     ? Math.min(0.05, (timestamp - particleCanvas.lastTime) / 1000)
     : 0.016;
   particleCanvas.lastTime = timestamp;
+  particleCanvas.time += delta;
 
-  const { width, height } = particleCanvas;
+  const { width, height, time } = particleCanvas;
 
   particleCanvas.particles.forEach((particle) => {
-    particle.phase += particle.swaySpeed * delta;
-    particle.y += particle.speed * delta;
-    particle.x += Math.sin(particle.phase) * particle.swayAmplitude * delta;
+    updateSeasonParticle(particle, delta, time);
 
-    if (particle.y - particle.radius > height + 30) {
-      Object.assign(particle, createSeasonParticle(particleCanvas.season, { scattered: false }));
+    const rising = particle.shape === 'bokeh' || particle.shape === 'dust';
+    if (rising) {
+      if (particle.y + particle.radius < -50) recycleSeasonParticle(particle);
+    } else if (particle.y - particle.radius > height + 40) {
+      recycleSeasonParticle(particle);
     }
-    if (particle.x < -40) particle.x = width + 30;
-    if (particle.x > width + 40) particle.x = -30;
+
+    if (particle.x < -80) particle.x = width + 60;
+    if (particle.x > width + 80) particle.x = -60;
   });
 
   updateWeatherParticles(delta);

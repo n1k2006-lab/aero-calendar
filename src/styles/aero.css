@@ -834,10 +834,13 @@ html[data-live-glass='off'] .aero-subcard::before {
 }
 
 .weather-card__label {
+  overflow: hidden;
   font-size: 0.64rem;
   font-weight: 700;
   letter-spacing: 0.18em;
   text-transform: uppercase;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   color: var(--aero-text-soft);
 }
 
@@ -4497,6 +4500,315 @@ html[data-day-phase='night'] .news-card__img {
   .news-card--immersive .news-card__img {
     transform: none;
     will-change: auto;
+  }
+}
+
+/* =========================================================
+   Стиль интерфейса: «Воздушное Aero» (по умолчанию) / «Тёмное стекло»
+   html[data-glass-theme] ставит main.js — мгновенно, без перезагрузки.
+   Все правила статичны: фон и границы меняются ТОЛЬКО в момент смены
+   стиля, блики по-прежнему двигаются исключительно через
+   transform: translate3d(...) и не пересоздают backdrop-filter.
+   ========================================================= */
+
+/* ===== Воздушное Aero: светлое голубое хрустальное стекло ===== */
+html[data-glass-theme='airy'] .aero-panel,
+html:not([data-glass-theme]) .aero-panel {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.24) 0%, rgba(215, 240, 255, 0.13) 48%, rgba(16, 52, 92, 0.20) 100%);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.40);
+  border-top: 1px solid rgba(255, 255, 255, 0.58);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.58), 0 12px 32px rgba(6, 32, 64, 0.22);
+}
+
+/* Читаемость белого текста на ярком голубом, весеннем и летнем фоне */
+html[data-glass-theme='airy'] .panel-block__title,
+html[data-glass-theme='airy'] .panel-block__kicker,
+html[data-glass-theme='airy'] .calendar-title,
+html[data-glass-theme='airy'] .day-panel__date,
+html[data-glass-theme='airy'] .event-item__title,
+html[data-glass-theme='airy'] .weather-card__status,
+html[data-glass-theme='airy'] .hero-card__weekday,
+html[data-glass-theme='airy'] .hero-card__month,
+html[data-glass-theme='airy'] .brand__title,
+html[data-glass-theme='airy'] .brand__clock,
+html[data-glass-theme='airy'] .settings-clock__title,
+html[data-glass-theme='airy'] .field__label,
+html[data-glass-theme='airy'] .cal-day__num,
+html[data-glass-theme='airy'] .alarm-item__label,
+html[data-glass-theme='airy'] .alarm-item__time {
+  text-shadow: 0 1px 2px rgba(5, 24, 48, 0.42);
+}
+
+/* Внутренние блоки: лёгкое светлое стекло с чёткими светлыми границами */
+html[data-glass-theme='airy'] .aero-subcard,
+html[data-glass-theme='airy'] .settings-toggle,
+html[data-glass-theme='airy'] .settings-clock,
+html[data-glass-theme='airy'] .settings-news {
+  background: rgba(255, 255, 255, 0.14);
+  border-top-color: rgba(255, 255, 255, 0.42);
+  border-left-color: rgba(255, 255, 255, 0.30);
+  border-right-color: rgba(255, 255, 255, 0.30);
+  border-bottom-color: rgba(255, 255, 255, 0.22);
+}
+
+html[data-glass-theme='airy'] .aero-input:not(:focus) {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.32);
+}
+
+html[data-glass-theme='airy'] .aero-input:focus {
+  background: rgba(255, 255, 255, 0.26);
+  border-color: rgba(255, 255, 255, 0.58);
+  border-top-color: rgba(255, 255, 255, 0.72);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.42), 0 0 18px rgba(150, 220, 255, 0.38);
+}
+
+html[data-glass-theme='airy'] .aero-input::placeholder {
+  color: rgba(255, 255, 255, 0.62);
+}
+
+/* Плитки сетки календаря: то же лёгкое светлое стекло, состояния не перебиваем */
+html[data-glass-theme='airy'] .cal-day:not(.is-selected):not(.is-today) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0.07));
+  border-color: rgba(255, 255, 255, 0.26);
+}
+
+html[data-glass-theme='airy'] .ai-preset:not(.is-active),
+html[data-glass-theme='airy'] .event-item,
+html[data-glass-theme='airy'] .empty-state,
+html[data-glass-theme='airy'] .brand__clock {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
+html[data-glass-theme='airy'] .season-switch {
+  background: rgba(255, 255, 255, 0.16);
+  border-top-color: rgba(255, 255, 255, 0.44);
+  border-bottom-color: rgba(255, 255, 255, 0.20);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+
+/* Плавающий док и центральная сфера — чистый глянцевый Aero-кристалл с голубым свечением */
+html[data-glass-theme='airy'] .dock {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.34) 0%, rgba(215, 240, 255, 0.18) 52%, rgba(20, 60, 104, 0.28) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.46);
+  border-top: 1px solid rgba(255, 255, 255, 0.68);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.72),
+    0 14px 38px rgba(6, 32, 64, 0.26),
+    0 0 26px rgba(130, 205, 255, 0.26);
+}
+
+html[data-glass-theme='airy'] .dock__orb-glass {
+  background:
+    radial-gradient(122% 122% at 50% 6%, rgba(255, 255, 255, 0.94) 0%, rgba(222, 244, 255, 0.6) 36%, rgba(154, 212, 255, 0.34) 66%, rgba(118, 190, 250, 0.44) 100%),
+    rgba(200, 235, 255, 0.26);
+  border-color: rgba(255, 255, 255, 0.72);
+  color: #08355e;
+  box-shadow:
+    0 12px 30px rgba(6, 32, 64, 0.26),
+    0 0 22px rgba(130, 205, 255, 0.45),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92),
+    inset 0 -10px 18px -12px rgba(10, 44, 78, 0.5);
+}
+
+/* Активная сфера — самый яркий белый кристалл с ледяным свечением */
+html[data-glass-theme='airy'] .dock__orb.is-active .dock__orb-glass,
+html[data-glass-theme='airy'] .dock__orb[aria-current='page'] .dock__orb-glass {
+  color: #04202e;
+  box-shadow:
+    0 0 0 3px rgba(190, 236, 255, 0.34),
+    0 16px 36px rgba(6, 32, 64, 0.3),
+    0 0 30px rgba(150, 220, 255, 0.7),
+    inset 0 1px 0 #ffffff,
+    inset 0 -10px 18px -12px rgba(4, 32, 46, 0.5);
+}
+
+/* Полоса под системным статус-баром: воздушная голубая шторка вместо глухой тёмной */
+html[data-glass-theme='airy'] .app-shell::before {
+  background: rgba(10, 46, 84, 0.58);
+}
+
+/* Лента новостей остаётся читаемой: тёмная градиентная шторка текста на фото
+   сохраняется без изменений (белые заголовки на светлых снимках не теряются),
+   а сами тексты получают более плотную тень. */
+html[data-glass-theme='airy'] #view-news .news-card__headline,
+html[data-glass-theme='airy'] #view-news .news-card__lead,
+html[data-glass-theme='airy'] #view-news .news-card__pill {
+  text-shadow: 0 2px 12px rgba(4, 16, 30, 0.72);
+}
+
+/* ===== Тёмное стекло: глубокая тёмно-стеклянная палитра ===== */
+html[data-glass-theme='dark'] .aero-panel {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.03) 46%, rgba(255, 255, 255, 0.06) 100%),
+    rgba(10, 24, 40, 0.52);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-top: 1px solid rgba(255, 255, 255, 0.42);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.26), 0 12px 32px rgba(0, 0, 0, 0.34);
+}
+
+html[data-glass-theme='dark'] .aero-subcard,
+html[data-glass-theme='dark'] .settings-toggle,
+html[data-glass-theme='dark'] .settings-clock,
+html[data-glass-theme='dark'] .settings-news {
+  background: rgba(8, 18, 30, 0.46);
+  border-top-color: rgba(255, 255, 255, 0.16);
+  border-left-color: rgba(255, 255, 255, 0.09);
+  border-right-color: rgba(255, 255, 255, 0.09);
+  border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+html[data-glass-theme='dark'] .aero-input:not(:focus) {
+  background: rgba(6, 14, 24, 0.56);
+  border-color: rgba(255, 255, 255, 0.16);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.42);
+}
+
+html[data-glass-theme='dark'] .cal-day:not(.is-selected):not(.is-today) {
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.08), rgba(255, 255, 255, 0.02));
+  border-color: rgba(255, 255, 255, 0.10);
+}
+
+html[data-glass-theme='dark'] .ai-preset:not(.is-active),
+html[data-glass-theme='dark'] .event-item,
+html[data-glass-theme='dark'] .empty-state,
+html[data-glass-theme='dark'] .brand__clock {
+  background: rgba(8, 18, 30, 0.46);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+html[data-glass-theme='dark'] .season-switch {
+  background: rgba(0, 0, 0, 0.28);
+  border-top-color: rgba(255, 255, 255, 0.22);
+  border-bottom-color: rgba(0, 0, 0, 0.34);
+  box-shadow: inset 0 2px 6px rgba(0, 0, 0, 0.36);
+}
+
+html[data-glass-theme='dark'] .dock {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.10) 0%, rgba(255, 255, 255, 0.02) 52%, rgba(255, 255, 255, 0.06) 100%),
+    rgba(7, 18, 30, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-top: 1px solid rgba(255, 255, 255, 0.38);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24), 0 14px 38px rgba(0, 0, 0, 0.4);
+}
+
+html[data-glass-theme='dark'] .dock__orb-glass {
+  background:
+    radial-gradient(122% 122% at 50% 6%, rgba(190, 226, 255, 0.34) 0%, rgba(120, 178, 226, 0.2) 36%, rgba(30, 62, 96, 0.5) 68%, rgba(16, 38, 62, 0.72) 100%),
+    rgba(10, 26, 42, 0.5);
+  border-color: rgba(255, 255, 255, 0.34);
+  color: var(--aero-accent);
+  box-shadow:
+    0 12px 30px rgba(0, 0, 0, 0.4),
+    inset 0 1px 0 rgba(255, 255, 255, 0.4),
+    inset 0 -10px 18px -12px rgba(0, 0, 0, 0.6);
+}
+
+html[data-glass-theme='dark'] .app-shell::before {
+  background: rgba(5, 12, 20, 0.94);
+}
+
+/* =========================================================
+   Переключатель стиля интерфейса в настройках:
+   два стеклянных сегмента «Воздушное Aero» / «Тёмное стекло».
+   ========================================================= */
+.glass-theme-switch {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 4px;
+  padding: 5px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(8, 18, 28, 0.28);
+  border-top: 1px solid rgba(255, 255, 255, 0.26);
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.28);
+}
+
+.glass-theme-switch__btn {
+  position: relative;
+  overflow: hidden;
+  min-height: 38px;
+  padding: 9px 10px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(255, 255, 255, 0.10);
+  border-top: 1px solid rgba(255, 255, 255, 0.34);
+  border-left: 1px solid rgba(255, 255, 255, 0.16);
+  border-right: 1px solid rgba(255, 255, 255, 0.16);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.10);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  line-height: 1.2;
+  color: var(--aero-text-dim);
+  text-shadow: var(--aero-text-shadow);
+  transition: color var(--aero-transition), background var(--aero-transition), box-shadow var(--aero-transition), transform var(--aero-transition);
+}
+
+/* Глянцевый верхний блик сегмента — та же техника, что у .aero-btn */
+.glass-theme-switch__btn::before {
+  content: '';
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: 52%;
+  border-radius: inherit;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.36), rgba(255, 255, 255, 0));
+  opacity: 0.7;
+  pointer-events: none;
+}
+
+.glass-theme-switch__btn:hover {
+  color: var(--aero-text);
+  background: rgba(255, 255, 255, 0.18);
+}
+
+.glass-theme-switch__btn:active {
+  transform: translateY(1px);
+}
+
+.glass-theme-switch__btn:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+/* Активный сегмент: белый глянцевый Aero-кристалл с голубым свечением */
+.glass-theme-switch__btn.is-active,
+.glass-theme-switch__btn[aria-pressed='true'] {
+  color: #06202e;
+  background: linear-gradient(180deg, #ffffff 0%, rgba(226, 246, 255, 0.92) 46%, rgba(150, 214, 255, 0.82) 100%);
+  border-top-color: rgba(255, 255, 255, 0.95);
+  box-shadow: 0 8px 22px rgba(6, 32, 64, 0.28), 0 0 20px rgba(150, 214, 255, 0.5), inset 0 1px 0 #ffffff;
+  text-shadow: 0 1px 0 rgba(255, 255, 255, 0.55);
+}
+
+/* Тёмное стекло: контейнер глубже, активный сегмент — подсвеченный тёмный хрусталь */
+html[data-glass-theme='dark'] .glass-theme-switch {
+  background: rgba(4, 12, 22, 0.46);
+  border-top-color: rgba(255, 255, 255, 0.18);
+  box-shadow: inset 0 2px 10px rgba(0, 0, 0, 0.45);
+}
+
+html[data-glass-theme='dark'] .glass-theme-switch__btn.is-active,
+html[data-glass-theme='dark'] .glass-theme-switch__btn[aria-pressed='true'] {
+  color: #eaf6ff;
+  background: linear-gradient(180deg, rgba(214, 240, 255, 0.34) 0%, rgba(120, 186, 240, 0.24) 48%, rgba(24, 58, 96, 0.7) 100%);
+  border-top-color: rgba(255, 255, 255, 0.6);
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.4), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  text-shadow: var(--aero-text-shadow);
+}
+
+@media (max-width: 560px) {
+  .glass-theme-switch__btn {
+    min-height: 40px;
+    padding: 8px 6px;
+    font-size: 0.72rem;
   }
 }
 

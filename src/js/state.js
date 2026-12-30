@@ -24,6 +24,13 @@ export const ALARM_MELODY_IDS = ['crystal', 'aero', 'soft', 'chime'];
  *  - floating — без общей рамки: часы, погода и пилюли задач парят на обоях.
  */
 export const WIDGET_STYLES = ['glass', 'solid', 'floating'];
+/**
+ * Стиль интерфейса (Настройки → Внешний вид и ощущения):
+ *  - airy — «Воздушное Aero»: светлое голубое хрустальное стекло (по умолчанию);
+ *  - dark — «Тёмное стекло»: глубокие тёмные полупрозрачные панели.
+ * Значение живёт в <html data-glass-theme="..."> и читается aero.css/seasons.css.
+ */
+export const GLASS_THEMES = ['airy', 'dark'];
 
 /* ===== Настройки ИИ-ассистента (Этап 3) ===== */
 // OpenAI-совместимый шлюз и модель по умолчанию: после установки APK они уже
@@ -241,6 +248,8 @@ export function createDefaultState() {
     hapticsEnabled: true,
     // Стиль прозрачности нативного виджета: glass | solid | floating
     widgetStyle: 'glass',
+    // Стиль интерфейса: airy — воздушное Aero-стекло, dark — тёмное стекло
+    glassTheme: 'airy',
     events: [
       // Тестовые события на сегодня — для проверки вёрстки на этапе 1
       {
@@ -431,6 +440,8 @@ function normalizeState(raw) {
     hapticsEnabled: raw.hapticsEnabled !== false,
     // Миграция: неизвестный или отсутствующий стиль виджета — «лёгкое стекло»
     widgetStyle: WIDGET_STYLES.includes(raw.widgetStyle) ? raw.widgetStyle : 'glass',
+    // Миграция: в старых сохранениях поля нет (или значение битое) — «Воздушное Aero»
+    glassTheme: GLASS_THEMES.includes(raw.glassTheme) ? raw.glassTheme : 'airy',
     events: Array.isArray(raw.events) ? raw.events.map(normalizeEvent) : [],
     alarms: Array.isArray(raw.alarms) ? raw.alarms.map(normalizeAlarm) : [],
   };
@@ -595,8 +606,10 @@ export function setClockSettings({ useSystemClock, systemClockSkipUi } = {}) {
 
 /**
  * Внешний вид и ощущения: атмосфера времени суток (и её ручной предпросмотр),
- * «живое стекло» от гироскопа, тактильный отклик и стиль прозрачности виджета.
- * Все переключатели по умолчанию включены, стиль виджета — «лёгкое стекло».
+ * «живое стекло» от гироскопа, тактильный отклик, стиль прозрачности виджета
+ * и стиль интерфейса («Воздушное Aero» / «Тёмное стекло»).
+ * Все переключатели по умолчанию включены, стиль виджета — «лёгкое стекло»,
+ * стиль интерфейса — «воздушное Aero».
  */
 export function setVisualSettings({
   dayPhaseEnabled,
@@ -604,6 +617,7 @@ export function setVisualSettings({
   liveGlassEnabled,
   hapticsEnabled,
   widgetStyle,
+  glassTheme,
 } = {}) {
   return commit((draft) => {
     if (typeof dayPhaseEnabled === 'boolean') draft.dayPhaseEnabled = dayPhaseEnabled;
@@ -611,6 +625,8 @@ export function setVisualSettings({
     if (typeof liveGlassEnabled === 'boolean') draft.liveGlassEnabled = liveGlassEnabled;
     if (typeof hapticsEnabled === 'boolean') draft.hapticsEnabled = hapticsEnabled;
     if (WIDGET_STYLES.includes(widgetStyle)) draft.widgetStyle = widgetStyle;
+    // Неизвестный стиль интерфейса игнорируется: остаётся текущий (по умолчанию airy)
+    if (GLASS_THEMES.includes(glassTheme)) draft.glassTheme = glassTheme;
   }, { type: 'visual-settings' });
 }
 

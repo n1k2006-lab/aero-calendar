@@ -338,6 +338,20 @@ export function getWeather() {
 
 const CHEVRON_ICON = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>';
 
+/**
+ * Короткое имя города для карточки погоды: «Гомель, Gomelskaya Oblast» → «Гомель».
+ * Open-Meteo Geocoding возвращает название вместе с регионом — длинный хвост
+ * не даёт заголовку карточки остаться в одной строке. Полное имя остаётся
+ * в модалке погоды и в настройках.
+ */
+export function shortCityName(name) {
+  const cleaned = String(name ?? '').trim();
+  if (!cleaned) return '';
+  const [city] = cleaned.split(',');
+  const short = city.trim();
+  return short || cleaned;
+}
+
 function renderCard() {
   if (!card) return;
 
@@ -351,7 +365,7 @@ function renderCard() {
     card.innerHTML = `
       <div class="weather-card__icon" aria-hidden="true">${weatherIcon(current.code, current.isDay, 30)}</div>
       <div class="weather-card__body">
-        <p class="weather-card__label">${escapeHtml(weather.city)}</p>
+        <p class="weather-card__label">${escapeHtml(shortCityName(weather.city))}</p>
         <p class="weather-card__status">${formatTemp(current.temp)} · ${escapeHtml(condition)}</p>
         <p class="weather-card__hint">Ощущается ${formatTemp(current.feels)} · ветер ${current.wind} м/с · ${updatedLabel}</p>
       </div>
@@ -359,7 +373,7 @@ function renderCard() {
         <span class="aero-badge aero-badge--soft">${current.isDay ? 'День' : 'Ночь'}</span>
         <span class="weather-card__chevron" aria-hidden="true">${CHEVRON_ICON}</span>
       </div>`;
-    card.setAttribute('aria-label', `Погода: ${weather.city}, ${formatTemp(current.temp)}, ${condition}. Открыть подробности`);
+    card.setAttribute('aria-label', `Погода: ${shortCityName(weather.city)}, ${formatTemp(current.temp)}, ${condition}. Открыть подробности`);
     return;
   }
 

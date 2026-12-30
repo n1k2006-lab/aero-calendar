@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="ru" data-glass-theme="airy">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
@@ -322,6 +322,21 @@
             <!-- ===== Внешний вид и ощущения: атмосфера, живое стекло, haptics ===== -->
             <div class="settings-clock" id="settings-visual">
               <p class="settings-clock__title">Внешний вид и ощущения</p>
+
+              <!-- Стиль интерфейса: светлое голубое Aero-стекло или глубокое тёмное.
+                   Выбор применяется мгновенно: html[data-glass-theme] читают aero.css
+                   и seasons.css, перезагрузка не нужна. -->
+              <div class="glass-theme-switch" id="glass-theme-switch" role="group" aria-label="Стиль интерфейса">
+                <button type="button" class="glass-theme-switch__btn is-active" data-glass-theme="airy"
+                  aria-pressed="true" title="Воздушное Aero: светлое голубое хрустальное стекло">
+                  Воздушное Aero
+                </button>
+                <button type="button" class="glass-theme-switch__btn" data-glass-theme="dark"
+                  aria-pressed="false" title="Тёмное стекло: глубокие тёмные полупрозрачные панели">
+                  Тёмное стекло
+                </button>
+              </div>
+
               <div class="settings-toggle">
                 <div class="settings-toggle__text">
                   <span class="field__label">Атмосфера времени суток</span>

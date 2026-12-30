@@ -838,6 +838,207 @@ check(
   !manifestSource.includes('android.permission.VIBRATE'),
 );
 
+/* ===== Тест 8: стиль интерфейса «Воздушное Aero / Тёмное стекло» ===== */
+
+console.log('\nТест 8 — переключатель стиля интерфейса и выразительные сезоны');
+
+check(
+  "state.js: GLASS_THEMES = ['airy', 'dark']",
+  JSON.stringify(state.GLASS_THEMES) === JSON.stringify(['airy', 'dark']),
+  JSON.stringify(state.GLASS_THEMES),
+);
+check(
+  'state.js: дефолт createDefaultState().glassTheme = airy',
+  state.createDefaultState().glassTheme === 'airy',
+  String(state.createDefaultState().glassTheme),
+);
+
+// Миграция: в старом сохранении стиля нет вовсе
+storage.set('aero_calendar_v1', JSON.stringify({ events: [], alarms: [] }));
+const glassLegacy = await import('../src/js/state.js?reload=glass-legacy');
+check('миграция: нет поля glassTheme → airy', glassLegacy.getState().glassTheme === 'airy', String(glassLegacy.getState().glassTheme));
+
+// Миграция: значение битое
+storage.set('aero_calendar_v1', JSON.stringify({ events: [], alarms: [], glassTheme: 'neon' }));
+const glassBroken = await import('../src/js/state.js?reload=glass-broken');
+check('миграция: невалидный glassTheme → airy', glassBroken.getState().glassTheme === 'airy', String(glassBroken.getState().glassTheme));
+
+glassBroken.setVisualSettings({ glassTheme: 'dark' });
+check('setVisualSettings({ glassTheme: dark }) сохраняет стиль', glassBroken.getState().glassTheme === 'dark', String(glassBroken.getState().glassTheme));
+check(
+  'glassTheme сразу сохранён в localStorage',
+  JSON.parse(storage.get('aero_calendar_v1') ?? '{}').glassTheme === 'dark',
+  storage.get('aero_calendar_v1') ?? 'пусто',
+);
+check(
+  'неизвестный стиль игнорируется (остаётся dark)',
+  glassBroken.setVisualSettings({ glassTheme: 'neon' }).glassTheme === 'dark',
+  String(glassBroken.getState().glassTheme),
+);
+check(
+  'стиль переключается обратно на airy',
+  glassBroken.setVisualSettings({ glassTheme: 'airy' }).glassTheme === 'airy',
+  String(glassBroken.getState().glassTheme),
+);
+
+const weatherModule = await import('../src/js/weather.js');
+check(
+  'weather.js: короткий город — хвост региона обрезается',
+  weatherModule.shortCityName('Гомель, Gomelskaya Oblast') === 'Гомель',
+  weatherModule.shortCityName('Гомель, Gomelskaya Oblast'),
+);
+check(
+  'weather.js: короткий город без запятой не меняется',
+  weatherModule.shortCityName('Москва') === 'Москва' && weatherModule.shortCityName('') === '',
+  weatherModule.shortCityName('Москва'),
+);
+check(
+  'weather.js: карточка погоды печатает короткий город',
+  weatherSource.includes('shortCityName(weather.city)') && weatherSource.includes("cleaned.split(',')"),
+);
+
+const alarmsSource = readText('src/js/alarms.js');
+check(
+  'alarms.js: пустое состояние знает про системные «Часы» Android',
+  alarmsSource.includes('он передастся в системные «Часы» Android.'),
+);
+check(
+  'alarms.js: текст про браузер остаётся только для веб-режима',
+  alarmsSource.includes('звук синтезируется прямо в браузере.')
+    && alarmsSource.indexOf('он передастся в системные «Часы» Android.')
+      < alarmsSource.indexOf('звук синтезируется прямо в браузере.')
+    && alarmsSource.includes('isNativePlatform() && getState().useSystemClock !== false'),
+);
+
+check(
+  'index.html: сегменты переключателя стиля',
+  indexHtml.includes('id="glass-theme-switch"')
+    && indexHtml.includes('data-glass-theme="airy"')
+    && indexHtml.includes('data-glass-theme="dark"')
+    && indexHtml.includes('Воздушное Aero')
+    && indexHtml.includes('Тёмное стекло'),
+);
+check('index.html: html[data-glass-theme="airy"] по умолчанию', indexHtml.includes('<html lang="ru" data-glass-theme="airy">'));
+check(
+  'main.js: dataset.glassTheme применяется и переключается',
+  mainSource.includes('root.dataset.glassTheme = next')
+    && mainSource.includes('applyGlassTheme(getState().glassTheme)')
+    && mainSource.includes('setVisualSettings({ glassTheme: theme })')
+    && mainSource.includes("triggerHaptic('light')"),
+);
+check(
+  'main.js: часы идут точно по минуте (60000 − Date.now() % 60000 + 50)',
+  mainSource.includes('60000 - (Date.now() % 60000) + 50')
+    && mainSource.includes("window.addEventListener('focus', scheduleNextTick)")
+    && mainSource.includes('if (!document.hidden) scheduleNextTick();'),
+);
+check(
+  'main.js: часы обновляют DOM только при смене текста',
+  mainSource.includes('if (text !== lastClockText)') && !mainSource.includes('window.setInterval(tick, 15000)'),
+);
+check(
+  'seasons.js: у каждого сезона своя форма частиц',
+  ['crystal', 'petal', 'bokeh', 'leaf'].every((shape) => readText('src/js/seasons.js').includes(`'${shape}'`)),
+);
+check(
+  'seasons.js: лепестки вращаются в 2D-перспективе (scaleX = cos)',
+  /ctx\.scale\(Math\.max\(0\.\d+, Math\.abs\(Math\.cos\(particle\.rotation/.test(readText('src/js/seasons.js')),
+);
+check(
+  'seasons.js: осенний порыв ветра и мерцание кристаллов',
+  readText('src/js/seasons.js').includes('Math.sin(time * 0.35) * 36')
+    && readText('src/js/seasons.js').includes('0.55 + 0.45 * Math.sin(particle.shimmer)'),
+);
+
+/* ===== Тест 8.1: CSS-палитры «Воздушное Aero» / «Тёмное стекло» ===== */
+
+console.log('\nТест 8.1 — CSS: стеклянные темы и выразительные сезоны');
+
+check(
+  'aero.css: тема airy — хрустальный градиент карточек',
+  aeroCss.includes("html[data-glass-theme='airy'] .aero-panel")
+    && aeroCss.includes('rgba(215, 240, 255, 0.13) 48%')
+    && aeroCss.includes('rgba(16, 52, 92, 0.20) 100%'),
+);
+check(
+  'aero.css: тема airy — глянцевый кант и глубокая тень',
+  aeroCss.includes('inset 0 1px 0 rgba(255, 255, 255, 0.58), 0 12px 32px rgba(6, 32, 64, 0.22)'),
+);
+check('aero.css: тема airy — светлая ледяная рамка', aeroCss.includes('border: 1px solid rgba(255, 255, 255, 0.40)'));
+check(
+  'aero.css: тема airy — контрастная тень текста на карточках',
+  aeroCss.includes('text-shadow: 0 1px 2px rgba(5, 24, 48, 0.42)'),
+);
+check(
+  'aero.css: тема airy — светлое стекло внутренних блоков',
+  /html\[data-glass-theme='airy'\] \.aero-subcard,[\s\S]{0,260}background: rgba\(255, 255, 255, 0\.14\)/.test(aeroCss),
+);
+check(
+  'aero.css: тема dark — глубокая тёмная палитра сохраняется',
+  aeroCss.includes("html[data-glass-theme='dark'] .aero-panel")
+    && aeroCss.includes('rgba(10, 24, 40, 0.52)'),
+);
+check(
+  'aero.css: переключатель стиля — стеклянные сегменты и активное состояние',
+  aeroCss.includes('.glass-theme-switch__btn')
+    && aeroCss.includes('.glass-theme-switch__btn.is-active')
+    && aeroCss.includes("html[data-glass-theme='dark'] .glass-theme-switch__btn.is-active"),
+);
+check(
+  'aero.css: док и сфера в airy — голубой хрусталь',
+  aeroCss.includes("html[data-glass-theme='airy'] .dock {")
+    && aeroCss.includes("html[data-glass-theme='airy'] .dock__orb-glass {"),
+);
+
+check(
+  'seasons.css: воздушные палитры всех 4 сезонов',
+  ['winter', 'spring', 'summer', 'autumn']
+    .every((season) => seasonsCss.includes(`html[data-glass-theme='airy'] .season-layer[data-season-layer='${season}']`)),
+);
+check(
+  'seasons.css: глубокие палитры всех 4 сезонов',
+  ['winter', 'spring', 'summer', 'autumn']
+    .every((season) => seasonsCss.includes(`html[data-glass-theme='dark'] .season-layer[data-season-layer='${season}']`)),
+);
+check(
+  'seasons.css: зима — арктическое небо и северное сияние',
+  ['#0a3d7a', '#1677c8', '#49b6f2', '#1961a8', 'rgba(80, 245, 220, 0.28)', 'rgba(120, 190, 255, 0.30)']
+    .every((token) => seasonsCss.includes(token)),
+);
+check('seasons.css: весна — аквамарин и сакуровый отблеск', seasonsCss.includes('rgba(255, 174, 208, 0.34)') && seasonsCss.includes('#5ed1c8'));
+check(
+  'seasons.css: лето — лазурь и золотистое гало',
+  seasonsCss.includes('rgba(255, 232, 148, 0.48)') && seasonsCss.includes('#22d3ee'),
+);
+check('seasons.css: осень — янтарь и терракота', seasonsCss.includes('#d97724') && seasonsCss.includes('rgba(255, 196, 110, 0.42)'));
+check(
+  'seasons.css: --season-accent и --season-glow у всех сезонов',
+  ['winter', 'spring', 'summer', 'autumn'].every((season) => {
+    const block = seasonsCss.match(new RegExp(`body\\.season-${season} \\{[^}]*\\}`))?.[0] ?? '';
+    return block.includes('--season-accent:') && block.includes('--season-glow:');
+  }),
+);
+check(
+  'seasons.css: dark-акценты сезонов глубже',
+  ['winter', 'spring', 'summer', 'autumn']
+    .every((season) => seasonsCss.includes(`html[data-glass-theme='dark'] body.season-${season}`)),
+);
+check(
+  'seasons.css: верхнее световое пятно на .seasons-backdrop (многослойный background)',
+  /\.seasons-backdrop\s*\{[\s\S]{0,400}radial-gradient\([\s\S]{0,400}linear-gradient\(/.test(seasonsCss),
+);
+check('seasons.css: airy-ночь — прозрачная сапфировая (0.56)', seasonsCss.includes('rgba(4, 16, 44, 0.56) 56%'));
+check(
+  'seasons.css: dark-ночь остаётся глубокой (0.78)',
+  seasonsCss.includes("html[data-glass-theme='dark'][data-day-phase='night']") && seasonsCss.includes('rgba(5, 14, 36, 0.78) 58%'),
+);
+check(
+  'seasons.css: airy-фазы dawn/day/dusk переопределены',
+  ['dawn', 'day', 'dusk']
+    .every((phase) => seasonsCss.includes(`html[data-glass-theme='airy'][data-day-phase='${phase}']`)),
+);
+check('seasons.css: без @property и анимаций фона в темах', !/@property\s+--/.test(seasonsCss));
+
 /* ===== Итог ===== */
 
 console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);

@@ -259,6 +259,18 @@ function bindRootEvents() {
   });
 }
 
+/**
+ * Подпись пустой карточки будильников. Честно сообщаем, куда уйдёт первый
+ * будильник: в нативном Android-приложении с включёнными системными «Часами»
+ * он передаётся в «Часы» телефона, а в браузере звук синтезируется на месте.
+ */
+function emptyAlarmsHint() {
+  const usesSystemClock = isNativePlatform() && getState().useSystemClock !== false;
+  return usesSystemClock
+    ? 'Добавьте первый — он передастся в системные «Часы» Android.'
+    : 'Добавьте первый — звук синтезируется прямо в браузере.';
+}
+
 function render() {
   if (!root) return;
 
@@ -273,7 +285,7 @@ function render() {
     : `
       <div class="empty-state">
         ${ICONS.bellLarge}
-        <p>Будильников пока нет.<br>Добавьте первый — звук синтезируется прямо в браузере.</p>
+        <p>Будильников пока нет.<br>${emptyAlarmsHint()}</p>
       </div>`;
 
   const clockAvailable = isSystemAlarmSupported();

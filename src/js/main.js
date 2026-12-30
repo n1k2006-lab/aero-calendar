@@ -13,6 +13,7 @@ import {
   DAY_PHASE_OVERRIDES,
   DEFAULT_AI_BASE_URL,
   DEFAULT_AI_MODEL,
+  GLASS_THEMES,
   WIDGET_STYLES,
   getEventsByDate,
   getState,
@@ -66,6 +67,8 @@ const WIDGET_STYLE_TITLES = {
 
 function init() {
   initNativeShell();
+  // Стиль интерфейса читают aero.css и seasons.css: ставим атрибут до первой отрисовки
+  applyGlassTheme(getState().glassTheme);
   // «Живое стекло»: блики панелей реагируют на наклон устройства или указатель
   initGyroGlass();
   initHaptics();
@@ -144,28 +147,71 @@ function initNativeShell() {
   document.documentElement.classList.toggle('is-native', native);
 }
 
+/* ===== Стиль интерфейса (Воздушное Aero / Тёмное стекло) ===== */
+
+/**
+ * Пишет html[data-glass-theme] — единственный переключатель палитры стекла.
+ * Атрибут меняется только при реальной смене стиля: лишние записи в dataset
+ * заставляют Android WebView пересобирать слои с backdrop-filter.
+ * Возвращает применённое значение.
+ */
+function applyGlassTheme(theme) {
+  const next = GLASS_THEMES.includes(theme) ? theme : 'airy';
+  const root = document.documentElement;
+  if (root && root.dataset.glassTheme !== next) root.dataset.glassTheme = next;
+  return next;
+}
+
 /* ===== Часы и дата в шапке ===== */
 
+/**
+ * Часы в капсуле рядом с «Aero Calendar» идут ровно по минуте: следующий тик
+ * планируется на начало следующей минуты (60000 − Date.now() % 60000 + 50 мс),
+ * а не «раз в 15 секунд». Так время не отстаёт на минуту после пробуждения
+ * телефона, а DOM трогаем только когда текст HH:MM реально изменился.
+ */
 function initClock() {
   const clockEl = document.querySelector('#header-clock');
   const dateEl = document.querySelector('#header-date');
+  let timerId = 0;
+  let lastClockText = '';
+  let lastDateText = '';
 
   const tick = () => {
     const now = new Date();
+
     if (clockEl) {
-      clockEl.textContent = now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+      const text = now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });
+      if (text !== lastClockText) {
+        lastClockText = text;
+        clockEl.textContent = text;
+      }
     }
+
     if (dateEl) {
       const weekday = WEEKDAYS_FULL[(now.getDay() + 6) % 7];
-      dateEl.textContent = `${weekday}, ${now.getDate()} ${MONTHS_GENITIVE[now.getMonth()]}`;
+      const text = `${weekday}, ${now.getDate()} ${MONTHS_GENITIVE[now.getMonth()]}`;
+      if (text !== lastDateText) {
+        lastDateText = text;
+        dateEl.textContent = text;
+      }
     }
   };
 
-  tick();
-  window.setInterval(tick, 15000);
+  const scheduleNextTick = () => {
+    window.clearTimeout(timerId);
+    tick();
+    // 50 мс запаса: будильник таймера не гарантирует точность до миллисекунды
+    timerId = window.setTimeout(scheduleNextTick, 60000 - (Date.now() % 60000) + 50);
+  };
+
+  scheduleNextTick();
+
+  // Возврат из фона и фокус окна: время обновляется сразу, без ожидания тика
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) tick();
+    if (!document.hidden) scheduleNextTick();
   });
+  window.addEventListener('focus', scheduleNextTick);
 }
 
 /* ===== Карточка «Сегодня» ===== */
@@ -367,6 +413,8 @@ function initSettingsForm() {
   const hapticsSwitch = form.querySelector('#visual-haptics');
   // Стиль прозрачности нативного виджета (Часть 3)
   const widgetStyleButtons = Array.from(form.querySelectorAll('[data-widget-style]'));
+  // Стиль интерфейса: «Воздушное Aero» / «Тёмное стекло» (стеклянный сегмент-переключатель)
+  const glassThemeButtons = Array.from(form.querySelectorAll('[data-glass-theme]'));
   const resetButton = document.querySelector('#reset-data');
   const statusEl = document.querySelector('#settings-status');
   const newsSwitches = {
@@ -513,6 +561,14 @@ function initSettingsForm() {
     const widgetStyle = WIDGET_STYLES.includes(state.widgetStyle) ? state.widgetStyle : 'glass';
     widgetStyleButtons.forEach((button) => {
       const active = button.dataset.widgetStyle === widgetStyle;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+
+    // Стиль интерфейса: html[data-glass-theme] + подсветка активного сегмента
+    const glassTheme = applyGlassTheme(state.glassTheme);
+    glassThemeButtons.forEach((button) => {
+      const active = button.dataset.glassTheme === glassTheme;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     });
@@ -822,6 +878,23 @@ function initSettingsForm() {
       setVisualSettings({ widgetStyle: style });
       syncVisualSwitches();
       showStatus(`Стиль виджета: ${WIDGET_STYLE_TITLES[style] ?? style}`);
+    });
+  });
+
+  // Стиль интерфейса: state.js + html[data-glass-theme] меняются сразу, без «Сохранить»
+  glassThemeButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      const theme = button.dataset.glassTheme;
+      if (!GLASS_THEMES.includes(theme)) return;
+      if (getState().glassTheme === theme) return;
+
+      triggerHaptic('light');
+      setVisualSettings({ glassTheme: theme });
+      applyGlassTheme(theme);
+      syncVisualSwitches();
+      showStatus(theme === 'dark'
+        ? 'Стиль интерфейса: Тёмное стекло'
+        : 'Стиль интерфейса: Воздушное Aero');
     });
   });
 
