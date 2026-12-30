@@ -28,7 +28,7 @@ import { initCalendar } from './calendar.js';
 import { initWeather, clearWeatherCache } from './weather.js';
 import { initAlarms } from './alarms.js';
 import { initAssistant, checkConnection } from './ai-assistant.js';
-import { initVoice, getRussianVoices, onVoicesChanged } from './voice.js';
+import { detectVoiceBackend, initVoice, getRussianVoices, onVoicesChanged, refreshTtsStatus } from './voice.js';
 import { clearNewsCache, getFreshNews } from './news.js';
 
 const WEEKDAYS_FULL = [
@@ -477,11 +477,14 @@ function initSettingsForm() {
     if (!voiceSelect || typeof document.createElement !== 'function') return;
 
     const voices = getRussianVoices();
+    const native = detectVoiceBackend() === 'capacitor';
     voiceSelect.innerHTML = '';
 
     const autoOption = document.createElement('option');
     autoOption.value = '';
-    autoOption.textContent = 'Авто — лучший русский голос';
+    autoOption.textContent = !voices.length && native
+      ? 'Авто — системный голос Android'
+      : 'Авто — лучший русский голос';
     voiceSelect.append(autoOption);
 
     voices.forEach((voice) => {
@@ -495,7 +498,14 @@ function initSettingsForm() {
     const exists = voices.some((voice) => (voice.voiceURI || voice.name) === stored);
     voiceSelect.value = exists ? stored : '';
     voiceSelect.disabled = voices.length === 0;
-    voiceSelect.title = voices.length ? 'Выберите голос озвучки' : 'Русские голоса ещё не загрузились';
+    voiceSelect.title = voices.length
+      ? 'Выберите голос озвучки'
+      : native
+        ? 'На Android озвучка идёт через системный голос устройства'
+        : 'Русские голоса ещё не загрузились';
+
+    // Бейдж «Озвучка (TTS)» перепроверяет нативный плагин на Android
+    void refreshTtsStatus();
   };
 
   // Показ/скрытие API-ключа
@@ -650,7 +660,9 @@ function initSettingsForm() {
   newsRefreshButton?.addEventListener('click', async () => {
     if (newsRefreshButton.disabled) return;
 
-    const label = newsRefreshButton.textContent;
+    // Кнопка обязана вернуться в исходное состояние при любом исходе
+    const defaultLabel = 'Обновить новости сейчас';
+    const label = (newsRefreshButton.textContent ?? '').trim() || defaultLabel;
     newsRefreshButton.disabled = true;
     newsRefreshButton.textContent = 'Обновляем…';
     showNewsStatus('Загружаем свежие заголовки…', { hold: 20000 });
@@ -659,14 +671,17 @@ function initSettingsForm() {
       clearNewsCache();
       const result = await getFreshNews({ forceRefresh: true, maxItems: 14 });
 
-      if (result.items.length) {
-        const failed = result.failedSources.length;
-        showNewsStatus(`Загружено ${result.items.length} заголовков${failed ? ` · ${failed} лент недоступно` : ''}`);
-      } else {
-        showNewsStatus('Не удалось загрузить новости: проверьте интернет', { error: true, hold: 6000 });
-      }
+      // Компактный отчёт для телефона: сразу видно, какая лента ответила, а какая нет
+      showNewsStatus(describeNewsReport(result), {
+        error: !result.items.length,
+        hold: result.items.length ? 12000 : 9000,
+      });
     } catch (error) {
-      showNewsStatus('Не удалось загрузить новости: проверьте интернет', { error: true, hold: 6000 });
+      const reason = String(error?.message ?? '').trim();
+      showNewsStatus(`Не удалось загрузить новости${reason ? `: ${reason}` : ': проверьте интернет'}`, {
+        error: true,
+        hold: 9000,
+      });
     } finally {
       newsRefreshButton.disabled = false;
       newsRefreshButton.textContent = label;
@@ -743,6 +758,40 @@ function pluralize(count, forms) {
   if (mod10 === 1 && mod100 !== 11) return forms[0];
   if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return forms[1];
   return forms[2];
+}
+
+/**
+ * Компактный отчёт об обновлении RSS для телефона:
+ * «Загружено 12 заголовков (источники: Google News 5, Хабр 4). Недоступно: 2 (РБК: таймаут, Onliner: HTTP 403).»
+ */
+function describeNewsReport(result) {
+  const sources = (Array.isArray(result?.sources) ? result.sources : [])
+    .filter((entry) => entry && Number(entry.count) > 0);
+  const loadedTotal = sources.reduce((sum, entry) => sum + Number(entry.count || 0), 0);
+  const total = Array.isArray(result?.items) && result.items.length ? result.items.length : loadedTotal;
+
+  const shownSources = sources.slice(0, 4).map((entry) => `${entry.source} ${entry.count}`);
+  if (sources.length > shownSources.length) shownSources.push('…');
+
+  const failed = (Array.isArray(result?.failedSources) ? result.failedSources : [])
+    .map((entry) => {
+      if (typeof entry === 'string') return { source: entry, reason: 'недоступно' };
+      return {
+        source: String(entry?.source || entry?.url || 'лента').trim() || 'лента',
+        reason: String(entry?.reason || 'недоступно').trim() || 'недоступно',
+      };
+    });
+
+  const head = `Загружено ${total} ${pluralize(total, ['заголовок', 'заголовка', 'заголовков'])}`;
+  const list = shownSources.length ? ` (источники: ${shownSources.join(', ')})` : '';
+
+  if (!failed.length) return `${head}${list}.`;
+
+  const shownFailures = failed.slice(0, 4).map((entry) => `${entry.source}: ${entry.reason}`);
+  const hidden = failed.length - shownFailures.length;
+  const tail = hidden > 0 ? `, ещё ${hidden}` : '';
+
+  return `${head}${list}. Недоступно: ${failed.length} (${shownFailures.join(', ')}${tail}).`;
 }
 
 init();

@@ -53,6 +53,7 @@ import {
   detectNewsCategory,
   getFreshNews,
   isMorningBriefingRequest,
+  withTimeout,
 } from './news.js';
 
 /** Краткая схема контракта — используется в подсказках интерфейса. */
@@ -74,6 +75,8 @@ const TEXT_HISTORY_LIMIT = 6;
 const WEATHER_CACHE_KEY = 'aero_weather_cache_v1';
 /** Один кандидат цепочки: зависшая бесплатная модель не должна вешать чат. */
 const ATTEMPT_TIMEOUT = 18000;
+/** RSS внутри чата: даже если все ленты зависли, ответ приходит максимум через 10 с. */
+const NEWS_WAIT_TIMEOUT = 10000;
 const ACTION_TEMPERATURE = 0.3;
 const TEXT_TEMPERATURE = 0.7;
 const MAX_ACTIONS = 25;
@@ -1979,86 +1982,100 @@ async function runNewsSummary(prompt, categories, { fromVoice = false, forceSpea
   render();
   setLiveStatus('Загружаю свежие RSS-новости…');
 
-  let news = { items: [], fromCache: false, failedSources: [] };
   try {
-    news = await getFreshNews({ categories, customUrls: state.customRssUrls, maxItems: 12 });
-  } catch (error) {
-    console.warn('[ai-assistant] Не удалось загрузить RSS-новости:', error);
-  }
+    let news = { items: [], fromCache: false, failedSources: [], sources: [] };
+    try {
+      // getFreshNews уже ограничен 9 с; внешний withTimeout — гарантия для чата
+      news = await withTimeout(
+        getFreshNews({ categories, customUrls: state.customRssUrls, maxItems: 12 }),
+        NEWS_WAIT_TIMEOUT,
+        'таймаут новостей',
+      );
+    } catch (error) {
+      console.warn('[ai-assistant] Не удалось загрузить RSS-новости:', error);
+    }
 
-  if (!news.items.length) {
+    if (!news.items.length) {
+      busy = false;
+      clearLiveStatus();
+
+      pushMessage({ role: 'assistant', text: NEWS_OFFLINE_MESSAGE, error: true, prompt });
+      saveHistory();
+      render();
+
+      return {
+        ok: false,
+        mode: 'news',
+        reply: NEWS_OFFLINE_MESSAGE,
+        actions: [],
+        changes: 0,
+        badges: [],
+        error: 'news-offline',
+        newsItems: [],
+      };
+    }
+
+    const labels = categories.map(categoryLabel).join(', ') || 'разные темы';
+    let ai = { ok: false, text: '', usedModel: '', usedProvider: '' };
+
+    if (buildCandidateQueue(state).length) {
+      setLiveStatus('Готовлю сводку новостей…');
+      try {
+        ai = await askAiTextDirect({
+          systemPrompt: NEWS_SUMMARY_PROMPT,
+          userPrompt: `Свежие новости (${labels}):\n${buildNewsDigest(news.items, 10)}`,
+          state,
+        });
+      } catch (error) {
+        console.warn('[ai-assistant] Не удалось пересказать новости:', error);
+      }
+    }
+
     busy = false;
     clearLiveStatus();
 
-    pushMessage({ role: 'assistant', text: NEWS_OFFLINE_MESSAGE, error: true, prompt });
+    const aiUsed = Boolean(ai.ok && ai.text);
+    const text = aiUsed ? ai.text : localNewsText(news.items);
+    const newsItems = pickNewsSources(news.items, 6);
+    const badges = aiUsed ? [] : ['📰 Сводка без ИИ'];
+
+    const entry = pushMessage({
+      role: 'assistant',
+      text,
+      badges,
+      model: aiUsed ? ai.usedModel : '',
+      provider: aiUsed ? ai.usedProvider : '',
+      newsItems,
+      prompt,
+    });
+
     saveHistory();
     render();
 
+    if (shouldSpeak({ fromVoice, forceSpeak })) speak(text);
+
     return {
-      ok: false,
+      ok: true,
       mode: 'news',
-      reply: NEWS_OFFLINE_MESSAGE,
+      reply: text,
       actions: [],
       changes: 0,
-      badges: [],
-      error: 'news-offline',
-      newsItems: [],
+      badges,
+      messageId: entry.id,
+      newsItems,
+      usedModel: aiUsed ? ai.usedModel : '',
+      usedProvider: aiUsed ? ai.usedProvider : '',
+      aiUsed,
+      fromCache: news.fromCache,
     };
-  }
-
-  const labels = categories.map(categoryLabel).join(', ') || 'разные темы';
-  let ai = { ok: false, text: '', usedModel: '', usedProvider: '' };
-
-  if (buildCandidateQueue(state).length) {
-    setLiveStatus('Готовлю сводку новостей…');
-    try {
-      ai = await askAiTextDirect({
-        systemPrompt: NEWS_SUMMARY_PROMPT,
-        userPrompt: `Свежие новости (${labels}):\n${buildNewsDigest(news.items, 10)}`,
-        state,
-      });
-    } catch (error) {
-      console.warn('[ai-assistant] Не удалось пересказать новости:', error);
+  } finally {
+    // Пузырь «Ассистент печатает…» и флаг busy снимаются при любом исключении
+    if (busy) {
+      busy = false;
+      clearLiveStatus();
+      render();
     }
   }
-
-  busy = false;
-  clearLiveStatus();
-
-  const aiUsed = Boolean(ai.ok && ai.text);
-  const text = aiUsed ? ai.text : localNewsText(news.items);
-  const newsItems = pickNewsSources(news.items, 6);
-  const badges = aiUsed ? [] : ['📰 Сводка без ИИ'];
-
-  const entry = pushMessage({
-    role: 'assistant',
-    text,
-    badges,
-    model: aiUsed ? ai.usedModel : '',
-    provider: aiUsed ? ai.usedProvider : '',
-    newsItems,
-    prompt,
-  });
-
-  saveHistory();
-  render();
-
-  if (shouldSpeak({ fromVoice, forceSpeak })) speak(text);
-
-  return {
-    ok: true,
-    mode: 'news',
-    reply: text,
-    actions: [],
-    changes: 0,
-    badges,
-    messageId: entry.id,
-    newsItems,
-    usedModel: aiUsed ? ai.usedModel : '',
-    usedProvider: aiUsed ? ai.usedProvider : '',
-    aiUsed,
-    fromCache: news.fromCache,
-  };
 }
 
 /**
@@ -2076,76 +2093,106 @@ async function runMorningBriefing(prompt, { fromVoice = false, forceSpeak = fals
   render();
   setLiveStatus('Собираю погоду, дела и свежие новости…');
 
-  let news = { items: [] };
   try {
-    news = await getFreshNews({ maxItems: 8 });
-  } catch (error) {
-    console.warn('[ai-assistant] Брифинг: новости недоступны:', error);
-  }
-
-  let ai = { ok: false, text: '', usedModel: '', usedProvider: '' };
-
-  if (buildCandidateQueue(state).length) {
-    setLiveStatus('Собираю утреннюю сводку…');
+    let news = { items: [] };
     try {
-      ai = await askAiTextDirect({
-        systemPrompt: MORNING_BRIEFING_PROMPT,
-        userPrompt: buildBriefingContext(state, news.items),
-        state,
-      });
+      // Даже если все RSS зависли — через 10 с брифинг всё равно расскажет
+      // погоду, дела дня и будильник (новости просто выпадут)
+      news = await withTimeout(
+        getFreshNews({ maxItems: 8 }),
+        NEWS_WAIT_TIMEOUT,
+        'таймаут новостей',
+      );
     } catch (error) {
-      console.warn('[ai-assistant] Брифинг: ИИ недоступен:', error);
+      console.warn('[ai-assistant] Брифинг: новости недоступны:', error);
+    }
+
+    let ai = { ok: false, text: '', usedModel: '', usedProvider: '' };
+
+    if (buildCandidateQueue(state).length) {
+      setLiveStatus('Собираю утреннюю сводку…');
+      try {
+        ai = await askAiTextDirect({
+          systemPrompt: MORNING_BRIEFING_PROMPT,
+          userPrompt: buildBriefingContext(state, news.items),
+          state,
+        });
+      } catch (error) {
+        console.warn('[ai-assistant] Брифинг: ИИ недоступен:', error);
+      }
+    }
+
+    busy = false;
+    clearLiveStatus();
+
+    const aiUsed = Boolean(ai.ok && ai.text);
+    const text = aiUsed ? ai.text : localBriefingText(state, news.items);
+    const newsItems = pickNewsSources(news.items, 4);
+    const badges = [];
+
+    if (!news.items.length) badges.push('📡 Новости сейчас недоступны');
+    if (!aiUsed) badges.push('⚡ Локальный брифинг');
+
+    const entry = pushMessage({
+      role: 'assistant',
+      text,
+      badges,
+      model: aiUsed ? ai.usedModel : '',
+      provider: aiUsed ? ai.usedProvider : '',
+      newsItems,
+      prompt,
+    });
+
+    saveHistory();
+    render();
+
+    // Утренний брифинг — это радио: озвучиваем по запросу (чипс/голос/автоозвучка)
+    if (shouldSpeak({ fromVoice, forceSpeak })) speak(text);
+
+    return {
+      ok: true,
+      mode: 'briefing',
+      reply: text,
+      actions: [],
+      changes: 0,
+      badges,
+      messageId: entry.id,
+      newsItems,
+      usedModel: aiUsed ? ai.usedModel : '',
+      usedProvider: aiUsed ? ai.usedProvider : '',
+      aiUsed,
+    };
+  } finally {
+    // «Доброе утро» НИКОГДА не зависает на «Ассистент печатает…»
+    if (busy) {
+      busy = false;
+      clearLiveStatus();
+      render();
     }
   }
-
-  busy = false;
-  clearLiveStatus();
-
-  const aiUsed = Boolean(ai.ok && ai.text);
-  const text = aiUsed ? ai.text : localBriefingText(state, news.items);
-  const newsItems = pickNewsSources(news.items, 4);
-  const badges = [];
-
-  if (!news.items.length) badges.push('📡 Новости сейчас недоступны');
-  if (!aiUsed) badges.push('⚡ Локальный брифинг');
-
-  const entry = pushMessage({
-    role: 'assistant',
-    text,
-    badges,
-    model: aiUsed ? ai.usedModel : '',
-    provider: aiUsed ? ai.usedProvider : '',
-    newsItems,
-    prompt,
-  });
-
-  saveHistory();
-  render();
-
-  // Утренний брифинг — это радио: озвучиваем по запросу (чипс/голос/автоозвучка)
-  if (shouldSpeak({ fromVoice, forceSpeak })) speak(text);
-
-  return {
-    ok: true,
-    mode: 'briefing',
-    reply: text,
-    actions: [],
-    changes: 0,
-    badges,
-    messageId: entry.id,
-    newsItems,
-    usedModel: aiUsed ? ai.usedModel : '',
-    usedProvider: aiUsed ? ai.usedProvider : '',
-    aiUsed,
-  };
 }
 
 /**
  * Главная точка входа: чат и голосовой модуль Этапа 4.
  *   const { reply } = await askAssistant(text, { fromVoice: true });
  * Возвращает текст ответа, применённые действия и их бейджи.
+ *
+ * Обёртка гарантирует снятие флага busy и пузыря «Ассистент печатает…»
+ * даже при непредвиденном исключении внутри любой ветки.
  */
-export async function askAssistant(text, { fromVoice = false, forceAi = false, forceSpeak = false } = {}) {
+export async function askAssistant(text, options = {}) {
+  try {
+    return await runAssistantRequest(text, options);
+  } finally {
+    if (busy) {
+      busy = false;
+      clearLiveStatus();
+      render();
+    }
+  }
+}
+
+async function runAssistantRequest(text, { fromVoice = false, forceAi = false, forceSpeak = false } = {}) {
   const prompt = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (!prompt) {
     return { ok: false, reply: '', actions: [], changes: 0, badges: [], error: 'empty' };

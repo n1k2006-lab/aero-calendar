@@ -235,7 +235,18 @@ check(
   state.DEFAULT_NEWS_FEEDS.map((feed) => feed.id).join(','),
 );
 check('DEFAULT_NEWS_FEEDS: все включены', state.DEFAULT_NEWS_FEEDS.every((feed) => feed.enabled === true));
-check('tech: две ленты (Хабр и 3DNews)', state.DEFAULT_NEWS_FEEDS.find((feed) => feed.id === 'tech')?.urls.length === 2);
+check(
+  'world: Google News + Lenta.ru',
+  JSON.stringify(state.DEFAULT_NEWS_FEEDS.find((feed) => feed.id === 'world')?.urls)
+    === '["https://news.google.com/rss?hl=ru&gl=RU&ceid=RU:ru","https://lenta.ru/rss/news"]',
+  JSON.stringify(state.DEFAULT_NEWS_FEEDS.find((feed) => feed.id === 'world')?.urls),
+);
+check(
+  'tech: две ленты (Хабр и iXBT)',
+  state.DEFAULT_NEWS_FEEDS.find((feed) => feed.id === 'tech')?.urls.length === 2
+    && state.DEFAULT_NEWS_FEEDS.find((feed) => feed.id === 'tech').urls.includes('https://www.ixbt.com/export/news.rss'),
+  JSON.stringify(state.DEFAULT_NEWS_FEEDS.find((feed) => feed.id === 'tech')?.urls),
+);
 check('finance: РБК и ForkLog', state.DEFAULT_NEWS_FEEDS.find((feed) => feed.id === 'finance')?.urls.length === 2);
 
 state.setNewsSettings({ newsCategories: { tech: false } });
@@ -388,8 +399,14 @@ const partialNews = await news.getFreshNews({
 
 check('битая лента не роняет остальные', partialNews.items.length > 0, String(partialNews.items.length));
 check(
-  'failedSources содержит битую ленту',
-  partialNews.failedSources.includes('https://feed.test/broken.xml'),
+  'failedSources содержит битую ленту (объект { source, url, reason })',
+  partialNews.failedSources.some((entry) => entry?.url === 'https://feed.test/broken.xml'
+    && typeof entry.reason === 'string' && entry.reason.length > 0),
+  JSON.stringify(partialNews.failedSources),
+);
+check(
+  'failedSources: у каждой записи есть source, url и reason',
+  partialNews.failedSources.every((entry) => entry && entry.source && entry.url && entry.reason),
   JSON.stringify(partialNews.failedSources),
 );
 
@@ -409,11 +426,16 @@ const HABR_XML = `<?xml version="1.0"?><rss><channel>
     <pubDate>Tue, 30 Dec 2025 10:00:00 +0000</pubDate></item>
 </channel></rss>`;
 
-const NEWS3D_XML = `<?xml version="1.0"?><rss><channel>
-  <item><title>Смартфон с рекордной камерой представлен</title><link>https://3dnews.example/1</link>
+const IXBT_XML = `<?xml version="1.0"?><rss><channel>
+  <item><title>Смартфон с рекордной камерой представлен</title><link>https://ixbt.example/1</link>
     <pubDate>Tue, 30 Dec 2025 11:00:00 +0000</pubDate></item>
-  <item><title>Видеокарта нового поколения в продаже</title><link>https://3dnews.example/2</link>
+  <item><title>Видеокарта нового поколения в продаже</title><link>https://ixbt.example/2</link>
     <pubDate>Tue, 30 Dec 2025 09:00:00 +0000</pubDate></item>
+</channel></rss>`;
+
+const LENTA_XML = `<?xml version="1.0"?><rss><channel>
+  <item><title>Лента: главное событие часа</title><link>https://lenta.example/1</link>
+    <pubDate>Tue, 30 Dec 2025 13:10:00 +0000</pubDate></item>
 </channel></rss>`;
 
 /* ===== Тест 6: «Расскажи новости технологий» без ключа ===== */
@@ -427,7 +449,7 @@ state.setNewsSettings({ newsCategories: { world: false, tech: true, auto: false,
 news.clearNewsCache();
 rssByUrl.clear();
 rssByUrl.set('https://habr.com/ru/rss/best/daily/?fl=ru', HABR_XML);
-rssByUrl.set('https://3dnews.ru/news/rss/', NEWS3D_XML);
+rssByUrl.set('https://www.ixbt.com/export/news.rss', IXBT_XML);
 resetFetchLog();
 spokenTexts.length = 0;
 
@@ -511,7 +533,8 @@ news.clearNewsCache();
 rssByUrl.clear();
 rssByUrl.set('https://news.google.com/rss?hl=ru&gl=RU&ceid=RU:ru', WORLD_XML);
 rssByUrl.set('https://habr.com/ru/rss/best/daily/?fl=ru', HABR_XML);
-rssByUrl.set('https://3dnews.ru/news/rss/', NEWS3D_XML);
+rssByUrl.set('https://www.ixbt.com/export/news.rss', IXBT_XML);
+rssByUrl.set('https://lenta.ru/rss/news', LENTA_XML);
 
 storage.set('aero_weather_cache_v1', JSON.stringify({
   key: '55.756,37.617',
@@ -576,6 +599,90 @@ check('брифинг с ИИ: модель в ответе', aiBriefing.usedMod
 check('брифинг с ИИ: источники приложены', aiBriefing.newsItems.length > 0, JSON.stringify(aiBriefing.newsItems.length));
 check('брифинг с ИИ: один запрос к ИИ', aiCalls() === 1, String(aiCalls()));
 check('брифинг с ИИ: RSS из кэша', rssCalls() === 0, String(rssCalls()));
+
+/* ===== Тест 9: зависшая лента не блокирует остальные ===== */
+
+console.log('\nТест 9 — зависшая лента: жёсткий таймаут и частичный результат');
+
+state.resetState();
+state.setNewsSettings({
+  newsCategories: { world: false, tech: false, auto: false, finance: false },
+  customRssUrls: ['https://feed.test/fast.xml', 'https://feed.test/hang.xml'],
+});
+news.clearNewsCache();
+rssByUrl.clear();
+rssByUrl.set('https://feed.test/fast.xml', FEED_A);
+
+const hangingUrls = new Set();
+
+/** Первая лента висит вечно (как нативный DNS при VPN), вторая отвечает сразу. */
+const hangAwareFetch = (url, options = {}) => {
+  const target = String(url);
+  if (target.includes('hang.xml')) {
+    hangingUrls.add(target);
+    return new Promise((resolve, reject) => {
+      options.signal?.addEventListener?.('abort', () => {
+        reject(Object.assign(new Error('Aborted'), { name: 'AbortError' }));
+      });
+    });
+  }
+  return globalThis.fetch(url, options);
+};
+
+const hangStartedAt = Date.now();
+const hangResult = await news.getFreshNews({
+  categories: [],
+  customUrls: state.getState().customRssUrls,
+  forceRefresh: true,
+  feedTimeoutMs: 150,
+  totalTimeoutMs: 1500,
+  fetchImpl: hangAwareFetch,
+});
+const hangElapsed = Date.now() - hangStartedAt;
+
+check('зависшая лента: getFreshNews завершился и не завис', hangResult && Array.isArray(hangResult.items));
+check('зависшая лента: уложились в таймаут (< 2 с)', hangElapsed < 2000, `${hangElapsed} мс`);
+check(
+  'зависшая лента: новости второй ленты получены',
+  hangResult.items.length === 2,
+  JSON.stringify(hangResult.items.map((item) => item.title)),
+);
+check(
+  'зависшая лента: помечена с причиной «таймаут»',
+  hangResult.failedSources.some((entry) => entry?.url === 'https://feed.test/hang.xml' && entry.reason === 'таймаут'),
+  JSON.stringify(hangResult.failedSources),
+);
+check(
+  'зависшая лента: быстрая лента в отчёте sources',
+  hangResult.sources.some((entry) => entry?.url === 'https://feed.test/fast.xml' && entry.count === 2),
+  JSON.stringify(hangResult.sources),
+);
+check('зависшая лента: запрос действительно уходил в сеть', hangingUrls.size > 0, String(hangingUrls.size));
+
+/* ===== Тест 10: withTimeout выходит даже из вечного промиса ===== */
+
+console.log('\nТест 10 — withTimeout() освобождает зависший промис');
+
+const timeoutStartedAt = Date.now();
+
+let timeoutError = null;
+try {
+  await news.withTimeout(new Promise(() => {}), 120, 'таймаут теста');
+} catch (error) {
+  timeoutError = error;
+}
+const timeoutElapsed = Date.now() - timeoutStartedAt;
+
+check('withTimeout: промис отклонён', Boolean(timeoutError));
+check('withTimeout: помечен как таймаут', timeoutError?.isTimeout === true && timeoutError?.code === 'timeout');
+check('withTimeout: текст ошибки по-русски', /таймаут/i.test(String(timeoutError?.message ?? '')), String(timeoutError?.message));
+check('withTimeout: сработал быстро', timeoutElapsed >= 80 && timeoutElapsed < 1500, `${timeoutElapsed} мс`);
+check('withTimeout: быстрый промис не ломается', await news.withTimeout(Promise.resolve('ok'), 500) === 'ok');
+check(
+  'newsFailureReason: таймаут распознан',
+  news.newsFailureReason(timeoutError) === 'таймаут',
+  news.newsFailureReason(timeoutError),
+);
 
 /* ===== Итог ===== */
 

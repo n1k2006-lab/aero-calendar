@@ -21,10 +21,68 @@ import {
 
 export const NEWS_CACHE_KEY = 'aero_news_cache_v1';
 export const NEWS_CACHE_TTL = 30 * 60 * 1000;
-export const NEWS_USER_AGENT = 'Mozilla/5.0 AeroCalendar/1.0';
+export const NEWS_USER_AGENT = 'Mozilla/5.0 (Linux; Android 14) AeroCalendar/1.0';
 export const NEWS_SUMMARY_LIMIT = 240;
 
+/** Жёсткие лимиты: ни одна лента не может вешать интерфейс бесконечно. */
+export const FEED_TIMEOUT = 7000;
+export const NEWS_TOTAL_TIMEOUT = 9000;
+export const NATIVE_REQUEST_TIMEOUT = 6500;
+
 const WEB_TIMEOUT = 8000;
+
+/** Заголовки для нативного запроса: без них часть сайтов отдаёт капчу. */
+const NATIVE_HTTP_HEADERS = {
+  'User-Agent': NEWS_USER_AGENT,
+  Accept: 'application/rss+xml, application/xml, text/xml, */*',
+};
+
+/** Таймауты самого плагина. Нативный DNS при VPN может их игнорировать. */
+const NATIVE_CONNECT_TIMEOUT = 5000;
+const NATIVE_READ_TIMEOUT = 6000;
+
+/**
+ * Жёсткий таймаут для любого промиса: `Promise.race` + `setTimeout`
+ * с обязательным `clearTimeout` в `finally`.
+ *
+ * Нужен потому, что нативный CapacitorHttp при включённом VPN может вообще
+ * не резолвиться (DNS-запрос висит), игнорируя connectTimeout/readTimeout.
+ *
+ * @param {Promise<*>} promise — исходная операция
+ * @param {number} ms — предел ожидания в миллисекундах
+ * @param {string} label — текст ошибки (попадает в failedSources)
+ * @returns {Promise<*>}
+ */
+export function withTimeout(promise, ms, label = 'таймаут') {
+  const limit = Math.max(1, Number(ms) || 1);
+  let timer = 0;
+
+  const guarded = Promise.resolve(promise);
+  // Поздний reject уже проигравшего промиса не должен всплывать как unhandled
+  guarded.catch(() => {});
+
+  const timeoutPromise = new Promise((resolve, reject) => {
+    // Таймер НЕ unref-аем: он единственная гарантия выхода из зависшего промиса
+    timer = setTimeout(() => {
+      const error = new Error(String(label || 'таймаут'));
+      error.isTimeout = true;
+      error.code = 'timeout';
+      reject(error);
+    }, limit);
+  });
+
+  return Promise.race([guarded, timeoutPromise]).finally(() => clearTimeout(timer));
+}
+
+/** Человеческое имя ошибки ленты: 'таймаут', 'HTTP 503', 'не RSS (защита сайта)'. */
+export function newsFailureReason(error) {
+  if (!error) return 'неизвестная ошибка';
+  if (error.isTimeout || error.code === 'timeout') return 'таймаут';
+
+  const message = String(error.message ?? error.reason ?? error ?? '').trim();
+  if (!message) return 'ошибка сети';
+  return message.slice(0, 120);
+}
 
 const ENTITY_MAP = {
   amp: '&',
@@ -213,24 +271,43 @@ function defaultFetchImpl() {
 }
 
 /**
- * Ленивый импорт @capacitor/core: в Node-тестах и вебе просто вернёт null,
- * поэтому модуль можно импортировать где угодно без ошибок.
+ * Ленивый импорт @capacitor/core: в Node-тестах и вебе просто вернёт
+ * `{ isNative: false, http: null }`, поэтому модуль можно импортировать
+ * где угодно без ошибок. Мост `globalThis.Capacitor` тоже учитывается —
+ * так нативная сборка находится даже без явного импорта.
  */
 async function loadNativeHttp() {
+  let core = null;
   try {
-    const core = await import('@capacitor/core');
-    const Capacitor = core?.Capacitor;
-    if (!Capacitor?.isNativePlatform?.()) return null;
-    const http = core?.CapacitorHttp ?? Capacitor?.Plugins?.CapacitorHttp;
-    return http?.get ? http : null;
+    const module = await import('@capacitor/core');
+    core = module?.Capacitor ?? module?.default ?? null;
   } catch (error) {
-    return null;
+    core = null;
   }
+
+  const bridged = typeof globalThis === 'undefined' ? null : globalThis.Capacitor;
+  const candidates = [core, bridged].filter(Boolean);
+
+  const isNative = candidates.some((candidate) => {
+    try {
+      return typeof candidate.isNativePlatform === 'function' && Boolean(candidate.isNativePlatform());
+    } catch (error) {
+      return false;
+    }
+  });
+
+  const http = candidates
+    .map((candidate) => candidate?.CapacitorHttp ?? candidate?.Plugins?.CapacitorHttp)
+    .find((plugin) => typeof plugin?.get === 'function') ?? null;
+
+  return { isNative, http };
 }
 
 async function fetchWithTimeout(fetchImpl, url, options = {}, timeoutMs = WEB_TIMEOUT) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  // В Node таймер отмены не должен удерживать процесс после завершения тестов
+  if (typeof timer?.unref === 'function') timer.unref();
 
   try {
     return await fetchImpl(url, { ...options, signal: controller.signal });
@@ -239,33 +316,77 @@ async function fetchWithTimeout(fetchImpl, url, options = {}, timeoutMs = WEB_TI
   }
 }
 
+/** Безопасно приводит ответ плагина к строке (объект → JSON, null → ''). */
+export function nativeResponseText(data) {
+  if (typeof data === 'string') return data;
+  if (data === null || data === undefined) return '';
+
+  try {
+    return JSON.stringify(data || '');
+  } catch (error) {
+    return String(data);
+  }
+}
+
+/**
+ * Проверяет, что в ответе действительно лента, а не HTML-заглушка.
+ * Возвращает исходный текст либо выбрасывает понятную ошибку.
+ */
+export function assertFeedText(value) {
+  const text = String(value ?? '');
+  if (!text.trim()) throw new Error('Пустой ответ ленты');
+  if (/<item\b/i.test(text) || /<entry\b/i.test(text)) return text;
+
+  const looksLikeHtml = /<!doctype html|<html\b|<head\b|<body\b/i.test(text);
+  const looksLikeShield = /cloudflare|captcha|attention required|checking your browser|ddos-guard|access denied/i.test(text);
+  if (looksLikeHtml || looksLikeShield) throw new Error('не RSS (защита сайта)');
+
+  throw new Error('не RSS: нет ни одного заголовка');
+}
+
 /**
  * Загружает одну ленту.
  * Возвращает { xml } для нативного/прокси-пути либо { items } для rss2json.
+ *
+ * На Android используется CapacitorHttp.get() с жёстким внешним таймаутом:
+ * нативный DNS при включённом VPN игнорирует connectTimeout/readTimeout,
+ * поэтому без withTimeout() промис может не завершиться никогда.
  */
 export async function fetchFeedXml(url, fetchImpl) {
   const target = String(url ?? '').trim();
   if (!target) throw new Error('Пустой URL ленты');
   const request = fetchImpl ?? defaultFetchImpl();
 
-  const nativeHttp = await loadNativeHttp();
-  if (nativeHttp) {
-    const response = await nativeHttp.get({
-      url: target,
-      headers: {
-        'User-Agent': NEWS_USER_AGENT,
-        Accept: 'application/rss+xml, application/xml, text/xml, */*',
-      },
-      connectTimeout: 8000,
-      readTimeout: 10000,
-    });
+  const native = await loadNativeHttp();
+  if (native.isNative) {
+    // Плагина нет — не ждём сеть вообще: сразу отправляем ленту в failedSources
+    if (!native.http?.get) throw new Error('нативный HTTP недоступен (нет CapacitorHttp)');
 
-    const status = Number(response?.status ?? 0);
-    if (status >= 400) throw new Error(`HTTP ${status}`);
+    let response;
+    try {
+      response = await withTimeout(
+        native.http.get({
+          url: target,
+          responseType: 'text',
+          headers: { ...NATIVE_HTTP_HEADERS },
+          connectTimeout: NATIVE_CONNECT_TIMEOUT,
+          readTimeout: NATIVE_READ_TIMEOUT,
+        }),
+        NATIVE_REQUEST_TIMEOUT,
+        'таймаут 6.5с',
+      );
+    } catch (error) {
+      if (error?.isTimeout || error?.code === 'timeout') throw error;
+      const detail = String(error?.message ?? error ?? '').trim();
+      throw new Error(`нативный HTTP${detail ? `: ${detail}` : ''}`);
+    }
 
-    const data = typeof response?.data === 'string' ? response.data : '';
-    if (!data.trim()) throw new Error('Пустой ответ ленты');
-    return { xml: data };
+    const status = Number(response?.status);
+    if (Number.isFinite(status) && status > 0 && (status < 200 || status >= 400)) {
+      throw new Error(`HTTP ${status}`);
+    }
+
+    return { xml: assertFeedText(nativeResponseText(response?.data)) };
   }
 
   if (!request) throw new Error('fetch недоступен');
@@ -278,7 +399,7 @@ export async function fetchFeedXml(url, fetchImpl) {
     });
     if (response?.ok) {
       const xml = await response.text();
-      if (xml && xml.includes('<')) return { xml };
+      if (xml && xml.includes('<')) return { xml: assertFeedText(xml) };
     }
   } catch (error) {
     // тихо пробуем следующий шлюз
@@ -382,6 +503,47 @@ function hostLabel(url) {
   }
 }
 
+/** Короткие человеческие имена лент для отчёта «источники: …». */
+const FEED_TITLES = {
+  'news.google.com': 'Google News',
+  'lenta.ru': 'Lenta.ru',
+  'habr.com': 'Хабр',
+  '3dnews.ru': '3DNews',
+  'ixbt.com': 'iXBT',
+  'onliner.by': 'Onliner',
+  'rssexport.rbc.ru': 'РБК',
+  'forklog.com': 'ForkLog',
+};
+
+/** Читаемое имя конкретной ленты (для отчёта в настройках и failedSources). */
+export function feedTitle(feed) {
+  const host = hostLabel(feed?.url ?? '');
+  if (FEED_TITLES[host]) return FEED_TITLES[host];
+
+  // Резервный вариант: первый «смысловой» сегмент домена — habr.com → Habr
+  const base = host.split('.').find((part) => part && part.length > 2) ?? host;
+  return base.charAt(0).toUpperCase() + base.slice(1);
+}
+
+/** Совместимость с кэшем прошлых версий: строки → объекты { source, url, reason }. */
+function normalizeFailedSources(value) {
+  return (Array.isArray(value) ? value : [])
+    .map((entry) => {
+      if (typeof entry === 'string') {
+        return { source: hostLabel(entry), url: entry, reason: 'недоступно' };
+      }
+      if (entry && typeof entry === 'object') {
+        return {
+          source: String(entry.source ?? hostLabel(entry.url)).trim() || 'RSS',
+          url: String(entry.url ?? '').trim(),
+          reason: String(entry.reason ?? 'недоступно').trim() || 'недоступно',
+        };
+      }
+      return null;
+    })
+    .filter(Boolean);
+}
+
 /** Список лент для выбранных категорий и своих ссылок. */
 export function buildFeedList(categories, customUrls) {
   const selected = (Array.isArray(categories) ? categories : []).filter((id) => NEWS_CATEGORY_IDS.includes(id));
@@ -439,9 +601,28 @@ export function mergeNewsItems(items) {
   return result;
 }
 
+/** Секунды для текста таймаута: 7000 → '7с', 6500 → '6.5с'. */
+function formatSeconds(ms) {
+  const value = Math.max(0, Number(ms) || 0) / 1000;
+  return `${value % 1 === 0 ? value.toFixed(0) : value.toFixed(1)}с`;
+}
+
 /**
  * Свежие новости: объединяет все доступные ленты, кэширует на 30 минут.
- * @returns {Promise<{ items: Array, fetchedAt: number, fromCache: boolean, failedSources: string[] }>}
+ *
+ * Две страховки от вечного ожидания:
+ *  - каждая лента ограничена feedTimeoutMs (по умолчанию 7 с);
+ *  - вся пачка ограничена totalTimeoutMs (по умолчанию 9 с): как только дедлайн
+ *    наступил, уже загруженные новости возвращаются, а зависшие ленты попадают
+ *    в failedSources с причиной 'таймаут'.
+ *
+ * @returns {Promise<{
+ *   items: Array,
+ *   fetchedAt: number,
+ *   fromCache: boolean,
+ *   failedSources: Array<{ source: string, url: string, reason: string }>,
+ *   sources: Array<{ source: string, url: string, count: number, ok: boolean, reason?: string }>
+ * }>}
  */
 export async function getFreshNews({
   categories,
@@ -449,6 +630,8 @@ export async function getFreshNews({
   forceRefresh = false,
   maxItems = 14,
   fetchImpl,
+  feedTimeoutMs = FEED_TIMEOUT,
+  totalTimeoutMs = NEWS_TOTAL_TIMEOUT,
 } = {}) {
   const state = getState();
   const selected = (Array.isArray(categories) && categories.length
@@ -459,7 +642,7 @@ export async function getFreshNews({
   const limit = Math.max(1, Math.min(50, Number(maxItems) || 14));
 
   if (!feeds.length) {
-    return { items: [], fetchedAt: Date.now(), fromCache: false, failedSources: [] };
+    return { items: [], fetchedAt: Date.now(), fromCache: false, failedSources: [], sources: [] };
   }
 
   const cacheKey = buildCacheKey(selected, extraUrls);
@@ -474,32 +657,74 @@ export async function getFreshNews({
       items: (cached.items ?? []).slice(0, limit),
       fetchedAt: cached.fetchedAt,
       fromCache: true,
-      failedSources: Array.isArray(cached.failedSources) ? cached.failedSources : [],
+      failedSources: normalizeFailedSources(cached.failedSources),
+      sources: Array.isArray(cached.sources) ? cached.sources : [],
     };
   }
 
-  const results = await Promise.allSettled(feeds.map((feed) => loadFeedItems(feed, fetchImpl)));
+  const perFeedMs = Math.max(50, Number(feedTimeoutMs) || FEED_TIMEOUT);
+  const totalMs = Math.max(perFeedMs, Number(totalTimeoutMs) || NEWS_TOTAL_TIMEOUT);
+  const settled = new Array(feeds.length).fill(null);
+
+  // Каждый запрос пишет результат в свой слот: поздний ответ не «дописывает»
+  // уже собранную пачку после дедлайна.
+  const tasks = feeds.map((feed, index) => withTimeout(
+    loadFeedItems(feed, fetchImpl),
+    perFeedMs,
+    `таймаут ${formatSeconds(perFeedMs)}`,
+  ).then(
+    (items) => {
+      settled[index] = { ok: true, items: Array.isArray(items) ? items : [] };
+      return settled[index];
+    },
+    (error) => {
+      settled[index] = { ok: false, error };
+      return settled[index];
+    },
+  ));
+
+  let deadlineTimer = 0;
+  const deadline = new Promise((resolve) => {
+    deadlineTimer = setTimeout(() => resolve('deadline'), totalMs);
+  });
+
+  try {
+    await Promise.race([
+      Promise.all(tasks).then(() => 'settled'),
+      deadline,
+    ]);
+  } finally {
+    clearTimeout(deadlineTimer);
+  }
+
   const collected = [];
   const failedSources = [];
+  const sources = [];
 
-  results.forEach((result, index) => {
-    if (result.status === 'fulfilled') {
-      collected.push(...result.value);
+  feeds.forEach((feed, index) => {
+    const title = feedTitle(feed);
+    const entry = settled[index];
+
+    if (entry?.ok) {
+      collected.push(...entry.items);
+      sources.push({ source: title, url: feed.url, count: entry.items.length, ok: true });
       return;
     }
 
-    failedSources.push(feeds[index].url);
-    console.warn('[news] Лента недоступна:', feeds[index].url, result.reason?.message ?? result.reason);
+    const reason = entry ? newsFailureReason(entry.error) : 'таймаут';
+    failedSources.push({ source: title, url: feed.url, reason });
+    sources.push({ source: title, url: feed.url, count: 0, ok: false, reason });
+    console.warn('[news] Лента недоступна:', feed.url, reason);
   });
 
   const items = mergeNewsItems(collected);
   const fetchedAt = Date.now();
 
   if (items.length) {
-    writeCache({ key: cacheKey, fetchedAt, items, failedSources });
+    writeCache({ key: cacheKey, fetchedAt, items, failedSources, sources });
   }
 
-  return { items: items.slice(0, limit), fetchedAt, fromCache: false, failedSources };
+  return { items: items.slice(0, limit), fetchedAt, fromCache: false, failedSources, sources };
 }
 
 /* ===== Распознавание новостных запросов ===== */

@@ -85,6 +85,8 @@ let commandHandler = null;
 /* Нативные плагины Capacitor (загружаются лениво только на устройстве) */
 let nativeSpeech = null;
 let nativeTts = null;
+/** Статус нативного TTS: unknown → проверяется, active → плагин найден, missing → нет. */
+let nativeTtsState = 'unknown';
 let nativeSpeechListeners = [];
 let nativeDictationActive = false;
 let nativeSpeechPromise = null;
@@ -249,18 +251,70 @@ export function initVoice(options = {}) {
   renderVoiceStatus();
   ensureVoicesLoaded();
   preloadNativePlugins();
+  // На Android window.speechSynthesis может отсутствовать — проверяем плагин
+  void refreshTtsStatus();
+}
+
+/**
+ * STT-бейдж: на Android Web Speech API нет, зато есть нативный распознаватель.
+ */
+function sttStatusLabel(native) {
+  if (isRecognitionSupported()) return 'поддерживается';
+  if (native) return 'нативно';
+  return 'нет';
+}
+
+/**
+ * TTS-бейдж: на Android «нет» означало лишь отсутствие window.speechSynthesis.
+ * Если найден @capacitor-community/text-to-speech — показываем «Android · активна».
+ */
+function ttsStatusLabel(native) {
+  if (native && nativeTtsState === 'active') return 'Android · активна';
+  if (isSynthesisSupported()) return 'активна';
+  if (native && nativeTtsState === 'unknown') return 'проверяю…';
+  return 'нет';
 }
 
 function renderVoiceStatus() {
   const root = query('#voice-status');
   if (!root) return;
 
-  const backendLabel = detectVoiceBackend() === 'capacitor' ? 'Capacitor · нативно' : 'Web Speech API';
+  const native = detectVoiceBackend() === 'capacitor';
+  const backendLabel = native ? 'Capacitor · нативно' : 'Web Speech API';
 
   root.innerHTML = `
-    <span class="aero-badge aero-badge--soft">Микрофон (STT): ${isRecognitionSupported() ? 'поддерживается' : 'нет'}</span>
-    <span class="aero-badge aero-badge--soft">Озвучка (TTS): ${isSynthesisSupported() ? 'поддерживается' : 'нет'}</span>
+    <span class="aero-badge aero-badge--soft">Микрофон (STT): ${sttStatusLabel(native)}</span>
+    <span class="aero-badge aero-badge--soft">Озвучка (TTS): ${ttsStatusLabel(native)}</span>
     <span class="aero-badge aero-badge--soft">Бэкенд: ${backendLabel}</span>`;
+}
+
+/**
+ * Проверяет доступность нативной озвучки и перерисовывает бейдж.
+ * Возвращает true, если озвучка доступна (нативная или браузерная).
+ */
+export async function refreshTtsStatus() {
+  if (detectVoiceBackend() !== 'capacitor') {
+    nativeTtsState = 'unknown';
+    renderVoiceStatus();
+    return isSynthesisSupported();
+  }
+
+  let plugin = null;
+  try {
+    plugin = await getNativeTtsPlugin();
+  } catch (error) {
+    plugin = null;
+  }
+
+  // Мост Capacitor сам по себе означает, что нативная сторона подключена
+  const bridged = getCapacitorPlugin('TextToSpeech');
+  const available = Boolean(
+    (plugin && typeof plugin.speak === 'function') || bridged,
+  );
+
+  nativeTtsState = available ? 'active' : 'missing';
+  renderVoiceStatus();
+  return available || isSynthesisSupported();
 }
 
 function bindGlobalEvents() {
@@ -269,6 +323,11 @@ function bindGlobalEvents() {
   if (typeof document === 'undefined' || typeof document.addEventListener !== 'function') return;
 
   document.addEventListener('aero:ai-mic', () => startListening());
+
+  // Плагины Capacitor могут «доехать» позже старта — перепроверяем TTS на возврате
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden === false) void refreshTtsStatus();
+  });
 
   document.addEventListener('keydown', (event) => {
     if (!listening) return;

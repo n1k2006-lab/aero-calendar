@@ -79,7 +79,10 @@ export const DEFAULT_NEWS_FEEDS = [
     id: 'world',
     label: 'Главное',
     enabled: true,
-    urls: ['https://news.google.com/rss?hl=ru&gl=RU&ceid=RU:ru'],
+    urls: [
+      'https://news.google.com/rss?hl=ru&gl=RU&ceid=RU:ru',
+      'https://lenta.ru/rss/news',
+    ],
   },
   {
     id: 'tech',
@@ -87,7 +90,7 @@ export const DEFAULT_NEWS_FEEDS = [
     enabled: true,
     urls: [
       'https://habr.com/ru/rss/best/daily/?fl=ru',
-      'https://3dnews.ru/news/rss/',
+      'https://www.ixbt.com/export/news.rss',
     ],
   },
   {
