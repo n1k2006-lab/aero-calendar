@@ -10,6 +10,8 @@ android/local.properties
 android/app/src/main/assets/public/
 android/app/src/main/assets/capacitor.config.json
 android/app/src/main/assets/capacitor.plugins.json
+# Постоянный debug-ключ CI: восстанавливается из секрета ANDROID_DEBUG_KEYSTORE_BASE64
+android/app/debug.keystore
 *.keystore
 *.jks
 *.apk

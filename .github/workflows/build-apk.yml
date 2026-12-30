@@ -42,18 +42,78 @@ jobs:
         env:
           DEBUG_KEYSTORE_BASE64: ${{ secrets.ANDROID_DEBUG_KEYSTORE_BASE64 }}
         run: |
+          set -euo pipefail
           mkdir -p "$HOME/.android"
-          if [ -n "$DEBUG_KEYSTORE_BASE64" ]; then
-            echo "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > "$HOME/.android/debug.keystore"
-            echo "Постоянный debug.keystore восстановлен — APK совместим для обновления поверх."
-          else
-            echo "::warning::Секрет ANDROID_DEBUG_KEYSTORE_BASE64 не задан. Gradle создаст временный ключ (обновление поверх предыдущего APK потребует переустановки)."
+
+          if [ -z "$DEBUG_KEYSTORE_BASE64" ]; then
+            echo "::error::Секрет ANDROID_DEBUG_KEYSTORE_BASE64 не задан. Без постоянного ключа APK подписывается случайным сертификатом и НЕ обновится поверх предыдущей версии."
+            echo "Сгенерируйте ключ и добавьте секрет:"
+            echo "  keytool -genkeypair -v -keystore debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=Android Debug,O=Android,C=US'"
+            echo "  base64 -w 0 debug.keystore   # результат — в секрет ANDROID_DEBUG_KEYSTORE_BASE64"
+            exit 1
           fi
 
+          # Декодируем сразу в два места: основной путь для Gradle и совместимость с ~/.android
+          echo "$DEBUG_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 -d > android/app/debug.keystore
+          cp android/app/debug.keystore "$HOME/.android/debug.keystore"
+          chmod 600 android/app/debug.keystore "$HOME/.android/debug.keystore"
+          ls -l android/app/debug.keystore "$HOME/.android/debug.keystore"
+
+          # Валидация ключа: битый файл, чужой пароль или алиас должны ронять сборку сразу
+          if ! keytool -list -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey > /tmp/keystore-info.txt 2>&1; then
+            echo "::error::debug.keystore повреждён или не подходит пароль/алиас (ожидается -storepass android -alias androiddebugkey)."
+            cat /tmp/keystore-info.txt
+            exit 1
+          fi
+          grep -E "Alias name|Owner|SHA1|SHA256" /tmp/keystore-info.txt
+          echo "Постоянный debug.keystore восстановлен — APK подписывается стабильным сертификатом."
+
       - name: Build debug APK
+        env:
+          ANDROID_VERSION_CODE: ${{ 100 + github.run_number }}
         run: |
+          set -euo pipefail
+          echo "versionCode для этой сборки: $ANDROID_VERSION_CODE (растёт с каждым запуском)"
           chmod +x android/gradlew
           cd android && ./gradlew assembleDebug --no-daemon
+
+      - name: Print APK signature
+        env:
+          ANDROID_VERSION_CODE: ${{ 100 + github.run_number }}
+        run: |
+          set -euo pipefail
+          APK=android/app/build/outputs/apk/debug/app-debug.apk
+
+          echo "=== Отпечаток сертификата, которым подписан APK ==="
+          keytool -printcert -jarfile "$APK" > /tmp/apk-cert.txt
+          grep -E "SHA1|SHA256|Owner" /tmp/apk-cert.txt
+
+          echo "=== verify: тот же ли ключ, что в debug.keystore ==="
+          keytool -list -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey > /tmp/keystore-info.txt
+          KEYSTORE_SHA1="$(awk '/SHA1:/ {print $2; exit}' /tmp/keystore-info.txt)"
+          APK_SHA1="$(awk '/SHA1:/ {print $2; exit}' /tmp/apk-cert.txt)"
+          echo "keystore SHA1: $KEYSTORE_SHA1"
+          echo "apk      SHA1: $APK_SHA1"
+          if [ -z "$KEYSTORE_SHA1" ] || [ "$KEYSTORE_SHA1" != "$APK_SHA1" ]; then
+            echo "::error::APK подписан другим сертификатом — установка поверх предыдущей версии не сработает."
+            exit 1
+          fi
+
+          echo "=== Версия пакета внутри APK ==="
+          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          AAPT="$(ls -1 "$SDK_DIR"/build-tools/*/aapt 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$AAPT" ]; then
+            echo "::warning::aapt не найден, versionCode проверить не удалось."
+            exit 0
+          fi
+          "$AAPT" dump badging "$APK" > /tmp/apk-badging.txt
+          grep -E "^package:" /tmp/apk-badging.txt
+          if grep -q "versionCode='${ANDROID_VERSION_CODE}'" /tmp/apk-badging.txt; then
+            echo "versionCode=$ANDROID_VERSION_CODE подставлен корректно."
+          else
+            echo "::error::В APK versionCode не равен $ANDROID_VERSION_CODE — автоинкремент не применился."
+            exit 1
+          fi
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4

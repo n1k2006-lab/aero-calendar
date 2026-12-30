@@ -1,5 +1,14 @@
 apply plugin: 'com.android.application'
 
+/*
+ * Версионирование для гарантированного обновления APK поверх предыдущего:
+ *  - в CI (GitHub Actions) приходит ANDROID_VERSION_CODE = 100 + github.run_number,
+ *    поэтому versionCode строго растёт с каждой сборкой и Android разрешает установку поверх;
+ *  - локально переменной нет — остаётся versionCode 1 / versionName "1.0".
+ */
+def aeroVersionCode = System.getenv("ANDROID_VERSION_CODE")?.toInteger() ?: 1
+def aeroVersionName = System.getenv("ANDROID_VERSION_CODE") ? "1.0." + aeroVersionCode : "1.0"
+
 android {
     namespace = "com.aerocalendar.app"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,8 +16,8 @@ android {
         applicationId "com.aerocalendar.app"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode aeroVersionCode
+        versionName aeroVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,13 +25,34 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+
+    /*
+     * Явная привязка постоянного debug-ключа из корня модуля (android/app/debug.keystore).
+     * Так Gradle не зависит от ~/.android и переменных окружения раннера:
+     * каждый APK подписывается одним и тем же сертификатом и обновляется поверх старого.
+     */
+    signingConfigs {
+        debug {
+            if (file("debug.keystore").exists()) {
+                storeFile file("debug.keystore")
+                storePassword "android"
+                keyAlias "androiddebugkey"
+                keyPassword "android"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            signingConfig signingConfigs.debug
+        }
         release {
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
     }
 }
+
 
 repositories {
     flatDir{
