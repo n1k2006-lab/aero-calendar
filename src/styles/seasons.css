@@ -74,10 +74,13 @@ body.season-autumn {
 }
 
 /* ===== Погодные оверлеи (включаются классами body.weather-*) ===== */
+/* z-index: 2 — внутри .seasons-backdrop, поверх сезонного градиента и света
+   фаз, но под интерфейсом (.app-shell, z-index: 5). Отрицательного значения
+   быть не должно: такой слой проваливается за фон body и исчезает. */
 .weather-overlay {
   position: fixed;
   inset: 0;
-  z-index: -1;
+  z-index: 2;
   pointer-events: none;
   opacity: 0;
   transition: opacity 900ms ease;
@@ -135,70 +138,22 @@ body.weather-fog .weather-overlay--fog {
    ========================================================= */
 
 /*
- * Градиент фазы задаётся одной переменной --day-phase-overlay и меняется
- * дискретно. Никаких @property-анимаций: в Android WebView анимированные числа
- * внутри background поверх <canvas> заставляют композитор пересоздавать слои и
- * вызывают мерцание всей страницы. Плавность даёт transition
- * opacity/background на .seasons-backdrop::before.
+ * Световой слой фазы суток задаётся дискретно, прямо в правиле своей фазы
+ * (никаких @property-анимаций и переменных с градиентом внутри background):
+ * в Android WebView анимированные числа внутри background поверх <canvas>
+ * заставляют композитор пересоздавать слои и вызывают мерцание всей страницы.
+ * Плавность даёт только transition по opacity.
  *
- * Каждая фаза сделана отчётливо: переключение тумблера в Настройках видно даже
- * за стеклянными карточками — фон заметно теплеет, голубеет или темнеет.
+ * Каждая фаза сделана отчётливо: переключение чипсов «Рассвет / День / Закат /
+ * Ночь» в Настройках видно мгновенно и заметно даже за стеклянными карточками.
  */
-html {
-  /* По умолчанию — ночное небо. Оно остаётся в background и при выключенной
-     атмосфере, поэтому тумблер плавно гасит и проявляет слой через opacity,
-     а не подменяет градиент рывком. */
-  --day-phase-overlay:
-    linear-gradient(180deg, rgba(2, 6, 18, 0.62) 0%, rgba(5, 12, 30, 0.48) 62%, rgba(2, 5, 14, 0.6) 100%);
-}
-
-/* Рассвет: тёплое розово-золотистое свечение сверху */
-html[data-day-phase='dawn'] {
-  --day-phase-overlay:
-    linear-gradient(
-      180deg,
-      rgba(255, 168, 130, 0.36) 0%,
-      rgba(255, 210, 145, 0.16) 38%,
-      rgba(255, 232, 190, 0) 74%
-    ),
-    linear-gradient(180deg, rgba(10, 16, 32, 0.14) 0%, rgba(10, 16, 32, 0) 60%, rgba(6, 10, 22, 0.16) 100%);
-}
-
-/* День: ясное небесно-голубое свечение сверху — тумблер заметен и днём */
-html[data-day-phase='day'] {
-  --day-phase-overlay:
-    linear-gradient(
-      180deg,
-      rgba(120, 210, 255, 0.28) 0%,
-      rgba(210, 242, 255, 0.1) 40%,
-      rgba(210, 242, 255, 0) 72%
-    );
-}
-
-/* Закат: янтарно-малиновый, с плотным тёмным небом у нижней кромки */
-html[data-day-phase='dusk'] {
-  --day-phase-overlay:
-    linear-gradient(
-      180deg,
-      rgba(255, 120, 68, 0.38) 0%,
-      rgba(196, 82, 96, 0.3) 26%,
-      rgba(110, 48, 130, 0.28) 56%,
-      rgba(10, 14, 34, 0.35) 100%
-    );
-}
-
-/* Ночь: глубокое ночное небо + яркие звёзды .day-phase-stars */
-html[data-day-phase='night'] {
-  --day-phase-overlay:
-    linear-gradient(180deg, rgba(2, 6, 18, 0.62) 0%, rgba(5, 12, 30, 0.48) 62%, rgba(2, 5, 14, 0.6) 100%);
-}
 
 /*
- * Световой слой времени суток: живёт внутри .seasons-backdrop (z-index: -3),
- * поэтому карточки остаются над ним, а сезонный градиент — под ним (z-index: 1
- * против auto у .season-layer). translateZ(0) + backface-visibility: hidden
- * держат слой на отдельном композите: проявление идёт по opacity/background и
- * не задевает canvas с осадками.
+ * Световой слой времени суток: живёт внутри .seasons-backdrop (z-index: 0),
+ * поэтому карточки остаются над ним, а сезонный градиент — под ним
+ * (z-index: 1 против auto у .season-layer). translateZ(0) +
+ * backface-visibility: hidden держат слой на отдельном композите: смена фазы
+ * идёт только по opacity и не задевает canvas с осадками.
  */
 .seasons-backdrop::before {
   content: '';
@@ -206,36 +161,75 @@ html[data-day-phase='night'] {
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background: var(--day-phase-overlay, none);
+  background: none;
   opacity: 0;
   transform: translateZ(0);
   backface-visibility: hidden;
-  transition: opacity 0.45s ease, background 0.45s ease;
+  transition: opacity 0.45s ease;
 }
 
-/* Тумблер «Атмосфера времени суток» выключен: чистый сезонный фон */
+/* Тумблер «Атмосфера времени суток» выключен: чистый яркий сезонный фон,
+   например голубой зимний лёд с падающим снегом */
 html[data-day-phase='off'] .seasons-backdrop::before,
 html:not([data-day-phase]) .seasons-backdrop::before {
+  background: none;
   opacity: 0;
 }
 
-/* Любая активная фаза проявляет свой свет полностью */
-html[data-day-phase='dawn'] .seasons-backdrop::before,
-html[data-day-phase='day'] .seasons-backdrop::before,
-html[data-day-phase='dusk'] .seasons-backdrop::before,
+/* Рассвет: тёплый персиково-розовый и золотистый свет поверх сезона */
+html[data-day-phase='dawn'] .seasons-backdrop::before {
+  background: linear-gradient(
+    180deg,
+    rgba(255, 146, 118, 0.55) 0%,
+    rgba(255, 198, 128, 0.34) 48%,
+    rgba(44, 62, 108, 0.38) 100%
+  );
+  opacity: 1;
+}
+
+/* День: свежее светлое небесно-голубое свечение */
+html[data-day-phase='day'] .seasons-backdrop::before {
+  background: linear-gradient(
+    180deg,
+    rgba(86, 196, 255, 0.45) 0%,
+    rgba(165, 228, 255, 0.22) 55%,
+    rgba(28, 86, 140, 0.16) 100%
+  );
+  opacity: 1;
+}
+
+/* Закат: сочный янтарно-пурпурный */
+html[data-day-phase='dusk'] .seasons-backdrop::before {
+  background: linear-gradient(
+    180deg,
+    rgba(46, 28, 84, 0.62) 0%,
+    rgba(196, 78, 86, 0.44) 52%,
+    rgba(255, 144, 72, 0.48) 100%
+  );
+  opacity: 1;
+}
+
+/* Ночь: глубокое тёмно-синее ночное небо + чёткие звёзды .day-phase-stars */
 html[data-day-phase='night'] .seasons-backdrop::before {
+  background: linear-gradient(
+    180deg,
+    rgba(3, 9, 24, 0.82) 0%,
+    rgba(7, 18, 42, 0.7) 60%,
+    rgba(4, 10, 26, 0.84) 100%
+  );
   opacity: 1;
 }
 
 /*
- * Звёзды: z-index 2 — поверх ночного затемнения, но внутри .seasons-backdrop
- * (z-index: -3), то есть всегда ниже .app-shell с карточками.
- * Видны ночью, приглушены на закате, полностью скрыты в off / day / dawn.
+ * Звёзды: отдельный fixed-слой между сезонным фоном (z-index: 0) и canvas с
+ * осадками (z-index: 2). z-index положительный, поэтому слой не может
+ * «провалиться» за фон body. Видны ночью, приглушены на закате, полностью
+ * скрыты в off / day / dawn.
  */
 .day-phase-stars {
   position: fixed;
   inset: 0;
-  z-index: 2;
+  z-index: 1;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;

@@ -18,9 +18,10 @@
     <div class="weather-overlay weather-overlay--rain"></div>
     <div class="weather-overlay weather-overlay--snow"></div>
     <div class="weather-overlay weather-overlay--fog"></div>
-    <!-- Атмосфера времени суток: тонкие мерцающие звёзды для ночной фазы -->
-    <div class="day-phase-stars" aria-hidden="true"></div>
   </div>
+  <!-- Атмосфера времени суток: тонкие мерцающие звёзды для ночи и заката.
+       Отдельный слой строго между сезонным фоном (z-index: 0) и осадками (2). -->
+  <div class="day-phase-stars" aria-hidden="true"></div>
   <canvas id="season-canvas" aria-hidden="true"></canvas>
 
   <div class="app-shell">

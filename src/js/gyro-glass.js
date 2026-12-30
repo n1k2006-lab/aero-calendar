@@ -5,10 +5,10 @@
  * в руке beta ≈ 55–60°, gamma ≈ 0–40°, поэтому «абсолютные» формулы вроде
  * gamma/30 намертво залипали в 1.0 и наклон ничего не менял. Теперь модуль
  * запоминает базовый угол хвата (baseBeta / baseGamma) на первом валидном
- * событии датчика и медленно подтягивает его к текущему положению
- * (BASE_FOLLOW за событие). Считается дельта dBeta / dGamma в пределах ±25°,
- * которая нормализуется в −1..1: наклон из любого хвата сразу двигает блик,
- * а через секунду стекло плавно возвращается в покой.
+ * событии датчика и очень мягко подтягивает его к текущему положению
+ * (BASE_FOLLOW за событие). Считается дельта dBeta / dGamma в пределах ±18°,
+ * которая нормализуется в −1..1: даже лёгкое покачивание кистью сразу двигает
+ * блик по стеклу, а примерно через секунду стекло плавно возвращается в покой.
  *
  * ПОЧЕМУ НЕ ГРАДИЕНТЫ (Android WebView):
  * в :root пишутся только смещения в px, а двигаются блики через
@@ -16,8 +16,9 @@
  * браузер не пересоздаёт текстуры размытия и интерфейс не мигает.
  *
  * Переменные:
- *   --glass-shift-x / --glass-shift-y  (±44px: панели, карточки, шторки)
- *   --orb-shift-x / --orb-shift-y      (±14px: сфера новостей в доке)
+ *   --glass-shift-x  (±65px: панели, карточки, шторки — полоса света едет
+ *   --glass-shift-y   ±45px  по всей ширине и высоте карточки)
+ *   --orb-shift-x / --orb-shift-y      (±18/±14px: сфера новостей в доке)
  *   html[data-live-glass="on" | "off"] (включён ли эффект)
  *
  * Событие aero:glass-status { status: 'active' | 'waiting' | 'off' } питает
@@ -29,12 +30,16 @@
 
 import { getState, subscribe } from './state.js';
 
-/** Предел смещения блика панелей и карточек в px. */
-export const CARD_MAX_SHIFT = 44;
-/** Предел смещения блика круглой сферы новостей в px. */
-export const ORB_MAX_SHIFT = 14;
+/** Предел смещения блика панелей и карточек по X в px (±65 — на всю ширину). */
+export const CARD_MAX_SHIFT_X = 65;
+/** Предел смещения блика панелей и карточек по Y в px. */
+export const CARD_MAX_SHIFT_Y = 45;
+/** Предел смещения блика круглой сферы новостей по X в px. */
+export const ORB_MAX_SHIFT_X = 18;
+/** Предел смещения блика круглой сферы новостей по Y в px. */
+export const ORB_MAX_SHIFT_Y = 14;
 /** Дельта наклона (в градусах), соответствующая полному смещению 1.0. */
-export const TILT_RANGE = 25;
+export const TILT_RANGE = 18;
 
 /** Мёртвая зона: наклоны меньше 2% игнорируются, чтобы в покое не было дрожи. */
 const DEADZONE = 0.02;
@@ -42,8 +47,10 @@ const DEADZONE = 0.02;
 const SETTLE_EPSILON = 0.005;
 /** Скорость догоняния цели: 0..1 за кадр. */
 const SMOOTHING = 0.12;
-/** Скорость автокалибровки базового угла: доля от разницы за событие. */
-const BASE_FOLLOW = 0.015;
+/** Скорость автокалибровки базового угла: доля от разницы за событие.
+ *  Мягкий возврат 0.008: база почти не «съедает» наклон, поэтому блик живо
+ *  катается по стеклу от лёгкого покачивания кистью. */
+const BASE_FOLLOW = 0.008;
 /** Калибруем только при реальном наклоне: в покое база не «плывёт». */
 const CALIBRATE_MIN_DEG = 2.5;
 /** Скачок gamma больше 45° за кадр — выброс датчика при переходе через ±90°. */
@@ -136,8 +143,8 @@ function prefersReducedMotion() {
 
 /**
  * Чистый расчёт наклона от базового угла хвата.
- * dBeta / dGamma в пределах ±TILT_RANGE нормализуются в −1..1: наклон на 15°
- * из любого положения руки даёт 0.6, а не залипание в 1.0.
+ * dBeta / dGamma в пределах ±TILT_RANGE (18°) нормализуются в −1..1: наклон на
+ * 9° из любого положения руки даёт 0.5, а не залипание в 1.0.
  */
 export function computeTiltFromAngles(beta, gamma, baseBeta, baseGamma) {
   const currentBeta = Number(beta);
@@ -185,10 +192,10 @@ function syncLiveGlassAttribute() {
 function writeShifts(tiltX, tiltY) {
   if (!hasDom()) return false;
 
-  const shiftX = toShiftPx(tiltX, CARD_MAX_SHIFT);
-  const shiftY = toShiftPx(tiltY, CARD_MAX_SHIFT);
-  const orbX = toShiftPx(tiltX, ORB_MAX_SHIFT);
-  const orbY = toShiftPx(tiltY, ORB_MAX_SHIFT);
+  const shiftX = toShiftPx(tiltX, CARD_MAX_SHIFT_X);
+  const shiftY = toShiftPx(tiltY, CARD_MAX_SHIFT_Y);
+  const orbX = toShiftPx(tiltX, ORB_MAX_SHIFT_X);
+  const orbY = toShiftPx(tiltY, ORB_MAX_SHIFT_Y);
 
   if (glass.lastShiftX === shiftX
     && glass.lastShiftY === shiftY
@@ -517,10 +524,10 @@ export function getGlassDebugState() {
     hasOrientation: glass.hasOrientation,
     tiltX: glass.currentX,
     tiltY: glass.currentY,
-    shiftX: toShiftPx(glass.currentX, CARD_MAX_SHIFT),
-    shiftY: toShiftPx(glass.currentY, CARD_MAX_SHIFT),
-    orbShiftX: toShiftPx(glass.currentX, ORB_MAX_SHIFT),
-    orbShiftY: toShiftPx(glass.currentY, ORB_MAX_SHIFT),
+    shiftX: toShiftPx(glass.currentX, CARD_MAX_SHIFT_X),
+    shiftY: toShiftPx(glass.currentY, CARD_MAX_SHIFT_Y),
+    orbShiftX: toShiftPx(glass.currentX, ORB_MAX_SHIFT_X),
+    orbShiftY: toShiftPx(glass.currentY, ORB_MAX_SHIFT_Y),
     baseBeta: glass.baseBeta,
     baseGamma: glass.baseGamma,
     calibrated: glass.calibrated,

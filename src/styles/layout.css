@@ -16,19 +16,45 @@
 }
 
 /*
- * Подложка документа: тянется до самой нижней кромки экрана, поэтому под
- * полосой жестов Android не мелькает ни белая, ни чёрная полоса
- * (edge-to-edge снизу + прозрачный navigationBarColor в MainActivity).
+ * Подложка документа: единственный непрозрачный цвет во всём приложении.
+ * Тянется до самой нижней кромки экрана, поэтому под полосой жестов Android
+ * не мелькает ни белая, ни чёрная полоса (edge-to-edge снизу + прозрачный
+ * navigationBarColor в MainActivity).
+ * Всё остальное — прозрачное: body, .app-shell и слои фона.
  */
 html {
   min-height: 100%;
   background-color: #071019;
 }
 
-/* ===== Оболочка приложения ===== */
+/*
+ * body строго прозрачный. Непрозрачный фон body красится ПОСЛЕ позиционированных
+ * слоёв с z-index и перекрывает .seasons-backdrop, .day-phase-stars и
+ * #season-canvas — именно так пропадал весь фон приложения.
+ */
+body {
+  background: transparent !important;
+}
+
+/* ===== Стек фоновых слоёв =====
+   Порядок строгий и только с положительными z-index:
+     0 — .seasons-backdrop (сезонный градиент + свет фазы суток внутри)
+     1 — .day-phase-stars   (звёздное небо ночью и на закате)
+     2 — #season-canvas     (снег / лепестки / листья, погодные оверлеи)
+     5 — .app-shell         (весь интерфейс, включая .dock)
+   ========================================================= */
+.seasons-backdrop {
+  z-index: 0;
+}
+
+.day-phase-stars {
+  z-index: 1;
+}
+
 .app-shell {
   position: relative;
-  z-index: 1;
+  z-index: 5;
+  background: transparent;
   display: flex;
   flex-direction: column;
   gap: clamp(12px, 2vw, 18px);

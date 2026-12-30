@@ -54,13 +54,23 @@ html {
   -webkit-text-size-adjust: 100%;
 }
 
+/*
+ * ФОН ДОКУМЕНТА.
+ * body обязан быть прозрачным: фоновые слои (.seasons-backdrop, #season-canvas,
+ * .day-phase-stars) лежат в корневом контексте наложения, а непрозрачный фон
+ * body красится ПОЗЖЕ них (порядок отрисовки: фон html → слои с z-index →
+ * фоны обычных блоков) и полностью их перекрывает. Именно из-за
+ * `background: #071019` здесь пропадали сезонный градиент, звёзды и снег —
+ * на экране оставался сплошной тёмный `#071019`.
+ * Единственный непрозрачный цвет — страховочный фон `html` в layout.css.
+ */
 body {
   margin: 0;
   min-height: 100dvh;
   font-family: var(--font-ui);
   font-size: 16px;
   color: var(--aero-text);
-  background: #071019;
+  background: transparent;
   text-shadow: var(--aero-text-shadow);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -108,11 +118,14 @@ svg {
   background: rgba(143, 216, 255, 0.35);
 }
 
-/* ===== Фоновые слои сезонов и canvas частиц ===== */
+/* ===== Фоновые слои сезонов и canvas частиц =====
+   Положительный z-index (0) вместо прежнего −3: отрицательные слои проваливаются
+   под фон body и исчезают целиком. Порядок: сезоны (0) → звёзды (1) → canvas (2)
+   → интерфейс (.app-shell, 5). */
 .seasons-backdrop {
   position: fixed;
   inset: 0;
-  z-index: -3;
+  z-index: 0;
   overflow: hidden;
   background: #071019;
   pointer-events: none;
@@ -139,10 +152,11 @@ svg {
   background: radial-gradient(125% 95% at 50% -10%, transparent 38%, rgba(3, 10, 18, 0.55) 100%);
 }
 
+/* Снег / лепестки / листья: выше звёзд и сезонного градиента, но ниже интерфейса */
 #season-canvas {
   position: fixed;
   inset: 0;
-  z-index: -2;
+  z-index: 2;
   width: 100%;
   height: 100%;
   pointer-events: none;
@@ -151,14 +165,17 @@ svg {
 /* ===== Стеклянная панель ===== */
 .aero-panel {
   position: relative;
-  /* Блик живёт в боксе 160% и должен обрезаться по скруглённым границам панели */
+  /* Блик живёт в боксе 200% и должен обрезаться по скруглённым границам панели */
   overflow: hidden;
   border-radius: var(--aero-radius);
+  /* Настоящее прозрачное Aero Glass: холодная стеклянная подложка + верхний
+     светлый блик. Через неё просвечивают сезонный градиент, свет фаз суток
+     (рассвет/закат) и падающий снег — матовой серой заливки больше нет. */
   background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.1) 45%, rgba(255, 255, 255, 0.14) 100%),
-    var(--aero-panel-bg);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
+    linear-gradient(180deg, rgba(255, 255, 255, 0.2) 0%, rgba(255, 255, 255, 0.06) 46%, rgba(255, 255, 255, 0.1) 100%),
+    rgba(14, 28, 44, 0.44);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
   border-top: 1px solid var(--aero-panel-border-top);
   border-left: 1px solid var(--aero-panel-border-side);
   border-right: 1px solid var(--aero-panel-border-side);
@@ -172,54 +189,62 @@ svg {
   overflow: visible;
 }
 
-/* Живой блик стекла: статичный градиент, который двигается ТОЛЬКО через
-   transform (--glass-shift-x/y от gyro-glass.js). Ни background, ни
-   backdrop-filter на лету не меняются — текстуры размытия не пересоздаются
-   и Android WebView не мигает. Блик больше панели на 160%: при наклоне он
-   «переливается» по стеклу и обрезается скруглёнными границами. */
+/* ===== «Живое стекло»: настоящий диагональный световой рефлекс =====
+   Блик оформлен как отражение света на полированном стекле: узкая наклонная
+   полоса (115deg) в слое 200% × 200%. Градиент СТАТИЧНЫЙ — при наклоне
+   двигается только transform (--glass-shift-x/y от gyro-glass.js), поэтому
+   ни background, ни backdrop-filter на лету не меняются, текстуры размытия не
+   пересоздаются и Android WebView не мигает.
+   Слой лежит НИЖЕ контента (у .aero-panel > * z-index: 1) — текст и инпуты
+   остаются чёткими и кликабельными, а сам блик не ловит клики. */
 .aero-panel::before,
-.glass-card::before {
+.glass-card::before,
+.aero-subcard::before {
   content: '';
   position: absolute;
-  top: -30%;
-  left: -30%;
-  width: 160%;
-  height: 160%;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
   pointer-events: none;
-  background:
-    radial-gradient(
-      circle at 50% 25%,
-      rgba(255, 255, 255, 0.24) 0%,
-      rgba(180, 232, 255, 0.1) 32%,
-      transparent 62%
-    ),
-    var(--aero-gloss);
-  opacity: 1;
+  background: linear-gradient(
+    115deg,
+    transparent 28%,
+    rgba(255, 255, 255, 0.08) 42%,
+    rgba(255, 255, 255, 0.28) 50%,
+    rgba(186, 236, 255, 0.14) 56%,
+    transparent 70%
+  );
+  opacity: var(--glass-glare-opacity, 1);
   transform: translate3d(var(--glass-shift-x, 0px), var(--glass-shift-y, 0px), 0);
 }
 
 /* «Живое стекло» включено: блик живёт на собственном GPU-слое и двигается плавно */
 html[data-live-glass='on'] .aero-panel::before,
-html[data-live-glass='on'] .glass-card::before {
+html[data-live-glass='on'] .glass-card::before,
+html[data-live-glass='on'] .aero-subcard::before {
   will-change: transform;
 }
 
-/* Выключено: блик строго по центру и приглушён — тумблер видно сразу */
+/* Выключено: блик полностью скрыт и смещение сброшено —
+   разница с включённым состоянием видна сразу на любой карточке */
 html[data-live-glass='off'] .aero-panel::before,
-html[data-live-glass='off'] .glass-card::before {
+html[data-live-glass='off'] .glass-card::before,
+html[data-live-glass='off'] .aero-subcard::before {
   transform: translate3d(0, 0, 0);
-  opacity: 0.5;
+  opacity: 0;
 }
 
-/* Док нельзя обрезать, поэтому его блик остаётся внутри панели и статичен:
-   «живость» у дока даёт сфера новостей со своим бликом */
+/* Док обрезать нельзя (сфера новостей выступает над его верхней гранью),
+   поэтому его блик живёт ровно в границах панели: полоса света по-прежнему
+   проезжает по всей ширине дока, но не выходит за скруглённые углы */
 .aero-panel.dock::before {
   top: 0;
   left: 0;
   width: 100%;
   height: 100%;
-  transform: none;
-  opacity: 0.8;
+  border-radius: inherit;
+  opacity: calc(var(--glass-glare-opacity, 1) * 0.8);
 }
 
 /* Тонкая диагональная грань стекла: угол фиксирован (135deg), без перерисовки */
@@ -2618,7 +2643,10 @@ select.aero-input option {
   box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.42);
 }
 
+/* Стеклянная подкарточка (резервный провайдер): тоже часть «живого стекла» */
 .aero-subcard {
+  position: relative;
+  overflow: hidden;
   border-radius: 16px;
   background: rgba(255, 255, 255, 0.06);
   border-top: 1px solid rgba(255, 255, 255, 0.2);
@@ -3085,21 +3113,27 @@ body.has-voice {
   height: 24px;
 }
 
-/* Живой блик сферы дока: статичный градиент + GPU-смещение --orb-shift-x/y.
-   translate3d() не инвалидирует backdrop-filter родителя — в Android WebView
-   это единственный безопасный способ «живого стекла» без моргания. */
+/* Живой блик сферы дока: та же диагональная полоса света, что у панелей, но
+   короче по амплитуде (--orb-shift-x/y, ±18/±14px). translate3d() не
+   инвалидирует backdrop-filter родителя — в Android WebView это единственный
+   безопасный способ «живого стекла» без моргания. */
 .dock__orb-glass::after {
   content: '';
   position: absolute;
-  inset: -18%;
+  top: -50%;
+  left: -50%;
+  width: 200%;
+  height: 200%;
   border-radius: 50%;
-  background: radial-gradient(
-    circle at 34% 22%,
-    rgba(255, 255, 255, 0.55) 0%,
-    rgba(210, 242, 255, 0.24) 34%,
-    rgba(255, 255, 255, 0) 70%
+  background: linear-gradient(
+    115deg,
+    transparent 30%,
+    rgba(255, 255, 255, 0.16) 44%,
+    rgba(255, 255, 255, 0.5) 50%,
+    rgba(186, 236, 255, 0.24) 56%,
+    transparent 70%
   );
-  opacity: 0.7;
+  opacity: 0.85;
   pointer-events: none;
   transform: translate3d(var(--orb-shift-x, 0px), var(--orb-shift-y, 0px), 0);
 }
@@ -3110,7 +3144,7 @@ html[data-live-glass='on'] .dock__orb-glass::after {
 
 html[data-live-glass='off'] .dock__orb-glass::after {
   transform: translate3d(0, 0, 0);
-  opacity: 0.5;
+  opacity: 0;
 }
 
 .dock__orb:hover .dock__orb-glass {
@@ -3456,14 +3490,22 @@ html[data-live-glass='off'] .dock__orb-glass::after {
   color: var(--aero-accent);
 }
 
+/* Пять чипсов фазы суток — строго один ровный ряд без переноса «Ночи» */
 .settings-phase__chips {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   margin: 0 0 4px;
-  gap: 6px;
+  gap: 5px;
 }
 
 .settings-phase__chips .ai-preset {
-  padding: 5px 11px;
-  font-size: 0.72rem;
+  justify-content: center;
+  min-width: 0;
+  padding: 7px 2px;
+  font-size: 11px;
+  text-align: center;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* Живой статус датчика наклона под тумблером «Живое стекло» */
@@ -3648,9 +3690,11 @@ html[data-live-glass='off'] .dock__orb-glass::after {
     inset 0 -30px 52px -38px rgba(0, 0, 0, 0.6);
 }
 
-/* Глянцевый блик панели приглушаем: на тёмном полотне он не должен слепить */
-#view-news .news-screen::before {
-  opacity: 0.45;
+/* Глянцевый блик панели на тёмном полотне новостей приглушаем — но не через
+   ::before (иначе правило перебивало бы html[data-live-glass='off'] и тумблер
+   «живого стекла» не давал бы разницы), а прозрачностью самого блика. */
+#view-news .news-screen {
+  --glass-glare-opacity: 0.45;
 }
 
 .news-screen__head {

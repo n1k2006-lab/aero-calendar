@@ -8,8 +8,10 @@
  *  - безопасность triggerHaptic() и initGyroGlass()/stopGyroGlass() в Node;
  *  - мгновенную реакцию тумблера «Атмосфера времени суток» (dataset.dayPhase)
  *    и ручной предпросмотр фазы (dayPhaseOverride: auto/dawn/day/dusk/night);
- *  - автокалибровку гироскопа под хват руки (дельта ±25° вместо залипания в 1.0)
- *    и GPU-смещения бликов --glass-shift / --orb-shift;
+ *  - автокалибровку гироскопа под хват руки (дельта ±18° вместо залипания в 1.0,
+ *    мягкий возврат базы 0.008) и GPU-смещения бликов --glass-shift / --orb-shift;
+ *  - стек фоновых слоёв: прозрачный body, неотрицательные z-index, html → сезоны
+ *    → звёзды → canvas → интерфейс;
  *  - наличие AeroHapticsPlugin.java и его регистрацию в MainActivity.java;
  *  - CSS-контракт: отчётливые фазы суток, 28–36 звёзд, статичные блики с
  *    translate3d, отсутствие анимации/opacity у .view при смене вкладок,
@@ -318,28 +320,28 @@ check('seasons.css: фаза day', seasonsCss.includes("html[data-day-phase='day
 check('seasons.css: фаза dusk', seasonsCss.includes("html[data-day-phase='dusk']"));
 check('seasons.css: фаза night', seasonsCss.includes("html[data-day-phase='night']"));
 check(
-  'seasons.css: рассвет заметный — розово-золотистый rgba(255, 168, 130, 0.36)',
-  seasonsCss.includes('rgba(255, 168, 130, 0.36)'),
+  'seasons.css: рассвет заметный — персиково-розовый rgba(255, 146, 118, 0.55)',
+  seasonsCss.includes('rgba(255, 146, 118, 0.55)') && seasonsCss.includes('rgba(255, 198, 128, 0.34)'),
 );
 check(
-  'seasons.css: день заметный — небесно-голубой rgba(120, 210, 255, 0.28)',
-  seasonsCss.includes('rgba(120, 210, 255, 0.28)'),
+  'seasons.css: день заметный — небесно-голубой rgba(86, 196, 255, 0.45)',
+  seasonsCss.includes('rgba(86, 196, 255, 0.45)') && seasonsCss.includes('rgba(165, 228, 255, 0.22)'),
 );
 check(
-  'seasons.css: закат заметный — янтарно-малиновый rgba(255, 120, 68, 0.38)',
-  seasonsCss.includes('rgba(255, 120, 68, 0.38)'),
+  'seasons.css: закат заметный — янтарно-пурпурный rgba(196, 78, 86, 0.44)',
+  seasonsCss.includes('rgba(46, 28, 84, 0.62)') && seasonsCss.includes('rgba(196, 78, 86, 0.44)'),
 );
 check(
-  'seasons.css: ночь — глубокое небо rgba(2, 6, 18, 0.62)',
-  seasonsCss.includes('rgba(2, 6, 18, 0.62)'),
+  'seasons.css: ночь — глубокое небо rgba(3, 9, 24, 0.82)',
+  seasonsCss.includes('rgba(3, 9, 24, 0.82)'),
 );
 check(
   'seasons.css: световой слой над сезонным градиентом (z-index: 1)',
   /\.seasons-backdrop::before\s*\{[^}]*z-index: 1[^}]*\}/.test(seasonsCss),
 );
 check(
-  'seasons.css: звёзды над затемнением (z-index: 2)',
-  /\.day-phase-stars\s*\{[^}]*z-index: 2[^}]*\}/.test(seasonsCss),
+  'seasons.css: звёзды над светом фазы (z-index: 1)',
+  /\.day-phase-stars\s*\{[^}]*z-index: 1[^}]*\}/.test(seasonsCss),
 );
 check(
   'seasons.css: без @property-анимаций фона (иначе мерцание в WebView)',
@@ -390,8 +392,13 @@ check(
   !aeroCss.includes('var(--glass-glare-x)') && !aeroCss.includes('var(--glass-angle)'),
 );
 check(
-  'aero.css: блик панели 160% и двигается только через translate3d',
-  /\.aero-panel::before,[\s\S]{0,900}width: 160%[\s\S]{0,900}translate3d\(var\(--glass-shift-x, 0px\), var\(--glass-shift-y, 0px\), 0\)/
+  'aero.css: блик панели 200% × 200% и двигается только через translate3d',
+  /\.aero-panel::before,[\s\S]{0,900}width: 200%[\s\S]{0,900}translate3d\(var\(--glass-shift-x, 0px\), var\(--glass-shift-y, 0px\), 0\)/
+    .test(aeroCss),
+);
+check(
+  'aero.css: диагональный рефлекс 115deg (полоса света на полированном стекле)',
+  /\.aero-panel::before,[\s\S]{0,700}linear-gradient\(\s*115deg[\s\S]{0,300}rgba\(255, 255, 255, 0\.28\) 50%/
     .test(aeroCss),
 );
 check(
@@ -400,9 +407,22 @@ check(
     .test(aeroCss),
 );
 check(
-  'aero.css: html[data-live-glass="off"] гасит смещение и приглушает блик',
-  /html\[data-live-glass='off'\] \.aero-panel::before[\s\S]{0,200}transform: translate3d\(0, 0, 0\)/
+  'aero.css: html[data-live-glass="off"] гасит смещение и полностью скрывает блик',
+  /html\[data-live-glass='off'\] \.aero-panel::before[\s\S]{0,300}transform: translate3d\(0, 0, 0\)[\s\S]{0,80}opacity: 0/
     .test(aeroCss),
+);
+check(
+  'aero.css: у сферы дока при выключении блик полностью скрыт',
+  /html\[data-live-glass='off'\] \.dock__orb-glass::after[\s\S]{0,120}opacity: 0/.test(aeroCss),
+);
+check(
+  'aero.css: html[data-live-glass="on"] включает will-change для бликов',
+  /html\[data-live-glass='on'\] \.aero-panel::before[\s\S]{0,200}will-change: transform/.test(aeroCss),
+);
+check(
+  'aero.css: подкарточка .aero-subcard тоже получает живой блик',
+  /\.aero-subcard::before/.test(aeroCss)
+    && /\.aero-subcard\s*\{[^}]*position: relative[^}]*\}/.test(aeroCss),
 );
 check(
   'aero.css: панели обрезают блик, док — нет (сфера выступает над ним)',
@@ -447,6 +467,63 @@ check(
   /\.seasons-backdrop,\s*\.day-phase-stars\s*\{[\s\S]{0,220}position: fixed[\s\S]{0,120}pointer-events: none[\s\S]{0,120}translateZ\(0\)/
     .test(layoutCss),
 );
+
+/* ===== Тест 6.0: стек фоновых слоёв (регрессия «пропал весь фон») ===== */
+console.log('\nТест 6.0 — стек фоновых слоёв: html → body → сезоны → звёзды → canvas → UI');
+
+check(
+  'aero.css: body прозрачный (иначе перекрывает все фоновые слои)',
+  /body\s*\{[^}]*background: transparent/.test(aeroCss),
+  aeroCss.match(/body\s*\{[^}]*\}/)?.[0] ?? 'блок body не найден',
+);
+check(
+  'layout.css: body прозрачный с !important',
+  /body\s*\{\s*background: transparent !important;\s*\}/.test(layoutCss),
+);
+check(
+  'layout.css: html — только страховочный #071019',
+  /html\s*\{[^}]*background-color: #071019/.test(layoutCss),
+);
+check(
+  'aero.css: .seasons-backdrop с неотрицательным z-index: 0',
+  /\.seasons-backdrop\s*\{[^}]*z-index: 0/.test(aeroCss),
+);
+check(
+  'layout.css: .app-shell поднят над фоном (z-index: 5) и прозрачен',
+  /\.app-shell\s*\{[^}]*z-index: 5[^}]*\}/.test(layoutCss)
+    && /\.app-shell\s*\{[^}]*background: transparent/.test(layoutCss),
+);
+check(
+  'aero.css: #season-canvas над звёздами (z-index: 2)',
+  /#season-canvas\s*\{[^}]*z-index: 2/.test(aeroCss),
+);
+check(
+  'нет отрицательных z-index в фоновых слоях (aero/seasons/layout)',
+  [aeroCss, seasonsCss, layoutCss].every((css) => !/z-index:\s*-/.test(css)),
+  [['aero', aeroCss], ['seasons', seasonsCss], ['layout', layoutCss]]
+    .filter(([, css]) => /z-index:\s*-/.test(css))
+    .map(([name]) => name)
+    .join(', ') || 'нет',
+);
+check(
+  'index.html: звёзды — отдельный слой вне .seasons-backdrop',
+  (() => {
+    const backdrop = indexHtml.match(/<div class="seasons-backdrop"[\s\S]*?<\/div>\s*(?=<!--|<\/?canvas)/)?.[0] ?? '';
+    return backdrop.includes('season-layer') && !backdrop.includes('day-phase-stars')
+      && /<div class="day-phase-stars"/.test(indexHtml);
+  })(),
+);
+check(
+  'aero.css: карточки — прозрачное стекло rgba(14, 28, 44, 0.44) + blur(18px)',
+  /\.aero-panel\s*\{[^}]*rgba\(14, 28, 44, 0\.44\)[^}]*\}/.test(aeroCss)
+    && /\.aero-panel\s*\{[^}]*backdrop-filter: blur\(18px\)/.test(aeroCss),
+);
+check(
+  'aero.css: пять чипсов фазы в ряд (grid repeat(5, minmax(0, 1fr)))',
+  /\.settings-phase__chips\s*\{[^}]*display: grid[^}]*grid-template-columns: repeat\(5, minmax\(0, 1fr\)\)/
+    .test(aeroCss),
+);
+
 check('index.html: слой звёзд в фоне', indexHtml.includes('class="day-phase-stars"'));
 check('index.html: блок «Внешний вид и ощущения»', indexHtml.includes('Внешний вид и ощущения'));
 check(
@@ -599,23 +676,31 @@ check(
   String(fakeRoot.dataset.liveGlass),
 );
 
-// Автокалибровка: базовый угол хвата 60°/55° — наклон +15° даёт 0.6, а не 1.0
+// Автокалибровка: базовый угол хвата 60°/55°. Диапазон ±18°, поэтому наклон
+// на 15° даёт 0.833 (а не залипание в 1.0, как у прежних «абсолютных» формул).
+const TILT_FULL = gyro.TILT_RANGE;
+check('диапазон чувствительности ±18°', TILT_FULL === 18, String(TILT_FULL));
+check(
+  'gyro-glass.js: мягкий возврат базы BASE_FOLLOW = 0.008',
+  readText('src/js/gyro-glass.js').includes('const BASE_FOLLOW = 0.008'),
+);
+
 const handTilt = gyro.computeTiltFromAngles(75, 55, 60, 55);
 check(
-  'наклон из хвата: beta 60 → 75 даёт плавные +0.6 (а не залипание в 1.0)',
-  Math.abs(handTilt.y - 0.6) < 0.001 && Math.abs(handTilt.x) < 0.001,
+  'наклон из хвата: beta 60 → 75 даёт плавные +0.833 (а не залипание в 1.0)',
+  Math.abs(handTilt.y - 15 / TILT_FULL) < 0.001 && Math.abs(handTilt.x) < 0.001,
   JSON.stringify(handTilt),
 );
 
 const gripTilt = gyro.computeTiltFromAngles(60, 70, 60, 55);
 check(
-  'наклон из хвата: gamma 55 → 70 даёт +0.6 (раньше gamma/30 давало 1.0)',
-  Math.abs(gripTilt.x - 0.6) < 0.001 && Math.abs(gripTilt.y) < 0.001,
+  'наклон из хвата: gamma 55 → 70 даёт +0.833 (раньше gamma/30 давало 1.0)',
+  Math.abs(gripTilt.x - 15 / TILT_FULL) < 0.001 && Math.abs(gripTilt.y) < 0.001,
   JSON.stringify(gripTilt),
 );
 
 check(
-  'дельта больше ±25° ограничена −1..1',
+  'дельта больше ±18° ограничена −1..1',
   gyro.computeTiltFromAngles(200, 200, 60, 55).y === 1
     && gyro.computeTiltFromAngles(-200, -200, 60, 55).x === -1,
   JSON.stringify(gyro.computeTiltFromAngles(200, 200, 60, 55)),
@@ -632,9 +717,11 @@ check('старт: датчик ждёт первого события', glassAf
 const writesBefore = glassAfterInit.writes;
 gyro.applyGlassVars(0.5, -0.5);
 check(
-  'applyGlassVars двигает блики: панели ±22px, сфера ±7px',
-  phaseStyle['--glass-shift-x'] === '22px' && phaseStyle['--glass-shift-y'] === '-22px'
-    && phaseStyle['--orb-shift-x'] === '7px' && phaseStyle['--orb-shift-y'] === '-7px',
+  'applyGlassVars двигает блики: панели ±32.5/±22.5px, сфера ±9/±7px',
+  phaseStyle['--glass-shift-x'] === `${gyro.CARD_MAX_SHIFT_X * 0.5}px`
+    && phaseStyle['--glass-shift-y'] === `${gyro.CARD_MAX_SHIFT_Y * -0.5}px`
+    && phaseStyle['--orb-shift-x'] === `${gyro.ORB_MAX_SHIFT_X * 0.5}px`
+    && phaseStyle['--orb-shift-y'] === `${gyro.ORB_MAX_SHIFT_Y * -0.5}px`,
   JSON.stringify({
     panel: [phaseStyle['--glass-shift-x'], phaseStyle['--glass-shift-y']],
     orb: [phaseStyle['--orb-shift-x'], phaseStyle['--orb-shift-y']],
@@ -651,13 +738,20 @@ check(
 
 gyro.applyGlassVars(42, -42);
 check(
-  'смещения ограничены: панели ±44px, сфера ±14px',
-  phaseStyle['--glass-shift-x'] === '44px' && phaseStyle['--glass-shift-y'] === '-44px'
-    && phaseStyle['--orb-shift-x'] === '14px' && phaseStyle['--orb-shift-y'] === '-14px',
+  'смещения ограничены: панели ±65/±45px, сфера ±18/±14px',
+  phaseStyle['--glass-shift-x'] === `${gyro.CARD_MAX_SHIFT_X}px`
+    && phaseStyle['--glass-shift-y'] === `${gyro.CARD_MAX_SHIFT_Y * -1}px`
+    && phaseStyle['--orb-shift-x'] === `${gyro.ORB_MAX_SHIFT_X}px`
+    && phaseStyle['--orb-shift-y'] === `${gyro.ORB_MAX_SHIFT_Y * -1}px`,
   JSON.stringify({
     panel: [phaseStyle['--glass-shift-x'], phaseStyle['--glass-shift-y']],
     orb: [phaseStyle['--orb-shift-x'], phaseStyle['--orb-shift-y']],
   }),
+);
+check(
+  'амплитуда панелей достаточная: по X ±65px, по Y ±45px',
+  gyro.CARD_MAX_SHIFT_X === 65 && gyro.CARD_MAX_SHIFT_Y === 45,
+  JSON.stringify({ x: gyro.CARD_MAX_SHIFT_X, y: gyro.CARD_MAX_SHIFT_Y }),
 );
 
 // Тумблер «Живое стекло» выключен: слушатели сняты, переменные в 0px
