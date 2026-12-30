@@ -162,6 +162,14 @@ let clockHintTimer = 0;
 let alarmStatus = null;
 let alarmStatusTimer = 0;
 
+/* Нативные уведомления Android: бейдж шапки и статус Capacitor */
+const ALARMS_BADGE_ID = 'alarms-badge';
+let nativeNotificationsCache = {
+  label: 'Проверяем…',
+  disabled: true,
+  granted: false,
+};
+
 /* ===== Инициализация и список ===== */
 
 export function initAlarms() {
@@ -188,6 +196,11 @@ export function initAlarms() {
       else console.warn('[alarms] Плагин «Часы» недоступен:', result.reason);
     });
   }
+
+  // Android: статус уведомлений берём у Capacitor, браузерные плашки не показываем
+  if (isNativePlatform()) {
+    void refreshNativeNotificationState();
+  }
 }
 
 /** Debounce ~300 мс: правки будильников пачкой не плодят дубли уведомлений. */
@@ -210,7 +223,7 @@ function bindRootEvents() {
       return;
     }
     if (name === 'notify') {
-      requestNotificationPermission();
+      void requestNotificationPermission();
       return;
     }
     if (name === 'timer') {
@@ -248,6 +261,8 @@ function bindRootEvents() {
 
 function render() {
   if (!root) return;
+
+  syncAlarmsBadge();
 
   const { alarms } = getState();
   const enabledCount = alarms.filter((alarm) => alarm.enabled).length;
@@ -295,7 +310,9 @@ function render() {
     ${renderTimers()}
     <p class="panel-block__note">
       Напоминания из календаря с указанным временем срабатывают автоматически.
-      Звук включается после первого касания страницы — так требует браузер.
+      ${isNativePlatform()
+        ? 'На устройстве работают нативные уведомления и системные «Часы».'
+        : 'Звук включается после первого касания страницы — так требует браузер.'}
       ${clockAvailable
         ? ' Будильники и таймеры уходят в системные «Часы» — это отключается в настройках.'
         : ' В Android-приложении будильники и таймеры дублируются в системные «Часы».'}
@@ -731,6 +748,17 @@ function collectReminders() {
 }
 
 function getNotificationState() {
+  // На Android браузерные Notification API не работают — статус берём у Capacitor
+  if (isNativePlatform()) {
+    const state = nativeNotificationsCache;
+    return {
+      label: state.label,
+      disabled: state.disabled,
+      granted: state.granted,
+      native: true,
+    };
+  }
+
   if (typeof window === 'undefined' || !('Notification' in window)) {
     return { label: 'Уведомления не поддерживаются', disabled: true, granted: false };
   }
@@ -743,7 +771,74 @@ function getNotificationState() {
   return { label: 'Включить уведомления', disabled: false, granted: false };
 }
 
+/** Статус нативных уведомлений Capacitor (Android): checkPermissions/requestPermissions. */
+async function refreshNativeNotificationState({ request = false } = {}) {
+  if (!isNativePlatform()) return nativeNotificationsCache;
+
+  const modules = await loadLocalNotifications();
+  const LocalNotifications = modules?.LocalNotifications;
+
+  if (!LocalNotifications) {
+    nativeNotificationsCache = {
+      label: 'Нативные уведомления недоступны',
+      disabled: true,
+      granted: false,
+    };
+    render();
+    return nativeNotificationsCache;
+  }
+
+  try {
+    let status = await LocalNotifications.checkPermissions();
+    if (request && status?.display !== 'granted') {
+      status = await LocalNotifications.requestPermissions();
+    }
+
+    const granted = status?.display === 'granted';
+    nativeNotificationsCache = {
+      label: granted ? 'Нативные уведомления активны' : 'Включить уведомления',
+      disabled: granted,
+      granted,
+    };
+  } catch (error) {
+    console.warn('[alarms] Не удалось проверить нативные уведомления:', error);
+    nativeNotificationsCache = {
+      label: 'Включить уведомления',
+      disabled: false,
+      granted: false,
+    };
+  }
+
+  render();
+  return nativeNotificationsCache;
+}
+
+/** Правый бейдж шапки: «Часы Android» / «Нативные» вместо «Web Audio» на устройстве. */
+function syncAlarmsBadge() {
+  if (typeof document === 'undefined' || typeof document.getElementById !== 'function') return;
+
+  const badge = document.getElementById(ALARMS_BADGE_ID);
+  if (!badge) return;
+
+  if (!isNativePlatform()) {
+    badge.textContent = 'Web Audio';
+    badge.title = 'Звук и сигналы синтезируются в браузере (Web Audio API)';
+    return;
+  }
+
+  const useClock = getState().useSystemClock !== false;
+  badge.textContent = useClock ? 'Часы Android' : 'Нативные';
+  badge.title = useClock
+    ? 'Будильники и таймеры уходят в системные «Часы» Android'
+    : 'Нативные уведомления и сигналы Capacitor';
+}
+
 async function requestNotificationPermission() {
+  if (isNativePlatform()) {
+    await refreshNativeNotificationState({ request: true });
+    return;
+  }
+
   if (!('Notification' in window)) return;
 
   try {

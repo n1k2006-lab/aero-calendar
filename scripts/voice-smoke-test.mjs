@@ -379,6 +379,153 @@ micHandlers[0]?.();
 check('клик по кнопке запускает диктовку', voice.isListening() === true);
 voice.stopListening();
 
+/* ===== Тест 8: нативная диктовка Android ===== */
+
+console.log('\nТест 8 — нативная диктовка: поздний финал, автоповтор и сброс состояния');
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const nativeCalls = [];
+const nativeListeners = { partialResults: [], listeningState: [] };
+
+const nativeSpeechMock = {
+  startCalls: 0,
+  busyFirst: false,
+  resolveStart: null,
+
+  async available() {
+    nativeCalls.push('available');
+    return { available: true };
+  },
+  async checkPermissions() {
+    nativeCalls.push('checkPermissions');
+    return { speechRecognition: 'granted' };
+  },
+  async requestPermissions() {
+    return { speechRecognition: 'granted' };
+  },
+  async isListening() {
+    nativeCalls.push('isListening');
+    return { listening: false };
+  },
+  async addListener(eventName, callback) {
+    nativeCalls.push(`add:${eventName}`);
+    if (!nativeListeners[eventName]) nativeListeners[eventName] = [];
+    nativeListeners[eventName].push(callback);
+    return { remove() {} };
+  },
+  async removeAllListeners() {
+    nativeCalls.push('removeAllListeners');
+    Object.keys(nativeListeners).forEach((key) => {
+      nativeListeners[key].length = 0;
+    });
+  },
+  async stop() {
+    nativeCalls.push('stop');
+  },
+  async start() {
+    nativeCalls.push('start');
+    this.startCalls += 1;
+
+    if (this.busyFirst && this.startCalls === 1) {
+      throw Object.assign(new Error('ERROR_RECOGNIZER_BUSY'), { code: 'busy' });
+    }
+
+    return new Promise((resolve) => {
+      this.resolveStart = resolve;
+    });
+  },
+};
+
+globalThis.Capacitor = {
+  isNativePlatform: () => true,
+  getPlatform: () => 'android',
+  Plugins: { SpeechRecognition: nativeSpeechMock, TextToSpeech: {} },
+};
+
+const emitNativePartial = (text) => (nativeListeners.partialResults ?? []).forEach((callback) => callback({ matches: [text] }));
+const emitNativeStopped = () => (nativeListeners.listeningState ?? []).forEach((callback) => callback({ status: 'stopped' }));
+
+// 8.1 — поздний финальный пакет не обрезается
+received = null;
+nativeSpeechMock.startCalls = 0;
+nativeCalls.length = 0;
+
+check('startListening запускает нативную диктовку', voice.startListening() === true);
+await sleep(220);
+
+check('нативный start() вызван', nativeSpeechMock.startCalls === 1, String(nativeSpeechMock.startCalls));
+check(
+  'removeAllListeners() раньше подписки',
+  nativeCalls.indexOf('removeAllListeners') >= 0
+    && nativeCalls.indexOf('removeAllListeners') < nativeCalls.indexOf('add:partialResults'),
+  JSON.stringify(nativeCalls),
+);
+
+emitNativePartial('поставь будильник на семь утра');
+emitNativeStopped();
+await sleep(60);
+
+check('после «stopped» запись не оборвана', voice.isListening() === true);
+
+nativeSpeechMock.resolveStart({ matches: ['поставь будильник на семь утра по будням'] });
+await sleep(60);
+await tick();
+
+check('финал взят из start(), а не из partial', received?.text === 'поставь будильник на семь утра по будням', String(received?.text));
+check('после финала isListening сброшен', voice.isListening() === false);
+
+// 8.2 — автоповтор при занятости движка
+received = null;
+nativeSpeechMock.busyFirst = true;
+nativeSpeechMock.startCalls = 0;
+nativeCalls.length = 0;
+
+check('старт после «busy» принят', voice.startListening() === true);
+await sleep(800);
+
+check('start() вызван дважды (автоповтор)', nativeSpeechMock.startCalls === 2, String(nativeSpeechMock.startCalls));
+check('перед повтором вызван stop()', nativeCalls.includes('stop'), JSON.stringify(nativeCalls));
+
+emitNativePartial('какие планы на завтра');
+voice.finishListening();
+await sleep(600);
+await tick();
+
+check('«Готово» отправляет последний partial', received?.text === 'какие планы на завтра', String(received?.text));
+check('isListening сброшен после «Готово»', voice.isListening() === false);
+
+// 8.3 — отмена не оставляет микрофон включённым
+received = null;
+nativeSpeechMock.busyFirst = false;
+nativeSpeechMock.startCalls = 0;
+
+voice.startListening();
+await sleep(220);
+check('новая сессия активна', voice.isListening() === true);
+
+voice.stopListening();
+await sleep(60);
+check('отмена сбрасывает isListening', voice.isListening() === false);
+check('отмена не отправляет текст', received === null);
+
+// 8.4 — страховочный таймер 900 мс, если start() подвис после «stopped»
+received = null;
+nativeSpeechMock.startCalls = 0;
+
+voice.startListening();
+await sleep(220);
+emitNativePartial('засеки пятнадцать минут');
+emitNativeStopped();
+await sleep(1000);
+await tick();
+
+check('страховочный таймер финализирует по partial', received?.text === 'засеки пятнадцать минут', String(received?.text));
+check('после страховки isListening сброшен', voice.isListening() === false);
+
+delete globalThis.Capacitor;
+check('после теста бэкенд снова web', voice.detectVoiceBackend() === 'web', voice.detectVoiceBackend());
+
 /* ===== Итог ===== */
 
 console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);

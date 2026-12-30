@@ -12,7 +12,7 @@
   --safe-left: max(env(safe-area-inset-left, 0px), var(--safe-area-inset-left, 0px));
   --safe-right: max(env(safe-area-inset-right, 0px), var(--safe-area-inset-right, 0px));
   /* Гарантированный отступ сверху в нативном WebView, если inset пришёл нулевым */
-  --native-top-gap: 28px;
+  --native-top-gap: 24px;
 }
 
 /* ===== Оболочка приложения ===== */
@@ -23,31 +23,46 @@
   flex-direction: column;
   gap: clamp(12px, 2vw, 18px);
   min-height: 100dvh;
-  padding: max(var(--safe-top), 12px) clamp(10px, 2.4vw, 26px) 0;
+  /* Верхнюю безопасную зону целиком забирает sticky-шапка */
+  padding: 0 clamp(10px, 2.4vw, 26px) 0;
 }
 
-/* Нативное приложение (Capacitor): шапка строго ниже системного статус-бара */
-html.is-native .app-shell {
-  padding-top: max(calc(var(--safe-top) + 8px), var(--native-top-gap));
+/*
+ * Маска безопасной зоны: при прокрутке карточки уходят под шапку и никогда
+ * не просвечивают рядом с системными часами и батареей Android.
+ */
+.app-shell::before {
+  content: '';
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--safe-top);
+  z-index: 29;
+  background: rgba(7, 16, 25, 0.82);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  pointer-events: none;
 }
 
 /* ===== Шапка ===== */
 .app-header {
   position: sticky;
-  top: max(var(--safe-top), 10px);
+  top: 0;
   z-index: 30;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
-  padding: 10px 14px;
+  /* Шапка сама перекрывает safe-area: контент уходит строго под неё */
+  padding: calc(var(--safe-top) + 10px) 14px 10px;
   border-radius: var(--aero-radius);
 }
 
-/* Прилипшая шапка не должна уходить под системный статус-бар */
+/* Нативное приложение (Capacitor): гарантированный отступ под статус-бар */
 html.is-native .app-header {
-  top: max(calc(var(--safe-top) + 10px), var(--native-top-gap));
+  padding-top: calc(max(var(--safe-top), var(--native-top-gap)) + 8px);
 }
 
 .brand {
@@ -186,7 +201,8 @@ html.is-native .app-header {
 /* Панель дня прилипает к экрану на широких мониторах */
 .view.is-active .day-panel {
   position: sticky;
-  top: calc(82px + var(--safe-top));
+  /* Шапка теперь перекрывает safe-area, поэтому отступ считаем от её высоты */
+  top: calc(96px + var(--safe-top));
 }
 
 /* ===== Плавающий Aero-док ===== */
@@ -294,17 +310,16 @@ html.is-native .app-header {
 
 @media (max-width: 560px) {
   .app-shell {
-    padding: max(var(--safe-top), 8px) 8px 0;
-  }
-
-  html.is-native .app-shell {
-    padding-top: max(calc(var(--safe-top) + 4px), var(--native-top-gap));
+    padding: 0 8px 0;
   }
 
   .app-header {
-    top: max(var(--safe-top), 6px);
-    padding: 8px 10px;
+    padding: calc(var(--safe-top) + 8px) 10px 8px;
     border-radius: 16px;
+  }
+
+  html.is-native .app-header {
+    padding-top: calc(max(var(--safe-top), var(--native-top-gap)) + 6px);
   }
 
   .brand__mark {

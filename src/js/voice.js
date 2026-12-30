@@ -86,6 +86,16 @@ let nativeSpeechPromise = null;
 let nativeTtsPromise = null;
 let speechToken = 0;
 
+/* Нативная диктовка (Android): сессия и тайминги аудиофокуса */
+let dictationToken = 0;
+let nativeSession = null;
+
+const NATIVE_AUDIO_RELEASE_MS = 150;
+const NATIVE_RESTART_WAIT_MS = 250;
+const NATIVE_DONE_WAIT_MS = 450;
+const NATIVE_BUSY_RETRY_MS = 350;
+const NATIVE_STOP_FALLBACK_MS = 900;
+
 /* ===== Поддержка, бэкенд и инициализация ===== */
 
 export function isRecognitionSupported() {
@@ -443,6 +453,18 @@ export function startListening() {
 
 /** «Отмена»: оверлей закрывается, текст никуда не отправляется. */
 export function stopListening() {
+  const session = nativeSession;
+  if (session?.active) {
+    session.active = false;
+    void session.cancel();
+    listening = false;
+    finalTranscript = '';
+    interimTranscript = '';
+    syncMicButton();
+    closeOverlay();
+    return true;
+  }
+
   const wasActive = listening || Boolean(recognition);
   releaseRecognition();
   listening = false;
@@ -455,6 +477,14 @@ export function stopListening() {
 
 /** «Готово»: досрочно завершает запись и отправляет уже распознанный текст. */
 export function finishListening() {
+  const session = nativeSession;
+  if (session?.active) {
+    // Нативное «Готово»: stop() + 450 мс, чтобы доехал последний partialResults
+    session.active = false;
+    void session.finish();
+    return true;
+  }
+
   if (!listening && !recognition) return false;
 
   const text = `${finalTranscript} ${interimTranscript}`.replace(/\s+/g, ' ').trim();
@@ -543,50 +573,253 @@ async function runNativeDictation(knownPlugin, handlers = {}) {
   }
   nativeSpeech = plugin;
 
-  // 1. Доступен ли системный распознаватель (Google)
+  const token = ++dictationToken;
+  const isCurrent = () => token === dictationToken;
+
+  let partialTranscript = '';
+  let startResult = null;
+  let startResolved = false;
+  let stopped = false;
+  let settled = false;
+  let disposed = false;
+  let safetyTimer = 0;
+
+  const clearSafety = () => {
+    if (safetyTimer) {
+      window.clearTimeout(safetyTimer);
+      safetyTimer = 0;
+    }
+  };
+
+  /** Полная фраза из start(), иначе последний непустой partial. */
+  const collectText = () => {
+    const fromMatches = firstTranscript(startResult?.matches?.[0] ?? startResult);
+    return fromMatches || partialTranscript.trim();
+  };
+
+  /** Единый сброс: слушатели, флаги, оверлей, класс кнопки. */
+  const dispose = async () => {
+    if (disposed) return;
+    disposed = true;
+    clearSafety();
+    nativeDictationActive = false;
+
+    if (nativeSession?.token === token) {
+      nativeSession.active = false;
+      nativeSession = null;
+    }
+
+    try {
+      await plugin.removeAllListeners?.();
+    } catch (error) {
+      // слушатели уже сняты
+    }
+    nativeSpeechListeners = [];
+
+    listening = false;
+    syncMicButton();
+    closeOverlay();
+  };
+
+  const submit = async (value) => {
+    await dispose();
+    if (!value) {
+      notifyStatus(VOICE_ERRORS['no-speech'], { error: true });
+      return;
+    }
+
+    finalTranscript = value;
+    interimTranscript = '';
+    updateOverlayText();
+    submitTranscript(value);
+  };
+
+  const finalize = (candidate) => {
+    if (settled || !isCurrent()) return;
+    settled = true;
+    clearSafety();
+
+    const value = String(candidate ?? '').replace(/\s+/g, ' ').trim() || collectText();
+    void submit(value);
+  };
+
+  /** Страховка: если start() подвис после 'stopped', финализируем по partial. */
+  const armSafety = () => {
+    clearSafety();
+    safetyTimer = window.setTimeout(() => finalize(partialTranscript), NATIVE_STOP_FALLBACK_MS);
+  };
+
+  const onPartial = (data) => {
+    if (settled || !isCurrent()) return;
+    const text = firstTranscript(data);
+    if (!text) return;
+
+    partialTranscript = text;
+    handleInterim(text);
+    if (stopped) armSafety();
+  };
+
+  const onState = (data) => {
+    if (settled || !isCurrent()) return;
+
+    const status = String(data?.status ?? '').toLowerCase();
+    if (status !== 'stopped' && status !== 'stop') return;
+
+    // Android присылает 'stopped' по onEndOfSpeech — на 400–800 мс раньше
+    // финального пакета распознавания. Сессию НЕ закрываем: ждём start().
+    stopped = true;
+    if (startResolved) {
+      finalize(collectText());
+      return;
+    }
+    armSafety();
+  };
+
+  const subscribe = async () => {
+    // Всегда снимаем старые слушатели ДО подписки на новые
+    try {
+      await plugin.removeAllListeners?.();
+    } catch (error) {
+      // слушателей ещё нет
+    }
+
+    nativeSpeechListeners = [];
+    const partialHandle = await plugin.addListener?.('partialResults', onPartial);
+    if (partialHandle) nativeSpeechListeners.push(partialHandle);
+    const stateHandle = await plugin.addListener?.('listeningState', onState);
+    if (stateHandle) nativeSpeechListeners.push(stateHandle);
+  };
+
+  const startOnce = () => plugin.start({
+    language: RECOGNITION_LANG,
+    maxResults: 1,
+    partialResults: true,
+    popup: false,
+  });
+
+  /** «Готово»: даём плагину дослать последний partialResults перед снятием слушателей. */
+  const finishManually = async () => {
+    if (settled) return;
+    try {
+      await plugin.stop?.();
+    } catch (error) {
+      // плагин уже остановлен
+    }
+    await wait(NATIVE_DONE_WAIT_MS);
+    finalize(collectText());
+  };
+
+  const cancelManually = async () => {
+    if (settled) return;
+    settled = true;
+    dictationToken += 1;
+    try {
+      await plugin.stop?.();
+    } catch (error) {
+      // плагин уже остановлен
+    }
+    await dispose();
+  };
+
+  nativeSession = {
+    token,
+    active: true,
+    finish: finishManually,
+    cancel: cancelManually,
+  };
+
   try {
-    if (typeof plugin.available === 'function') {
-      const status = await plugin.available();
-      if (status && status.available === false) {
-        handleRecognitionError('native-unavailable');
+    // 1. Освобождаем аудиофокус: останавливаем озвучку и ждём 150 мс
+    await stopSpeaking();
+    await wait(NATIVE_AUDIO_RELEASE_MS);
+    if (!isCurrent()) return;
+
+    // 2. Доступность системного распознавателя
+    try {
+      if (typeof plugin.available === 'function') {
+        const status = await plugin.available();
+        if (status && status.available === false) {
+          if (isCurrent()) handleRecognitionError('native-unavailable');
+          return;
+        }
+      }
+    } catch (error) {
+      console.warn('[voice] Не удалось проверить доступность распознавания:', error);
+    }
+    if (!isCurrent()) return;
+
+    // 3. Разрешение на микрофон
+    const granted = await ensureNativeSpeechPermission(plugin);
+    if (!granted) {
+      if (isCurrent()) handleRecognitionError('not-allowed');
+      return;
+    }
+    if (!isCurrent()) return;
+
+    // 4. Если движок ещё слушает — останавливаем и ждём 250 мс
+    try {
+      if (typeof plugin.isListening === 'function') {
+        const state = await plugin.isListening();
+        const alreadyListening = typeof state === 'object' && state !== null
+          ? Boolean(state.listening ?? state.value)
+          : Boolean(state);
+
+        if (alreadyListening) {
+          await plugin.stop?.();
+          await wait(NATIVE_RESTART_WAIT_MS);
+        }
+      }
+    } catch (error) {
+      console.warn('[voice] Не удалось проверить состояние микрофона:', error);
+    }
+    if (!isCurrent()) return;
+
+    nativeDictationActive = true;
+
+    // 5. Слушатели: removeAllListeners() строго до подписки
+    await subscribe();
+
+    // 6. Старт с одним автоповтором при занятости движка (busy / 5 / 8 / client)
+    let result = null;
+    try {
+      result = await startOnce();
+    } catch (error) {
+      if (!isBusyRecognitionError(error) || !isCurrent() || settled) {
+        if (!settled) handleRecognitionError(mapNativeSpeechError(error));
+        return;
+      }
+
+      try {
+        await plugin.stop?.();
+      } catch (stopError) {
+        // движок уже остановлен
+      }
+      try {
+        await plugin.removeAllListeners?.();
+      } catch (listenerError) {
+        // слушателей нет
+      }
+
+      await wait(NATIVE_BUSY_RETRY_MS);
+      if (!isCurrent() || settled) return;
+
+      await subscribe();
+      try {
+        result = await startOnce();
+      } catch (retryError) {
+        if (!settled) handleRecognitionError(mapNativeSpeechError(retryError));
         return;
       }
     }
-  } catch (error) {
-    console.warn('[voice] Не удалось проверить доступность распознавания:', error);
-  }
 
-  // 2. Разрешение на микрофон
-  const granted = await ensureNativeSpeechPermission(plugin);
-  if (!granted) {
-    handleRecognitionError('not-allowed');
-    return;
-  }
+    startResult = result ?? null;
+    startResolved = true;
 
-  try {
-    nativeSpeechListeners = [];
-
-    const partial = await plugin.addListener?.('partialResults', (data) => {
-      const text = firstTranscript(data);
-      if (text) handleInterim(text);
-    });
-    if (partial) nativeSpeechListeners.push(partial);
-
-    const stateListener = await plugin.addListener?.('listeningState', (data) => {
-      if (data?.status === 'stopped') handleNativeStopped();
-    });
-    if (stateListener) nativeSpeechListeners.push(stateListener);
-
-    nativeDictationActive = true;
-    await plugin.start({
-      language: RECOGNITION_LANG,
-      maxResults: 1,
-      partialResults: true,
-      popup: false,
-    });
-  } catch (error) {
-    console.warn('[voice] Не удалось запустить нативное распознавание:', error);
-    handleRecognitionError(mapNativeSpeechError(error));
+    // 7. Финальный текст: полная фраза из start() либо последний partial
+    finalize(collectText());
+  } finally {
+    // Микрофон никогда не залипает: сброс выполняется при любом исходе
+    await dispose();
   }
 }
 
@@ -625,13 +858,18 @@ function mapNativeSpeechError(error) {
   return 'unknown';
 }
 
-/** Плагин сам остановился (тишина/конец фразы) — отправляем накопленный текст. */
-function handleNativeStopped() {
-  if (!listening || !nativeDictationActive) return;
+/** Пауза без unref: промис всегда разрешается, состояние не залипает. */
+function wait(ms) {
+  return new Promise((resolve) => {
+    window.setTimeout(resolve, Math.max(0, Number(ms) || 0));
+  });
+}
 
-  nativeDictationActive = false;
-  void releaseNativeRecognition({ stopPlugin: false });
-  handleRecognitionEnd();
+/** Ошибки занятости движка: busy / already / client / код 5 / код 8. */
+function isBusyRecognitionError(error) {
+  const text = `${error?.code ?? ''} ${error?.message ?? (typeof error === 'string' ? error : '')}`.toLowerCase();
+  if (text.includes('busy') || text.includes('already') || text.includes('client')) return true;
+  return /(^|\D)[58](\D|$)/.test(text);
 }
 
 /** Останавливает нативное распознавание и снимает все слушатели плагина. */
