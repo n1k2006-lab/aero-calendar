@@ -250,6 +250,10 @@ export function createDefaultState() {
     widgetStyle: 'glass',
     // Стиль интерфейса: airy — воздушное Aero-стекло, dark — тёмное стекло
     glassTheme: 'airy',
+    // Прозрачность стекла в процентах: 0 — плотное матовое стекло,
+    // 60 — хрустальный баланс (дефолт), 100 — максимальная прозрачность.
+    // Живёт вместе со стилем: ползунок в «Внешний вид и ощущения».
+    glassTransparency: 60,
     events: [
       // Тестовые события на сегодня — для проверки вёрстки на этапе 1
       {
@@ -278,6 +282,19 @@ export function createDefaultState() {
 function normalizeSpeechRate(value) {
   const rate = Number(value);
   return AI_SPEECH_RATES.includes(rate) ? rate : DEFAULT_AI_SPEECH_RATE;
+}
+
+/**
+ * Прозрачность стекла: целое число 0..100.
+ *  - 0   — плотное матовое стекло (максимальный blur);
+ *  - 60  — хрустальный баланс по умолчанию;
+ *  - 100 — максимальная прозрачность (подложка почти невидима).
+ * Отсутствующее или битое значение ('abc', NaN, undefined) заменяется дефолтом,
+ * дробные — округляются, выход за диапазон — обрезается.
+ */
+export function normalizeGlassTransparency(value) {
+  if (!Number.isFinite(Number(value))) return 60;
+  return Math.max(0, Math.min(100, Math.round(Number(value))));
 }
 
 /* ===== Нормализация настроек ИИ ===== */
@@ -442,6 +459,8 @@ function normalizeState(raw) {
     widgetStyle: WIDGET_STYLES.includes(raw.widgetStyle) ? raw.widgetStyle : 'glass',
     // Миграция: в старых сохранениях поля нет (или значение битое) — «Воздушное Aero»
     glassTheme: GLASS_THEMES.includes(raw.glassTheme) ? raw.glassTheme : 'airy',
+    // Миграция: поля нет или оно битое — 60% («Кристалл»), иначе целое 0..100
+    glassTransparency: normalizeGlassTransparency(raw.glassTransparency),
     events: Array.isArray(raw.events) ? raw.events.map(normalizeEvent) : [],
     alarms: Array.isArray(raw.alarms) ? raw.alarms.map(normalizeAlarm) : [],
   };
@@ -606,10 +625,11 @@ export function setClockSettings({ useSystemClock, systemClockSkipUi } = {}) {
 
 /**
  * Внешний вид и ощущения: атмосфера времени суток (и её ручной предпросмотр),
- * «живое стекло» от гироскопа, тактильный отклик, стиль прозрачности виджета
- * и стиль интерфейса («Воздушное Aero» / «Тёмное стекло»).
+ * «живое стекло» от гироскопа, тактильный отклик, стиль прозрачности виджета,
+ * стиль интерфейса («Воздушное Aero» / «Тёмное стекло») и прозрачность стекла
+ * (0..100 — ползунок «Прозрачность стекла»).
  * Все переключатели по умолчанию включены, стиль виджета — «лёгкое стекло»,
- * стиль интерфейса — «воздушное Aero».
+ * стиль интерфейса — «воздушное Aero», прозрачность — 60%.
  */
 export function setVisualSettings({
   dayPhaseEnabled,
@@ -618,6 +638,7 @@ export function setVisualSettings({
   hapticsEnabled,
   widgetStyle,
   glassTheme,
+  glassTransparency,
 } = {}) {
   return commit((draft) => {
     if (typeof dayPhaseEnabled === 'boolean') draft.dayPhaseEnabled = dayPhaseEnabled;
@@ -627,6 +648,10 @@ export function setVisualSettings({
     if (WIDGET_STYLES.includes(widgetStyle)) draft.widgetStyle = widgetStyle;
     // Неизвестный стиль интерфейса игнорируется: остаётся текущий (по умолчанию airy)
     if (GLASS_THEMES.includes(glassTheme)) draft.glassTheme = glassTheme;
+    // Прозрачность: любое конечное число обрезается в 0..100 и округляется
+    if (glassTransparency !== undefined && glassTransparency !== null) {
+      draft.glassTransparency = normalizeGlassTransparency(glassTransparency);
+    }
   }, { type: 'visual-settings' });
 }
 

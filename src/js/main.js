@@ -44,6 +44,11 @@ import { initNewsFeed } from './news-ui.js';
 import { initWidgetBridge } from './widget-bridge.js';
 import { triggerHaptic } from './haptics.js';
 import { initGyroGlass, getGlassStatus } from './gyro-glass.js';
+import {
+  applyGlassTransparency,
+  formatGlassTransparencyBadge,
+  normalizeGlassTransparency,
+} from './glass.js';
 
 const WEEKDAYS_FULL = [
   'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье',
@@ -69,6 +74,9 @@ function init() {
   initNativeShell();
   // Стиль интерфейса читают aero.css и seasons.css: ставим атрибут до первой отрисовки
   applyGlassTheme(getState().glassTheme);
+  // Прозрачность стекла: CSS-переменные пишутся до первой отрисовки,
+  // чтобы карточки сразу были хрустальными, а не матовыми плитами
+  applyGlassTransparency(getState().glassTransparency, getState().glassTheme);
   // «Живое стекло»: блики панелей реагируют на наклон устройства или указатель
   initGyroGlass();
   initHaptics();
@@ -415,6 +423,10 @@ function initSettingsForm() {
   const widgetStyleButtons = Array.from(form.querySelectorAll('[data-widget-style]'));
   // Стиль интерфейса: «Воздушное Aero» / «Тёмное стекло» (стеклянный сегмент-переключатель)
   const glassThemeButtons = Array.from(form.querySelectorAll('[data-glass-theme]'));
+  // Прозрачность стекла: живой ползунок, бейдж и три пресета-подписи
+  const glassTransparencyInput = form.querySelector('#visual-glass-transparency');
+  const glassTransparencyValue = form.querySelector('#visual-glass-transparency-value');
+  const glassPresetButtons = Array.from(form.querySelectorAll('[data-glass-preset]'));
   const resetButton = document.querySelector('#reset-data');
   const statusEl = document.querySelector('#settings-status');
   const newsSwitches = {
@@ -525,6 +537,23 @@ function initSettingsForm() {
     offlineParserSwitch.setAttribute('aria-checked', String(getState().aiOfflineParser !== false));
   };
 
+  /**
+   * Живая отрисовка ползунка «Прозрачность стекла»: бейдж («60% · Кристалл»),
+   * заливка левой части трека (--range-pct) и подсветка ближайшего пресета.
+   * Вызывается и на input (без сохранения), и после change (с сохранением).
+   */
+  const paintGlassTransparency = (value) => {
+    const level = normalizeGlassTransparency(value);
+    if (glassTransparencyValue) glassTransparencyValue.textContent = formatGlassTransparencyBadge(level);
+    glassTransparencyInput?.style.setProperty('--range-pct', `${level}%`);
+    glassPresetButtons.forEach((button) => {
+      const active = normalizeGlassTransparency(button.dataset.glassPreset) === level;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+    return level;
+  };
+
   // Атмосфера времени суток, живое стекло и тактильный отклик
   const syncVisualSwitches = () => {
     const state = getState();
@@ -572,6 +601,14 @@ function initSettingsForm() {
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
     });
+
+    // Прозрачность стекла: переменные в :root + бейдж, ползунок и пресеты.
+    // Пока палец тянет ползунок, его value не перезаписываем.
+    const transparency = paintGlassTransparency(state.glassTransparency);
+    applyGlassTransparency(transparency, glassTheme);
+    if (glassTransparencyInput && document.activeElement !== glassTransparencyInput) {
+      glassTransparencyInput.value = String(transparency);
+    }
   };
 
   // Поля, которые пользователь уже правил, не перезаписываем из state.js:
@@ -891,10 +928,44 @@ function initSettingsForm() {
       triggerHaptic('light');
       setVisualSettings({ glassTheme: theme });
       applyGlassTheme(theme);
+      // Палитра стекла сменилась — переменные прозрачности пересчитываем сразу:
+      // у «Тёмного стекла» свои тёмные альфы при том же положении ползунка
+      applyGlassTransparency(getState().glassTransparency, theme);
       syncVisualSwitches();
       showStatus(theme === 'dark'
         ? 'Стиль интерфейса: Тёмное стекло'
         : 'Стиль интерфейса: Воздушное Aero');
+    });
+  });
+
+  // Ползунок «Прозрачность стекла».
+  // input — палец ещё тянет: обновляем ТОЛЬКО переменные в :root, --range-pct и
+  // бейдж. Ни localStorage, ни перерисовок — иначе WebView дёргался бы на кадр.
+  glassTransparencyInput?.addEventListener('input', () => {
+    const level = paintGlassTransparency(glassTransparencyInput.value);
+    applyGlassTransparency(level, getState().glassTheme);
+  });
+
+  // change — палец отпущен: фиксируем значение в state.js и даём тактильный отклик
+  glassTransparencyInput?.addEventListener('change', () => {
+    const level = normalizeGlassTransparency(glassTransparencyInput.value);
+    paintGlassTransparency(level);
+    applyGlassTransparency(level, getState().glassTheme);
+    setVisualSettings({ glassTransparency: level });
+    triggerHaptic('light');
+    showStatus(`Прозрачность стекла: ${formatGlassTransparencyBadge(level)}`);
+  });
+
+  // Пресеты под ползунком: подпись сразу прыгает на 20% / 60% / 95%
+  glassPresetButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      const level = normalizeGlassTransparency(button.dataset.glassPreset);
+      triggerHaptic('light');
+      if (glassTransparencyInput) glassTransparencyInput.value = String(level);
+      paintGlassTransparency(level);
+      applyGlassTransparency(level, getState().glassTheme);
+      setVisualSettings({ glassTransparency: level });
+      showStatus(`Прозрачность стекла: ${formatGlassTransparencyBadge(level)}`);
     });
   });
 

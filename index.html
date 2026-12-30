@@ -337,6 +337,28 @@
                 </button>
               </div>
 
+              <!-- Прозрачность стекла: живой ползунок 0–100%.
+                   input двигает CSS-переменные в :root без сохранения и без
+                   перерисовок, change фиксирует значение в state.js и даёт haptic.
+                   Пресеты под треком прыгают на 20% / 60% / 95%. -->
+              <div class="glass-range" id="glass-range">
+                <div class="glass-range__head">
+                  <span class="field__label">Прозрачность стекла</span>
+                  <span class="glass-range__value" id="visual-glass-transparency-value">60% · Кристалл</span>
+                </div>
+                <input class="aero-range" id="visual-glass-transparency" type="range"
+                  min="0" max="100" step="5" value="60" style="--range-pct: 60%"
+                  aria-label="Прозрачность стекла" />
+                <div class="glass-range__presets" role="group" aria-label="Пресеты прозрачности стекла">
+                  <button type="button" class="glass-range__preset" data-glass-preset="20"
+                    title="Плотное матовое стекло с сильным размытием">Плотнее</button>
+                  <button type="button" class="glass-range__preset is-active" data-glass-preset="60"
+                    title="Хрустальный баланс — прозрачность по умолчанию">Баланс</button>
+                  <button type="button" class="glass-range__preset" data-glass-preset="95"
+                    title="Максимальная прозрачность: видно небо и частицы">Макс. стекло</button>
+                </div>
+              </div>
+
               <div class="settings-toggle">
                 <div class="settings-toggle__text">
                   <span class="field__label">Атмосфера времени суток</span>

@@ -218,6 +218,14 @@ html.is-native .app-header {
   gap: clamp(10px, 1.6vw, 16px);
 }
 
+/* =========================================================
+   Аудит прозрачности (Chromium / Android WebView).
+   У .app-shell, .view, .view--single и обёрток вкладок НЕТ ни непрозрачного
+   background, ни opacity < 1, ни isolation: isolate. Любое из этих свойств
+   отсекает фиксированный .seasons-backdrop и сезонный <canvas> от
+   backdrop-filter карточек, и стекло становится глухой плитой.
+   Прозрачность управляется только переменными --glass-* (см. glass.js).
+   ========================================================= */
 .view {
   display: none;
 }

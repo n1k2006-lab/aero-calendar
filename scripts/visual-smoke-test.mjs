@@ -59,6 +59,7 @@ const state = await import('../src/js/state.js');
 const seasons = await import('../src/js/seasons.js');
 const haptics = await import('../src/js/haptics.js');
 const gyro = await import('../src/js/gyro-glass.js');
+const glass = await import('../src/js/glass.js');
 
 /* ===== Мини-фреймворк ===== */
 
@@ -397,8 +398,8 @@ check(
     .test(aeroCss),
 );
 check(
-  'aero.css: диагональный рефлекс 115deg (полоса света на полированном стекле)',
-  /\.aero-panel::before,[\s\S]{0,700}linear-gradient\(\s*115deg[\s\S]{0,300}rgba\(255, 255, 255, 0\.28\) 50%/
+  'aero.css: диагональный рефлекс 115deg с мягким лучом 0.20 (не забеливает карточку)',
+  /\.aero-panel::before,[\s\S]{0,700}linear-gradient\(\s*115deg[\s\S]{0,400}rgba\(255, 255, 255, 0\.20\) 50%/
     .test(aeroCss),
 );
 check(
@@ -426,7 +427,7 @@ check(
 );
 check(
   'aero.css: панели обрезают блик, док — нет (сфера выступает над ним)',
-  /\.aero-panel\s*\{[^}]*overflow: hidden/.test(aeroCss)
+  /\.aero-panel,[\s\S]{0,300}overflow: hidden/.test(aeroCss)
     && /\.aero-panel\.dock\s*\{[^}]*overflow: visible/.test(aeroCss),
 );
 check(
@@ -514,9 +515,11 @@ check(
   })(),
 );
 check(
-  'aero.css: карточки — прозрачное стекло rgba(14, 28, 44, 0.44) + blur(18px)',
-  /\.aero-panel\s*\{[^}]*rgba\(14, 28, 44, 0\.44\)[^}]*\}/.test(aeroCss)
-    && /\.aero-panel\s*\{[^}]*backdrop-filter: blur\(18px\)/.test(aeroCss),
+  'aero.css: карточки — переменные стекла (--glass-card-top) + blur(var(--glass-blur))',
+  /\.aero-panel,[\s\S]{0,400}background: linear-gradient\([^}]*var\(--glass-card-top, rgba\(255, 255, 255, 0\.34\)\)/
+    .test(aeroCss)
+    && /\.aero-panel,[\s\S]{0,900}backdrop-filter: blur\(var\(--glass-blur, 8px\)\) saturate\(1\.35\)/
+      .test(aeroCss),
 );
 check(
   'aero.css: пять чипсов фазы в ряд (grid repeat(5, minmax(0, 1fr)))',
@@ -955,28 +958,38 @@ check(
 console.log('\nТест 8.1 — CSS: стеклянные темы и выразительные сезоны');
 
 check(
-  'aero.css: тема airy — хрустальный градиент карточек',
+  'aero.css: тема airy — хрустальный градиент карточек из переменных стекла',
   aeroCss.includes("html[data-glass-theme='airy'] .aero-panel")
-    && aeroCss.includes('rgba(215, 240, 255, 0.13) 48%')
-    && aeroCss.includes('rgba(16, 52, 92, 0.20) 100%'),
+    && /html\[data-glass-theme='airy'\] \.aero-panel,[\s\S]{0,700}var\(--glass-card-top, rgba\(255, 255, 255, 0\.34\)\) 0%[\s\S]{0,220}var\(--glass-card-mid, rgba\(210, 238, 255, 0\.20\)\) 52%/
+      .test(aeroCss),
 );
 check(
   'aero.css: тема airy — глянцевый кант и глубокая тень',
   aeroCss.includes('inset 0 1px 0 rgba(255, 255, 255, 0.58), 0 12px 32px rgba(6, 32, 64, 0.22)'),
 );
-check('aero.css: тема airy — светлая ледяная рамка', aeroCss.includes('border: 1px solid rgba(255, 255, 255, 0.40)'));
 check(
-  'aero.css: тема airy — контрастная тень текста на карточках',
-  aeroCss.includes('text-shadow: 0 1px 2px rgba(5, 24, 48, 0.42)'),
+  'aero.css: тема airy — светлая ледяная рамка из --glass-border-color',
+  /html\[data-glass-theme='airy'\] \.aero-panel,[\s\S]{0,900}border: 1px solid var\(--glass-border-color, rgba\(255, 255, 255, 0\.48\)\)/
+    .test(aeroCss),
 );
 check(
-  'aero.css: тема airy — светлое стекло внутренних блоков',
-  /html\[data-glass-theme='airy'\] \.aero-subcard,[\s\S]{0,260}background: rgba\(255, 255, 255, 0\.14\)/.test(aeroCss),
+  'aero.css: тема airy — контрастная тень текста 0 1px 3px rgba(4, 20, 44, 0.55)',
+  aeroCss.includes('text-shadow: 0 1px 3px rgba(4, 20, 44, 0.55)'),
+);
+check(
+  'aero.css: тема airy — мягкая тень подписей 0 1px 2px rgba(4, 20, 44, 0.45)',
+  aeroCss.includes('text-shadow: 0 1px 2px rgba(4, 20, 44, 0.45)'),
+);
+check(
+  'aero.css: тема airy — светлое стекло внутренних блоков из --glass-subcard-bg',
+  /html\[data-glass-theme='airy'\] \.aero-subcard,[\s\S]{0,300}background: var\(--glass-subcard-bg, rgba\(255, 255, 255, 0\.20\)\)/
+    .test(aeroCss),
 );
 check(
   'aero.css: тема dark — глубокая тёмная палитра сохраняется',
   aeroCss.includes("html[data-glass-theme='dark'] .aero-panel")
-    && aeroCss.includes('rgba(10, 24, 40, 0.52)'),
+    && /html\[data-glass-theme='dark'\] \.aero-panel,[\s\S]{0,700}var\(--glass-card-top, rgba\(16, 36, 58, 0\.72\)\)/
+      .test(aeroCss),
 );
 check(
   'aero.css: переключатель стиля — стеклянные сегменты и активное состояние',
@@ -1038,6 +1051,199 @@ check(
     .every((phase) => seasonsCss.includes(`html[data-glass-theme='airy'][data-day-phase='${phase}']`)),
 );
 check('seasons.css: без @property и анимаций фона в темах', !/@property\s+--/.test(seasonsCss));
+
+/* ===== Тест 9: прозрачность стекла и живой ползунок ===== */
+
+console.log('\nТест 9 — прозрачность стекла: state.js, glass.js, CSS и ползунок');
+
+check(
+  'state.js: дефолт createDefaultState().glassTransparency = 60',
+  state.createDefaultState().glassTransparency === 60,
+  String(state.createDefaultState().glassTransparency),
+);
+
+// Миграция: в старом сохранении поля нет вовсе
+storage.set('aero_calendar_v1', JSON.stringify({ events: [], alarms: [] }));
+const glassTransparencyLegacy = await import('../src/js/state.js?reload=glass-transparency-legacy');
+check(
+  'миграция: нет поля glassTransparency → 60',
+  glassTransparencyLegacy.getState().glassTransparency === 60,
+  String(glassTransparencyLegacy.getState().glassTransparency),
+);
+
+// Миграция: значение битое
+storage.set('aero_calendar_v1', JSON.stringify({ events: [], alarms: [], glassTransparency: 'abc' }));
+const glassTransparencyBroken = await import('../src/js/state.js?reload=glass-transparency-broken');
+check(
+  "миграция: невалидное ('abc') → 60",
+  glassTransparencyBroken.getState().glassTransparency === 60,
+  String(glassTransparencyBroken.getState().glassTransparency),
+);
+
+check(
+  'clamp: -10 → 0',
+  glassTransparencyBroken.setVisualSettings({ glassTransparency: -10 }).glassTransparency === 0,
+  String(glassTransparencyBroken.getState().glassTransparency),
+);
+check(
+  'clamp: 140 → 100',
+  glassTransparencyBroken.setVisualSettings({ glassTransparency: 140 }).glassTransparency === 100,
+  String(glassTransparencyBroken.getState().glassTransparency),
+);
+check(
+  'round: 62.6 → 63',
+  glassTransparencyBroken.setVisualSettings({ glassTransparency: 62.6 }).glassTransparency === 63,
+  String(glassTransparencyBroken.getState().glassTransparency),
+);
+check(
+  'glassTransparency сразу сохранён в localStorage',
+  JSON.parse(storage.get('aero_calendar_v1') ?? '{}').glassTransparency === 63,
+  storage.get('aero_calendar_v1') ?? 'пусто',
+);
+
+// Чистый расчёт переменных стекла
+const alphaOf = (rgba) => Number(String(rgba).match(/([\d.]+)\)$/)?.[1] ?? NaN);
+
+const airyDense = glass.computeGlassCssVars(0, 'airy');
+const airyCrystal = glass.computeGlassCssVars(60, 'airy');
+const airyClear = glass.computeGlassCssVars(100, 'airy');
+const darkDense = glass.computeGlassCssVars(0, 'dark');
+const darkClear = glass.computeGlassCssVars(100, 'dark');
+
+check(
+  'airy: 60% — хрустальный баланс (card-top ≈ 0.178, blur 8px)',
+  airyCrystal['--glass-card-top'] === 'rgba(255, 255, 255, 0.178)'
+    && airyCrystal['--glass-blur'] === '8px',
+  JSON.stringify({ top: airyCrystal['--glass-card-top'], blur: airyCrystal['--glass-blur'] }),
+);
+check(
+  'airy: 0% плотнее 100% (card-top 0.34 → 0.07)',
+  alphaOf(airyDense['--glass-card-top']) === 0.34 && alphaOf(airyClear['--glass-card-top']) === 0.07,
+  `${airyDense['--glass-card-top']} / ${airyClear['--glass-card-top']}`,
+);
+check(
+  'airy: blur на 0% больше, чем на 100% (14px → 4px)',
+  airyDense['--glass-blur'] === '14px' && airyClear['--glass-blur'] === '4px',
+  `${airyDense['--glass-blur']} / ${airyClear['--glass-blur']}`,
+);
+check(
+  'airy: подложка и док прозрачнее на 100%, чем на 0%',
+  alphaOf(airyDense['--glass-subcard-bg']) > alphaOf(airyClear['--glass-subcard-bg'])
+    && alphaOf(airyDense['--glass-dock-bg']) > alphaOf(airyClear['--glass-dock-bg']),
+  `${airyDense['--glass-subcard-bg']} / ${airyClear['--glass-subcard-bg']}`,
+);
+check(
+  'airy: стеклянная грань остаётся чёткой даже на 100% (≥ 0.35)',
+  alphaOf(airyClear['--glass-border-color']) >= 0.35,
+  airyClear['--glass-border-color'],
+);
+check(
+  'dark: 0% плотнее 100% (card-top 0.72 → 0.16), blur 14px → 4px',
+  alphaOf(darkDense['--glass-card-top']) === 0.72
+    && alphaOf(darkClear['--glass-card-top']) === 0.16
+    && darkDense['--glass-blur'] === '14px'
+    && darkClear['--glass-blur'] === '4px',
+  `${darkDense['--glass-card-top']} / ${darkClear['--glass-card-top']}`,
+);
+check(
+  'dark: подложка и док прозрачнее на 100%, чем на 0%',
+  alphaOf(darkDense['--glass-subcard-bg']) > alphaOf(darkClear['--glass-subcard-bg'])
+    && alphaOf(darkDense['--glass-dock-bg']) > alphaOf(darkClear['--glass-dock-bg']),
+  `${darkDense['--glass-dock-bg']} / ${darkClear['--glass-dock-bg']}`,
+);
+check(
+  'computeGlassCssVars: все 7 переменных на месте',
+  glass.GLASS_CSS_VARS.every((name) => typeof airyCrystal[name] === 'string')
+    && glass.GLASS_CSS_VARS.every((name) => typeof darkClear[name] === 'string'),
+  glass.GLASS_CSS_VARS.join(', '),
+);
+
+// Запись переменных в :root (fakeRoot/phaseStyle из теста 6.1)
+check(
+  'applyGlassTransparency пишет переменные в document.documentElement.style',
+  glass.applyGlassTransparency(100, 'airy') === true
+    && phaseStyle['--glass-card-top'] === 'rgba(255, 255, 255, 0.070)'
+    && phaseStyle['--glass-blur'] === '4px',
+  JSON.stringify({ top: phaseStyle['--glass-card-top'], blur: phaseStyle['--glass-blur'] }),
+);
+glass.applyGlassTransparency(20, 'dark');
+check(
+  'applyGlassTransparency переключает палитру на dark',
+  phaseStyle['--glass-card-top'] === 'rgba(16, 36, 58, 0.608)',
+  String(phaseStyle['--glass-card-top']),
+);
+check(
+  'бейдж ползунка: 0–25 «Плотное», 30–65 «Кристалл», 70–100 «Невесомое»',
+  glass.formatGlassTransparencyBadge(20) === '20% · Плотное'
+    && glass.formatGlassTransparencyBadge(60) === '60% · Кристалл'
+    && glass.formatGlassTransparencyBadge(95) === '95% · Невесомое',
+  glass.formatGlassTransparencyBadge(60),
+);
+
+// Разметка и CSS ползунка
+check(
+  'index.html: ползунок #visual-glass-transparency с бейджем и пресетами',
+  indexHtml.includes('id="visual-glass-transparency"')
+    && indexHtml.includes('id="visual-glass-transparency-value"')
+    && ['20', '60', '95'].every((value) => indexHtml.includes(`data-glass-preset="${value}"`))
+    && indexHtml.includes('min="0" max="100" step="5" value="60"'),
+);
+check(
+  'index.html: подписи пресетов Плотнее / Баланс / Макс. стекло',
+  indexHtml.includes('Плотнее') && indexHtml.includes('Баланс') && indexHtml.includes('Макс. стекло'),
+);
+check(
+  'aero.css: .aero-range и стеклянный трек 6px с --range-pct',
+  aeroCss.includes('.aero-range {')
+    && /\.aero-range::-webkit-slider-runnable-track\s*\{[\s\S]{0,400}height: 6px[\s\S]{0,400}var\(--range-pct, 60%\)/
+      .test(aeroCss)
+    && /\.aero-range::-webkit-slider-thumb\s*\{[\s\S]{0,300}width: 22px[\s\S]{0,120}height: 22px/.test(aeroCss),
+);
+check(
+  'aero.css: --glass-card-top объявлена в :root и используется карточками',
+  aeroCss.includes('--glass-card-top: rgba(255, 255, 255, 0.178)')
+    && aeroCss.includes('var(--glass-card-top'),
+);
+check(
+  'aero.css: .aero-subcard БЕЗ backdrop-filter (тонкое стекло без вложенного размытия)',
+  (() => {
+    const block = aeroCss.match(/\.aero-subcard\s*\{[^}]*\}/)?.[0] ?? '';
+    return block.length > 0
+      && !/backdrop-filter/.test(block)
+      && block.includes('var(--glass-subcard-bg');
+  })(),
+  aeroCss.match(/\.aero-subcard\s*\{[^}]*\}/)?.[0]?.slice(0, 120) ?? 'блок не найден',
+);
+check(
+  'aero.css: вложенные плитки без backdrop-filter (.cal-day, .event-item, .settings-toggle, .ai-preset, .aero-input, .alarm-status)',
+  ['.cal-day', '.event-item', '.settings-toggle', '.ai-preset', '.aero-input', '.alarm-status']
+    .every((selector) => {
+      const block = aeroCss.match(new RegExp(`${selector.replace('.', '\\.')}\\s*\\{[^}]*\\}`))?.[0] ?? '';
+      return block.length > 0 && !/backdrop-filter/.test(block);
+    }),
+);
+check(
+  'aero.css: backdrop-filter остался у карточек верхнего уровня и сферы дока',
+  /\.aero-panel,[\s\S]{0,900}backdrop-filter/.test(aeroCss)
+    && /\.dock__orb-glass\s*\{[^}]*backdrop-filter/.test(aeroCss),
+);
+check(
+  'main.js: ползунок обновляет стекло на input и сохраняет на change',
+  mainSource.includes("glassTransparencyInput?.addEventListener('input'")
+    && mainSource.includes("glassTransparencyInput?.addEventListener('change'")
+    && mainSource.includes('applyGlassTransparency(level, getState().glassTheme)')
+    && mainSource.includes('setVisualSettings({ glassTransparency: level })'),
+);
+check(
+  'main.js: пресеты ползунка и пересчёт при смене стиля',
+  mainSource.includes('glassPresetButtons.forEach((button)')
+    && mainSource.includes('applyGlassTransparency(getState().glassTransparency, theme)')
+    && mainSource.includes('applyGlassTransparency(getState().glassTransparency, getState().glassTheme)'),
+);
+check(
+  'state.js: setVisualSettings поддерживает glassTransparency',
+  stateSource.includes('glassTransparency') && stateSource.includes('normalizeGlassTransparency'),
+);
 
 /* ===== Итог ===== */
 
