@@ -11,6 +11,11 @@
 export const STORAGE_KEY = 'aero_calendar_v1';
 export const STATE_EVENT = 'aero:state-change';
 export const SEASON_MODES = ['auto', 'winter', 'spring', 'summer', 'autumn'];
+/**
+ * Ручной предпросмотр фазы суток (Настройки → Внешний вид):
+ * 'auto' — по реальному времени, иначе фаза включается принудительно.
+ */
+export const DAY_PHASE_OVERRIDES = ['auto', 'dawn', 'day', 'dusk', 'night'];
 export const ALARM_MELODY_IDS = ['crystal', 'aero', 'soft', 'chime'];
 /**
  * Стили прозрачности нативного виджета (Часть 3):
@@ -228,6 +233,8 @@ export function createDefaultState() {
     systemClockSkipUi: false,
     // Атмосфера времени суток поверх сезонов: рассвет, закат и звёздная ночь
     dayPhaseEnabled: true,
+    // Ручной предпросмотр фазы для наглядности: auto | dawn | day | dusk | night
+    dayPhaseOverride: 'auto',
     // «Живое стекло»: блики на панелях мягко реагируют на наклон устройства
     liveGlassEnabled: true,
     // Тактильный отклик: нативный performHapticFeedback или navigator.vibrate
@@ -418,6 +425,8 @@ function normalizeState(raw) {
     // Миграция: в старых сохранениях полей нет — атмосфера, живое стекло
     // и тактильный отклик включены по умолчанию
     dayPhaseEnabled: raw.dayPhaseEnabled !== false,
+    // Неизвестный или отсутствующий предпросмотр фазы — «Авто» по времени суток
+    dayPhaseOverride: DAY_PHASE_OVERRIDES.includes(raw.dayPhaseOverride) ? raw.dayPhaseOverride : 'auto',
     liveGlassEnabled: raw.liveGlassEnabled !== false,
     hapticsEnabled: raw.hapticsEnabled !== false,
     // Миграция: неизвестный или отсутствующий стиль виджета — «лёгкое стекло»
@@ -585,18 +594,20 @@ export function setClockSettings({ useSystemClock, systemClockSkipUi } = {}) {
 }
 
 /**
- * Внешний вид и ощущения: атмосфера времени суток, «живое стекло» от гироскопа,
- * тактильный отклик и стиль прозрачности нативного виджета.
+ * Внешний вид и ощущения: атмосфера времени суток (и её ручной предпросмотр),
+ * «живое стекло» от гироскопа, тактильный отклик и стиль прозрачности виджета.
  * Все переключатели по умолчанию включены, стиль виджета — «лёгкое стекло».
  */
 export function setVisualSettings({
   dayPhaseEnabled,
+  dayPhaseOverride,
   liveGlassEnabled,
   hapticsEnabled,
   widgetStyle,
 } = {}) {
   return commit((draft) => {
     if (typeof dayPhaseEnabled === 'boolean') draft.dayPhaseEnabled = dayPhaseEnabled;
+    if (DAY_PHASE_OVERRIDES.includes(dayPhaseOverride)) draft.dayPhaseOverride = dayPhaseOverride;
     if (typeof liveGlassEnabled === 'boolean') draft.liveGlassEnabled = liveGlassEnabled;
     if (typeof hapticsEnabled === 'boolean') draft.hapticsEnabled = hapticsEnabled;
     if (WIDGET_STYLES.includes(widgetStyle)) draft.widgetStyle = widgetStyle;

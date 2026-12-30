@@ -135,62 +135,70 @@ body.weather-fog .weather-overlay--fog {
    ========================================================= */
 
 /*
- * Фон фазы задаётся одной переменной --day-phase-overlay и меняется дискретно.
- * Никаких @property-анимаций: в Android WebView анимированные числа внутри
- * background поверх <canvas> заставляют композитор пересоздавать слои и
- * вызывают мерцание всей страницы. Плавность даёт только transition: opacity
- * на .seasons-backdrop::before и .day-phase-stars.
+ * Градиент фазы задаётся одной переменной --day-phase-overlay и меняется
+ * дискретно. Никаких @property-анимаций: в Android WebView анимированные числа
+ * внутри background поверх <canvas> заставляют композитор пересоздавать слои и
+ * вызывают мерцание всей страницы. Плавность даёт transition
+ * opacity/background на .seasons-backdrop::before.
+ *
+ * Каждая фаза сделана отчётливо: переключение тумблера в Настройках видно даже
+ * за стеклянными карточками — фон заметно теплеет, голубеет или темнеет.
  */
 html {
   /* По умолчанию — ночное небо. Оно остаётся в background и при выключенной
      атмосфере, поэтому тумблер плавно гасит и проявляет слой через opacity,
      а не подменяет градиент рывком. */
   --day-phase-overlay:
-    linear-gradient(180deg, rgba(4, 10, 22, 0.42) 0%, rgba(4, 10, 22, 0.36) 62%, rgba(2, 6, 14, 0.46) 100%);
+    linear-gradient(180deg, rgba(2, 6, 18, 0.62) 0%, rgba(5, 12, 30, 0.48) 62%, rgba(2, 5, 14, 0.6) 100%);
 }
 
-/* Рассвет: нежное розово-персиковое свечение у горизонта сверху */
+/* Рассвет: тёплое розово-золотистое свечение сверху */
 html[data-day-phase='dawn'] {
   --day-phase-overlay:
     linear-gradient(
       180deg,
-      rgba(255, 168, 150, 0.34) 0%,
-      rgba(255, 205, 176, 0.2) 24%,
-      rgba(255, 226, 200, 0.07) 50%,
-      rgba(255, 236, 216, 0) 74%
+      rgba(255, 168, 130, 0.36) 0%,
+      rgba(255, 210, 145, 0.16) 38%,
+      rgba(255, 232, 190, 0) 74%
     ),
-    linear-gradient(180deg, rgba(4, 10, 22, 0.16) 0%, rgba(4, 10, 22, 0.08) 58%, rgba(2, 6, 14, 0.18) 100%);
+    linear-gradient(180deg, rgba(10, 16, 32, 0.14) 0%, rgba(10, 16, 32, 0) 60%, rgba(6, 10, 22, 0.16) 100%);
 }
 
-/* День: чистое прозрачное стекло — только лёгкий свет сверху, без затемнения */
+/* День: ясное небесно-голубое свечение сверху — тумблер заметен и днём */
 html[data-day-phase='day'] {
   --day-phase-overlay:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 46%);
+    linear-gradient(
+      180deg,
+      rgba(120, 210, 255, 0.28) 0%,
+      rgba(210, 242, 255, 0.1) 40%,
+      rgba(210, 242, 255, 0) 72%
+    );
 }
 
-/* Закат: тёплый янтарно-медный градиент и мягкий контраст у нижней кромки */
+/* Закат: янтарно-малиновый, с плотным тёмным небом у нижней кромки */
 html[data-day-phase='dusk'] {
   --day-phase-overlay:
     linear-gradient(
       180deg,
-      rgba(255, 198, 122, 0.32) 0%,
-      rgba(255, 146, 86, 0.22) 30%,
-      rgba(146, 72, 40, 0.16) 72%,
-      rgba(58, 26, 16, 0.28) 100%
+      rgba(255, 120, 68, 0.38) 0%,
+      rgba(196, 82, 96, 0.3) 26%,
+      rgba(110, 48, 130, 0.28) 56%,
+      rgba(10, 14, 34, 0.35) 100%
     );
 }
 
-/* Ночь: глубокое ночное небо поверх сезона */
+/* Ночь: глубокое ночное небо + яркие звёзды .day-phase-stars */
 html[data-day-phase='night'] {
   --day-phase-overlay:
-    linear-gradient(180deg, rgba(4, 10, 22, 0.42) 0%, rgba(4, 10, 22, 0.36) 62%, rgba(2, 6, 14, 0.46) 100%);
+    linear-gradient(180deg, rgba(2, 6, 18, 0.62) 0%, rgba(5, 12, 30, 0.48) 62%, rgba(2, 5, 14, 0.6) 100%);
 }
 
 /*
- * Атмосферный слой: живёт внутри .seasons-backdrop (z-index: -3), поэтому
- * панели и карточки остаются над ним, а сезонные градиенты — под ним.
- * translateZ(0) + backface-visibility: hidden держат слой на отдельном
- * композите: проявление идёт по opacity и не задевает canvas с осадками.
+ * Световой слой времени суток: живёт внутри .seasons-backdrop (z-index: -3),
+ * поэтому карточки остаются над ним, а сезонный градиент — под ним (z-index: 1
+ * против auto у .season-layer). translateZ(0) + backface-visibility: hidden
+ * держат слой на отдельном композите: проявление идёт по opacity/background и
+ * не задевает canvas с осадками.
  */
 .seasons-backdrop::before {
   content: '';
@@ -202,16 +210,16 @@ html[data-day-phase='night'] {
   opacity: 0;
   transform: translateZ(0);
   backface-visibility: hidden;
-  transition: opacity 0.45s ease;
+  transition: opacity 0.45s ease, background 0.45s ease;
 }
 
-/* Тумблер «Атмосфера времени суток» выключен: оверлея нет вообще */
+/* Тумблер «Атмосфера времени суток» выключен: чистый сезонный фон */
 html[data-day-phase='off'] .seasons-backdrop::before,
 html:not([data-day-phase]) .seasons-backdrop::before {
   opacity: 0;
 }
 
-/* Любая активная фаза плавно проявляет свет рассвета, дня, заката или ночи */
+/* Любая активная фаза проявляет свой свет полностью */
 html[data-day-phase='dawn'] .seasons-backdrop::before,
 html[data-day-phase='day'] .seasons-backdrop::before,
 html[data-day-phase='dusk'] .seasons-backdrop::before,
@@ -219,9 +227,13 @@ html[data-day-phase='night'] .seasons-backdrop::before {
   opacity: 1;
 }
 
-/* Тонкие мерцающие звёзды: чистый CSS, без canvas и картинок */
+/*
+ * Звёзды: z-index 2 — поверх ночного затемнения, но внутри .seasons-backdrop
+ * (z-index: -3), то есть всегда ниже .app-shell с карточками.
+ * Видны ночью, приглушены на закате, полностью скрыты в off / day / dawn.
+ */
 .day-phase-stars {
-  position: absolute;
+  position: fixed;
   inset: 0;
   z-index: 2;
   pointer-events: none;
@@ -232,36 +244,56 @@ html[data-day-phase='night'] .seasons-backdrop::before {
   transition: opacity 0.45s ease, visibility 0s linear 0.45s;
 }
 
-/* Звёзды есть только ночью: при выключенной атмосфере их нет совсем */
 html[data-day-phase='night'] .day-phase-stars {
-  opacity: 0.92;
+  opacity: 0.95;
   visibility: visible;
   transition: opacity 0.45s ease;
 }
 
+html[data-day-phase='dusk'] .day-phase-stars {
+  opacity: 0.35;
+  visibility: visible;
+  transition: opacity 0.45s ease;
+}
+
+/* Звёздное небо: 32 звезды диаметром 1.5–3px, яркость 0.65–0.95 */
 .day-phase-stars::before {
   content: '';
   position: absolute;
   inset: 0;
   background-image:
-    radial-gradient(1.7px 1.7px at 7% 12%, rgba(255, 255, 255, 0.92), transparent 100%),
-    radial-gradient(1.2px 1.2px at 16% 28%, rgba(226, 241, 255, 0.8), transparent 100%),
-    radial-gradient(1.5px 1.5px at 24% 8%, rgba(255, 255, 255, 0.7), transparent 100%),
-    radial-gradient(1.1px 1.1px at 31% 20%, rgba(214, 234, 255, 0.78), transparent 100%),
-    radial-gradient(1.8px 1.8px at 39% 6%, rgba(255, 255, 255, 0.86), transparent 100%),
-    radial-gradient(1.2px 1.2px at 45% 24%, rgba(232, 244, 255, 0.72), transparent 100%),
-    radial-gradient(1.6px 1.6px at 53% 11%, rgba(255, 255, 255, 0.82), transparent 100%),
-    radial-gradient(1.1px 1.1px at 61% 27%, rgba(219, 238, 255, 0.7), transparent 100%),
-    radial-gradient(1.9px 1.9px at 68% 7%, rgba(255, 255, 255, 0.9), transparent 100%),
-    radial-gradient(1.3px 1.3px at 75% 19%, rgba(230, 243, 255, 0.74), transparent 100%),
-    radial-gradient(1.5px 1.5px at 82% 13%, rgba(255, 255, 255, 0.8), transparent 100%),
-    radial-gradient(1.2px 1.2px at 90% 30%, rgba(222, 240, 255, 0.68), transparent 100%),
-    radial-gradient(1.4px 1.4px at 95% 9%, rgba(255, 255, 255, 0.76), transparent 100%),
-    radial-gradient(1.1px 1.1px at 12% 44%, rgba(226, 242, 255, 0.58), transparent 100%),
-    radial-gradient(1.3px 1.3px at 58% 38%, rgba(255, 255, 255, 0.6), transparent 100%),
-    radial-gradient(1px 1px at 86% 46%, rgba(222, 240, 255, 0.54), transparent 100%),
-    radial-gradient(1.6px 1.6px at 34% 36%, rgba(255, 255, 255, 0.62), transparent 100%),
-    radial-gradient(1px 1px at 71% 52%, rgba(232, 244, 255, 0.46), transparent 100%);
+    radial-gradient(2.6px 2.6px at 6% 10%, rgba(255, 255, 255, 0.95), transparent 100%),
+    radial-gradient(1.8px 1.8px at 13% 24%, rgba(226, 241, 255, 0.78), transparent 100%),
+    radial-gradient(3px 3px at 19% 7%, rgba(255, 255, 255, 0.9), transparent 100%),
+    radial-gradient(1.5px 1.5px at 26% 18%, rgba(214, 234, 255, 0.7), transparent 100%),
+    radial-gradient(2.2px 2.2px at 33% 5%, rgba(255, 255, 255, 0.86), transparent 100%),
+    radial-gradient(1.7px 1.7px at 39% 21%, rgba(232, 244, 255, 0.74), transparent 100%),
+    radial-gradient(2.8px 2.8px at 46% 12%, rgba(255, 255, 255, 0.93), transparent 100%),
+    radial-gradient(1.6px 1.6px at 52% 27%, rgba(219, 238, 255, 0.68), transparent 100%),
+    radial-gradient(2px 2px at 58% 8%, rgba(255, 255, 255, 0.85), transparent 100%),
+    radial-gradient(1.9px 1.9px at 64% 20%, rgba(230, 243, 255, 0.72), transparent 100%),
+    radial-gradient(2.4px 2.4px at 70% 4%, rgba(255, 255, 255, 0.95), transparent 100%),
+    radial-gradient(1.5px 1.5px at 76% 16%, rgba(222, 240, 255, 0.66), transparent 100%),
+    radial-gradient(2.7px 2.7px at 82% 9%, rgba(255, 255, 255, 0.88), transparent 100%),
+    radial-gradient(1.8px 1.8px at 88% 22%, rgba(226, 242, 255, 0.75), transparent 100%),
+    radial-gradient(2.1px 2.1px at 94% 6%, rgba(255, 255, 255, 0.9), transparent 100%),
+    radial-gradient(1.6px 1.6px at 9% 36%, rgba(232, 244, 255, 0.7), transparent 100%),
+    radial-gradient(2.3px 2.3px at 17% 44%, rgba(255, 255, 255, 0.82), transparent 100%),
+    radial-gradient(1.5px 1.5px at 24% 33%, rgba(219, 238, 255, 0.65), transparent 100%),
+    radial-gradient(2.9px 2.9px at 31% 41%, rgba(255, 255, 255, 0.9), transparent 100%),
+    radial-gradient(1.8px 1.8px at 37% 30%, rgba(230, 243, 255, 0.72), transparent 100%),
+    radial-gradient(2px 2px at 44% 46%, rgba(255, 255, 255, 0.8), transparent 100%),
+    radial-gradient(1.6px 1.6px at 51% 35%, rgba(222, 240, 255, 0.67), transparent 100%),
+    radial-gradient(2.5px 2.5px at 57% 43%, rgba(255, 255, 255, 0.86), transparent 100%),
+    radial-gradient(1.9px 1.9px at 63% 31%, rgba(226, 242, 255, 0.73), transparent 100%),
+    radial-gradient(2.2px 2.2px at 69% 47%, rgba(255, 255, 255, 0.84), transparent 100%),
+    radial-gradient(1.5px 1.5px at 75% 37%, rgba(219, 238, 255, 0.66), transparent 100%),
+    radial-gradient(2.8px 2.8px at 81% 45%, rgba(255, 255, 255, 0.92), transparent 100%),
+    radial-gradient(1.7px 1.7px at 87% 33%, rgba(232, 244, 255, 0.7), transparent 100%),
+    radial-gradient(2px 2px at 93% 41%, rgba(255, 255, 255, 0.8), transparent 100%),
+    radial-gradient(1.5px 1.5px at 12% 54%, rgba(230, 243, 255, 0.65), transparent 100%),
+    radial-gradient(2.3px 2.3px at 47% 58%, rgba(255, 255, 255, 0.76), transparent 100%),
+    radial-gradient(1.9px 1.9px at 86% 56%, rgba(222, 240, 255, 0.69), transparent 100%);
   background-repeat: no-repeat;
   animation: aeroStarsTwinkle 12s ease-in-out infinite alternate;
 }

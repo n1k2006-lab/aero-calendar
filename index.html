@@ -329,10 +329,28 @@
                 <button type="button" class="aero-switch" id="visual-day-phase" role="switch" aria-checked="true"
                   aria-label="Атмосфера времени суток"></button>
               </div>
+
+              <!-- Текущая фаза и мини-чипсы предпросмотра: фаза применяется сразу -->
+              <p class="settings-phase" id="day-phase-status" role="status">Сейчас: Ночь</p>
+              <div class="ai-presets settings-phase__chips" id="day-phase-chips" role="group"
+                aria-label="Предпросмотр фазы суток">
+                <button type="button" class="ai-preset is-active" data-day-phase="auto" aria-pressed="true"
+                  title="Определять фазу по реальному времени и Open-Meteo">Авто</button>
+                <button type="button" class="ai-preset" data-day-phase="dawn" aria-pressed="false"
+                  title="Показать рассвет">Рассвет</button>
+                <button type="button" class="ai-preset" data-day-phase="day" aria-pressed="false"
+                  title="Показать день">День</button>
+                <button type="button" class="ai-preset" data-day-phase="dusk" aria-pressed="false"
+                  title="Показать закат">Закат</button>
+                <button type="button" class="ai-preset" data-day-phase="night" aria-pressed="false"
+                  title="Показать ночь со звёздами">Ночь</button>
+              </div>
+
               <div class="settings-toggle">
                 <div class="settings-toggle__text">
                   <span class="field__label">Живое стекло (блики при наклоне)</span>
-                  <p class="settings-note">Мягкий белый блик на панелях следует за наклоном телефона — тонко и почти незаметно.</p>
+                  <p class="settings-note">Блики на панелях и сфере новостей следуют за наклоном телефона: стекло «переливается» под рукой.</p>
+                  <p class="settings-note settings-sensor" id="visual-live-glass-status" role="status">Датчик наклона: ожидание наклона…</p>
                 </div>
                 <button type="button" class="aero-switch" id="visual-live-glass" role="switch" aria-checked="true"
                   aria-label="Живое стекло (блики при наклоне)"></button>

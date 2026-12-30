@@ -32,12 +32,15 @@
   --dock-height: 74px;
 
   /* ===== «Живое стекло» (Часть 2) =====
-     gyro-glass.js пишет ТОЛЬКО два смещения в пикселях. Блик двигается через
-     transform: translate3d(), а градиенты и границы остаются статичными:
-     в Android WebView перерисовка координат градиента в :root поверх
-     backdrop-filter пересоздаёт текстуры размытия и вызывает мерцание. */
+     gyro-glass.js пишет ТОЛЬКО два смещения в пикселях (панели ±44px, сфера
+     дока ±14px). Блики двигаются через transform: translate3d(), а градиенты и
+     границы остаются статичными: в Android WebView перерисовка координат
+     градиента в :root поверх backdrop-filter пересоздаёт текстуры размытия и
+     вызывает мерцание. */
   --glass-shift-x: 0px;
   --glass-shift-y: 0px;
+  --orb-shift-x: 0px;
+  --orb-shift-y: 0px;
 }
 
 /* ===== Сброс и база ===== */
@@ -113,6 +116,9 @@ svg {
   overflow: hidden;
   background: #071019;
   pointer-events: none;
+  /* Отдельный композитный слой: смена высоты контента вкладок не перерисовывает фон */
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 .season-layer {
@@ -145,6 +151,8 @@ svg {
 /* ===== Стеклянная панель ===== */
 .aero-panel {
   position: relative;
+  /* Блик живёт в боксе 160% и должен обрезаться по скруглённым границам панели */
+  overflow: hidden;
   border-radius: var(--aero-radius);
   background:
     linear-gradient(180deg, rgba(255, 255, 255, 0.22) 0%, rgba(255, 255, 255, 0.1) 45%, rgba(255, 255, 255, 0.14) 100%),
@@ -159,28 +167,59 @@ svg {
   color: var(--aero-text);
 }
 
-/* Глянцевый блик в верхней трети панели.
-   Позиция пятна статична намеренно: динамические координаты в CSS-переменных на
-   :root поверх backdrop-filter заставляли Android WebView пересоздавать текстуры
-   размытия и мигать. «Живость» осталась только у блика сферы дока (transform). */
+/* Док не обрезаем: круглая сфера новостей выступает над его верхней гранью */
+.aero-panel.dock {
+  overflow: visible;
+}
+
+/* Живой блик стекла: статичный градиент, который двигается ТОЛЬКО через
+   transform (--glass-shift-x/y от gyro-glass.js). Ни background, ни
+   backdrop-filter на лету не меняются — текстуры размытия не пересоздаются
+   и Android WebView не мигает. Блик больше панели на 160%: при наклоне он
+   «переливается» по стеклу и обрезается скруглёнными границами. */
 .aero-panel::before,
 .glass-card::before {
   content: '';
   position: absolute;
-  inset: 0 0 auto 0;
-  height: 42%;
-  border-radius: inherit;
+  top: -30%;
+  left: -30%;
+  width: 160%;
+  height: 160%;
+  pointer-events: none;
   background:
     radial-gradient(
-      88% 118% at 30% 15%,
-      rgba(255, 255, 255, 0.36) 0%,
-      rgba(255, 255, 255, 0.1) 32%,
-      rgba(255, 255, 255, 0) 62%
+      circle at 50% 25%,
+      rgba(255, 255, 255, 0.24) 0%,
+      rgba(180, 232, 255, 0.1) 32%,
+      transparent 62%
     ),
     var(--aero-gloss);
+  opacity: 1;
+  transform: translate3d(var(--glass-shift-x, 0px), var(--glass-shift-y, 0px), 0);
+}
+
+/* «Живое стекло» включено: блик живёт на собственном GPU-слое и двигается плавно */
+html[data-live-glass='on'] .aero-panel::before,
+html[data-live-glass='on'] .glass-card::before {
+  will-change: transform;
+}
+
+/* Выключено: блик строго по центру и приглушён — тумблер видно сразу */
+html[data-live-glass='off'] .aero-panel::before,
+html[data-live-glass='off'] .glass-card::before {
+  transform: translate3d(0, 0, 0);
+  opacity: 0.5;
+}
+
+/* Док нельзя обрезать, поэтому его блик остаётся внутри панели и статичен:
+   «живость» у дока даёт сфера новостей со своим бликом */
+.aero-panel.dock::before {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  transform: none;
   opacity: 0.8;
-  pointer-events: none;
-  contain: paint;
 }
 
 /* Тонкая диагональная грань стекла: угол фиксирован (135deg), без перерисовки */
@@ -3046,7 +3085,7 @@ body.has-voice {
   height: 24px;
 }
 
-/* Живой блик сферы: градиент статичный, двигается только transform.
+/* Живой блик сферы дока: статичный градиент + GPU-смещение --orb-shift-x/y.
    translate3d() не инвалидирует backdrop-filter родителя — в Android WebView
    это единственный безопасный способ «живого стекла» без моргания. */
 .dock__orb-glass::after {
@@ -3055,16 +3094,23 @@ body.has-voice {
   inset: -18%;
   border-radius: 50%;
   background: radial-gradient(
-    44% 44% at 30% 15%,
-    rgba(255, 255, 255, 0.5) 0%,
-    rgba(255, 255, 255, 0.12) 42%,
-    rgba(255, 255, 255, 0) 72%
+    circle at 34% 22%,
+    rgba(255, 255, 255, 0.55) 0%,
+    rgba(210, 242, 255, 0.24) 34%,
+    rgba(255, 255, 255, 0) 70%
   );
-  opacity: 0.55;
+  opacity: 0.7;
   pointer-events: none;
-  contain: paint;
+  transform: translate3d(var(--orb-shift-x, 0px), var(--orb-shift-y, 0px), 0);
+}
+
+html[data-live-glass='on'] .dock__orb-glass::after {
   will-change: transform;
-  transform: translate3d(var(--glass-shift-x, 0px), var(--glass-shift-y, 0px), 0);
+}
+
+html[data-live-glass='off'] .dock__orb-glass::after {
+  transform: translate3d(0, 0, 0);
+  opacity: 0.5;
 }
 
 .dock__orb:hover .dock__orb-glass {
@@ -3399,6 +3445,32 @@ body.has-voice {
 
 .settings-clock .settings-toggle {
   background: rgba(0, 0, 0, 0.14);
+}
+
+/* Предпросмотр фазы суток: строка статуса и мини-чипсы под тумблером */
+.settings-phase {
+  margin: -4px 0 0;
+  font-size: 0.75rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: var(--aero-accent);
+}
+
+.settings-phase__chips {
+  margin: 0 0 4px;
+  gap: 6px;
+}
+
+.settings-phase__chips .ai-preset {
+  padding: 5px 11px;
+  font-size: 0.72rem;
+}
+
+/* Живой статус датчика наклона под тумблером «Живое стекло» */
+.settings-sensor {
+  margin-top: 2px;
+  font-size: 0.7rem;
+  color: var(--aero-text-soft);
 }
 
 /* Настройки: RSS-новости и утренний брифинг */

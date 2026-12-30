@@ -51,6 +51,16 @@ export const DAY_PHASES = ['dawn', 'day', 'dusk', 'night'];
 /** Значение data-day-phase, когда атмосфера времени суток выключена. */
 export const DAY_PHASE_OFF = 'off';
 
+/** Подписи фаз для строки статуса и чипсов в Настройках. */
+export const DAY_PHASE_TITLES = {
+  auto: 'Авто',
+  dawn: 'Рассвет',
+  day: 'День',
+  dusk: 'Закат',
+  night: 'Ночь',
+  off: 'Выключено',
+};
+
 /** Ключ кэша погоды: читаем sunrise/sunset напрямую, без цикла weather.js → seasons.js. */
 const WEATHER_CACHE_KEY = 'aero_weather_cache_v1';
 
@@ -73,6 +83,7 @@ const DAY_PHASE_INTERVAL = 5 * 60 * 1000;
 let dayPhaseTimer = 0;
 let currentDayPhase = '';
 let lastDayPhaseEnabled = null;
+let lastDayPhaseOverride = null;
 
 /** «2026-12-30T07:14» или «07:14» → минуты от полуночи; NaN, если не разобрать. */
 function parseSunMinutes(value) {
@@ -150,6 +161,29 @@ function isDayPhaseEnabled() {
   }
 }
 
+/**
+ * Ручной предпросмотр фазы из Настроек: 'auto' — по реальному времени,
+ * иначе `dawn` | `day` | `dusk` | `night` включается принудительно.
+ */
+export function getDayPhaseOverride() {
+  try {
+    const value = getState().dayPhaseOverride;
+    return DAY_PHASES.includes(value) ? value : 'auto';
+  } catch (error) {
+    return 'auto';
+  }
+}
+
+/** Сообщаем UI (строка статуса в Настройках) о применённой фазе. */
+function notifyDayPhase(phase, override = getDayPhaseOverride()) {
+  if (typeof document === 'undefined' || typeof CustomEvent !== 'function') return;
+  try {
+    document.dispatchEvent(new CustomEvent('aero:day-phase', { detail: { phase, override } }));
+  } catch (error) {
+    // без DOM-событий атмосфера продолжает работать
+  }
+}
+
 /** Текущая применённая фаза (для отладки и тестов). */
 export function getDayPhase() {
   return currentDayPhase;
@@ -161,7 +195,9 @@ export function getDayPhase() {
  *
  * Выключенный тумблер «Атмосфера времени суток» даёт явный `data-day-phase="off"`
  * (а не отсутствие атрибута): seasons.css по нему гарантированно обнуляет
- * оверлей и полностью скрывает звёзды.
+ * оверлей и полностью скрывает звёзды. Если включён ручной предпросмотр
+ * (dayPhaseOverride ≠ auto), фаза ставится принудительно — её сразу видно
+ * на экране, даже не дожидаясь нужного времени суток.
  */
 export function applyDayPhase(now = new Date()) {
   if (typeof document === 'undefined' || !document.documentElement) return currentDayPhase;
@@ -171,14 +207,23 @@ export function applyDayPhase(now = new Date()) {
   if (!isDayPhaseEnabled()) {
     if (root.dataset.dayPhase !== DAY_PHASE_OFF) root.dataset.dayPhase = DAY_PHASE_OFF;
     currentDayPhase = DAY_PHASE_OFF;
+    notifyDayPhase(DAY_PHASE_OFF);
     return DAY_PHASE_OFF;
   }
 
-  const sun = readSunTimes();
-  const phase = computeDayPhase(now, sun?.sunrise, sun?.sunset);
+  const override = getDayPhaseOverride();
+  let phase;
+
+  if (override === 'auto') {
+    const sun = readSunTimes();
+    phase = computeDayPhase(now, sun?.sunrise, sun?.sunset);
+  } else {
+    phase = override;
+  }
 
   currentDayPhase = phase;
   if (root.dataset.dayPhase !== phase) root.dataset.dayPhase = phase;
+  notifyDayPhase(phase, override);
 
   return phase;
 }
@@ -186,12 +231,13 @@ export function applyDayPhase(now = new Date()) {
 /**
  * Запуск атмосферы: сразу при старте, при обновлении погоды (aero:weather-updated),
  * при возврате из фона, по мягкому таймеру раз в 5 минут и — главное —
- * мгновенно при переключении тумблера «Атмосфера времени суток» в Настройках.
+ * мгновенно при переключении тумблера или чипсов фазы в Настройках.
  */
 export function initDayPhase() {
   if (typeof document === 'undefined' || typeof window === 'undefined') return () => {};
 
   lastDayPhaseEnabled = isDayPhaseEnabled();
+  lastDayPhaseOverride = getDayPhaseOverride();
   applyDayPhase();
 
   const refresh = () => applyDayPhase();
@@ -206,13 +252,15 @@ export function initDayPhase() {
   window.clearInterval(dayPhaseTimer);
   dayPhaseTimer = window.setInterval(refresh, DAY_PHASE_INTERVAL);
 
-  // Настройка «Атмосфера времени суток» переключается в настройках: реагируем
-  // на subscribe() сразу, не дожидаясь пятиминутного таймера и перезагрузки.
+  // Настройки «Атмосфера времени суток» и предпросмотр фазы: реагируем на
+  // subscribe() сразу, не дожидаясь пятиминутного таймера и перезагрузки.
   subscribe(() => {
     const enabled = isDayPhaseEnabled();
-    if (enabled === lastDayPhaseEnabled) return;
+    const override = getDayPhaseOverride();
+    if (enabled === lastDayPhaseEnabled && override === lastDayPhaseOverride) return;
 
     lastDayPhaseEnabled = enabled;
+    lastDayPhaseOverride = override;
     applyDayPhase();
   });
 

@@ -196,33 +196,17 @@ html.is-native .app-header {
   display: none;
 }
 
+/*
+ * Активная вкладка: только display/grid. Никаких animation/opacity/scale —
+ * в Android WebView анимация прозрачности на секции со стеклянными карточками
+ * (backdrop-filter) сбрасывает текстуры размытия и даёт однократное моргание
+ * при каждом переключении вкладки.
+ */
 .view.is-active {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(300px, 340px);
   align-items: start;
   gap: clamp(12px, 1.8vw, 18px);
-  animation: aeroFadeUp 420ms ease both;
-}
-
-/*
- * Плавный вход активной вкладки (Часть 2): короткая GPU-анимация на
- * opacity + transform, поэтому переключение дока не даёт лагов.
- * Класс ставит main.js setView() и снимает через 260 мс.
- */
-.view.is-active.view--entering {
-  animation: aeroViewEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
-  will-change: opacity, transform;
-}
-
-@keyframes aeroViewEnter {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(0.985);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
 }
 
 .view--single.is-active {
@@ -241,6 +225,22 @@ html.is-native .app-header {
 /* На вкладке новостей отступ под док уже даёт сам экран — не дублируем его */
 body[data-view='news'] .app-main {
   padding-bottom: calc(8px + var(--safe-bottom));
+}
+
+/* =========================================================
+   Фон приложения закреплён за вьюпортом.
+   При смене вкладок высота контента разная: если фон и звёзды
+   участвуют в раскладке, каждая смена вкладки перерисовывает
+   композитный слой под полупрозрачными панелями. fixed + translateZ(0)
+   держат фон и звёзды на отдельном слое — они не дёргаются и не мерцают.
+   ========================================================= */
+.seasons-backdrop,
+.day-phase-stars {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  transform: translateZ(0);
+  backface-visibility: hidden;
 }
 
 /* =========================================================
@@ -594,11 +594,6 @@ html[data-news-snap='true'] .news-card--immersive {
 
 /* ===== Уважение к системным настройкам движения ===== */
 @media (prefers-reduced-motion: reduce) {
-  .view.is-active.view--entering {
-    animation: none;
-    will-change: auto;
-  }
-
   *,
   *::before,
   *::after {

@@ -10,6 +10,7 @@ import '../styles/layout.css';
 
 import {
   AI_PROVIDER_PRESETS,
+  DAY_PHASE_OVERRIDES,
   DEFAULT_AI_BASE_URL,
   DEFAULT_AI_MODEL,
   WIDGET_STYLES,
@@ -25,7 +26,13 @@ import {
   subscribe,
   todayISO,
 } from './state.js';
-import { initSeasons, getEffectiveSeason, SEASON_TITLES } from './seasons.js';
+import {
+  DAY_PHASE_TITLES,
+  SEASON_TITLES,
+  getDayPhase,
+  getEffectiveSeason,
+  initSeasons,
+} from './seasons.js';
 import { initCalendar } from './calendar.js';
 import { initWeather, clearWeatherCache } from './weather.js';
 import { initAlarms } from './alarms.js';
@@ -35,7 +42,7 @@ import { clearNewsCache, getFreshNews } from './news.js';
 import { initNewsFeed } from './news-ui.js';
 import { initWidgetBridge } from './widget-bridge.js';
 import { triggerHaptic } from './haptics.js';
-import { initGyroGlass } from './gyro-glass.js';
+import { initGyroGlass, getGlassStatus } from './gyro-glass.js';
 
 const WEEKDAYS_FULL = [
   'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье',
@@ -201,12 +208,15 @@ function initDock() {
   const panels = Array.from(document.querySelectorAll('[data-view-panel]'));
   const buttons = Array.from(dock.querySelectorAll('[data-view]'));
   let currentView = '';
-  let enterTimer = 0;
 
   const setView = (view, { updateHash = true } = {}) => {
     const target = VIEWS.includes(view) ? view : 'calendar';
     const prevView = currentView;
 
+    // Чистое переключение: только hidden / .is-active. Никаких opacity: 0,
+    // scale(), принудительного reflow и таймеров — в Android WebView любая
+    // анимация прозрачности на секции с backdrop-filter сбрасывает текстуры
+    // размытия и даёт однократное моргание стеклянных карточек.
     panels.forEach((panel) => {
       const active = panel.dataset.viewPanel === target;
       panel.classList.toggle('is-active', active);
@@ -226,26 +236,11 @@ function initDock() {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${target}`);
     }
 
-    // Обычные обновления state.js, hashchange и повторный клик по активной
-    // вкладке не должны перезапускать анимацию входа: .view--entering ставится
-    // только при реальной смене prevView !== nextView.
+    // Повторный клик по активной вкладке и обычные обновления state.js
+    // не должны ничего перерисовывать
     if (prevView === target) return;
 
     currentView = target;
-
-    // Плавный вход активной вкладки: короткая GPU-анимация без лагов
-    const activePanel = panels.find((panel) => panel.dataset.viewPanel === target && !panel.hidden);
-    if (activePanel) {
-      window.clearTimeout(enterTimer);
-      activePanel.classList.remove('view--entering');
-      // Принудительный reflow перезапускает анимацию при повторном переключении
-      void activePanel.offsetWidth;
-      activePanel.classList.add('view--entering');
-      enterTimer = window.setTimeout(() => {
-        activePanel.classList.remove('view--entering');
-        enterTimer = 0;
-      }, 260);
-    }
 
     // CSS знает активную вкладку: у ленты новостей свой отступ под док
     document.body.dataset.view = target;
@@ -365,7 +360,10 @@ function initSettingsForm() {
   const skipUiSwitch = form.querySelector('#system-clock-skip-ui');
   // Внешний вид и ощущения (Часть 2): атмосфера, живое стекло, тактильный отклик
   const dayPhaseSwitch = form.querySelector('#visual-day-phase');
+  const dayPhaseChips = Array.from(form.querySelectorAll('#day-phase-chips [data-day-phase]'));
+  const dayPhaseStatus = document.querySelector('#day-phase-status');
   const liveGlassSwitch = form.querySelector('#visual-live-glass');
+  const liveGlassStatus = document.querySelector('#visual-live-glass-status');
   const hapticsSwitch = form.querySelector('#visual-haptics');
   // Стиль прозрачности нативного виджета (Часть 3)
   const widgetStyleButtons = Array.from(form.querySelectorAll('[data-widget-style]'));
@@ -485,6 +483,31 @@ function initSettingsForm() {
     dayPhaseSwitch?.setAttribute('aria-checked', String(state.dayPhaseEnabled !== false));
     liveGlassSwitch?.setAttribute('aria-checked', String(state.liveGlassEnabled !== false));
     hapticsSwitch?.setAttribute('aria-checked', String(state.hapticsEnabled !== false));
+
+    // Чипсы предпросмотра фазы: подсвечиваем сохранённый вариант
+    const override = DAY_PHASE_OVERRIDES.includes(state.dayPhaseOverride) ? state.dayPhaseOverride : 'auto';
+    dayPhaseChips.forEach((button) => {
+      const active = button.dataset.dayPhase === override;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
+
+    // Строка статуса: «Сейчас: Ночь», «Выключено» или пометка предпросмотра
+    if (dayPhaseStatus) {
+      if (state.dayPhaseEnabled === false) {
+        dayPhaseStatus.textContent = DAY_PHASE_TITLES.off;
+      } else {
+        const label = DAY_PHASE_TITLES[getDayPhase()] ?? DAY_PHASE_TITLES.auto;
+        dayPhaseStatus.textContent = override === 'auto'
+          ? `Сейчас: ${label}`
+          : `Сейчас: ${label} · предпросмотр`;
+      }
+    }
+
+    // Живой статус датчика наклона под тумблером «Живое стекло»
+    if (liveGlassStatus) {
+      liveGlassStatus.textContent = glassSensorText(getGlassStatus(), state.liveGlassEnabled !== false);
+    }
 
     // Чипсы стиля виджета: подсвечиваем сохранённый в state.js вариант
     const widgetStyle = WIDGET_STYLES.includes(state.widgetStyle) ? state.widgetStyle : 'glass';
@@ -751,6 +774,26 @@ function initSettingsForm() {
       : 'Атмосфера времени суток выключена — остаётся только сезонный фон');
   });
 
+  // Мини-чипсы предпросмотра фазы: выбранная фаза применяется мгновенно
+  dayPhaseChips.forEach((button) => {
+    button.addEventListener('click', () => {
+      const next = button.dataset.dayPhase;
+      if (!DAY_PHASE_OVERRIDES.includes(next)) return;
+      if (getState().dayPhaseOverride === next && getState().dayPhaseEnabled !== false) return;
+
+      triggerHaptic('light');
+      // Выбор конкретной фазы сразу включает атмосферу, чтобы её было видно
+      setVisualSettings({
+        dayPhaseOverride: next,
+        dayPhaseEnabled: next === 'auto' ? getState().dayPhaseEnabled !== false : true,
+      });
+      syncVisualSwitches();
+      showStatus(next === 'auto'
+        ? 'Фаза суток определяется по реальному времени'
+        : `Предпросмотр: ${DAY_PHASE_TITLES[next] ?? next} — так экран будет выглядеть в эту фазу`);
+    });
+  });
+
   liveGlassSwitch?.addEventListener('click', () => {
     const next = getState().liveGlassEnabled === false;
     setVisualSettings({ liveGlassEnabled: next });
@@ -913,6 +956,10 @@ function initSettingsForm() {
     showStatus('Данные сброшены к исходным');
   });
 
+  // Фаза суток и статус датчика обновляют подписи сразу после смены
+  document.addEventListener('aero:day-phase', () => syncVisualSwitches());
+  document.addEventListener('aero:glass-status', () => syncVisualSwitches());
+
   subscribe(sync);
   sync();
   syncVoiceOptions();
@@ -920,6 +967,13 @@ function initSettingsForm() {
 }
 
 /* ===== Вспомогательные функции ===== */
+
+/** Подпись датчика наклона под тумблером «Живое стекло». */
+function glassSensorText(status, enabled) {
+  if (!enabled) return 'Датчик наклона: выключен';
+  if (status === 'active') return 'Датчик наклона: активен';
+  return 'Датчик наклона: ожидание наклона…';
+}
 
 function pluralize(count, forms) {
   const mod10 = count % 10;
