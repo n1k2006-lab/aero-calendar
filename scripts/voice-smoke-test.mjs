@@ -36,8 +36,86 @@ const fakeMicButton = {
   classList: { toggle() {} },
 };
 
+/* ===== Мок DOM: Aero-оверлей прослушивания должен быть наблюдаемым ===== */
+
+const createdElements = [];
+
+function createFakeElement(tagName) {
+  const element = {
+    tagName: String(tagName).toUpperCase(),
+    className: '',
+    innerHTML: '',
+    textContent: '',
+    hidden: true,
+    isConnected: false,
+    activeAdds: 0,
+    children: [],
+    listeners: {},
+    dataset: {},
+    classList: {
+      add(name) {
+        if (name === 'is-active') element.activeAdds += 1;
+      },
+      remove() {},
+      toggle() {},
+      contains: () => false,
+    },
+    setAttribute() {},
+    removeAttribute() {},
+    getAttribute: () => null,
+    addEventListener(type, handler) {
+      (element.listeners[type] ??= []).push(handler);
+    },
+    removeEventListener() {},
+    append(child) {
+      element.children.push(child);
+      if (child) child.isConnected = true;
+    },
+    appendChild(child) {
+      element.append(child);
+    },
+    querySelector(selector) {
+      // Дочерние узлы оверлея ([data-role="final"] и т.п.) создаём лениво
+      element.lazy ??= new Map();
+      if (!element.lazy.has(selector)) element.lazy.set(selector, createFakeElement('span'));
+      return element.lazy.get(selector);
+    },
+    querySelectorAll: () => [],
+    focus() {},
+    remove() {
+      element.isConnected = false;
+    },
+  };
+
+  createdElements.push(element);
+  return element;
+}
+
+const fakeBody = {
+  classList: { add() {}, remove() {}, toggle() {}, contains: () => false },
+  append(child) {
+    if (child) child.isConnected = true;
+  },
+};
+
+/** Наблюдение за Aero-оверлеем: открывался ли, закрыт ли, какой текст показан. */
+const overlayNode = () => createdElements.filter((el) => el.className === 'voice-overlay').at(-1) ?? null;
+const overlayHidden = () => overlayNode()?.hidden !== false;
+const overlayOpens = () => createdElements
+  .filter((el) => el.className === 'voice-overlay')
+  .reduce((sum, el) => sum + el.activeAdds, 0);
+const overlayText = () => {
+  const node = overlayNode();
+  if (!node) return '';
+  const final = node.querySelector('[data-role="final"]')?.textContent ?? '';
+  const interim = node.querySelector('[data-role="interim"]')?.textContent ?? '';
+  return `${final}${interim}`.trim();
+};
+
 globalThis.document = {
   hidden: false,
+  createElement: createFakeElement,
+  body: fakeBody,
   addEventListener(type, handler) {
     if (!documentListeners.has(type)) documentListeners.set(type, new Set());
     documentListeners.get(type).add(handler);
@@ -379,9 +457,9 @@ micHandlers[0]?.();
 check('клик по кнопке запускает диктовку', voice.isListening() === true);
 voice.stopListening();
 
-/* ===== Тест 8: нативная диктовка Android ===== */
+/* ===== Тест 8: режим A — системное окно микрофона Android ===== */
 
-console.log('\nТест 8 — нативная диктовка: поздний финал, автоповтор и сброс состояния');
+console.log('\nТест 8 — нативный режим A: системное окно микрофона Android (popup: true)');
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -390,8 +468,9 @@ const nativeListeners = { partialResults: [], listeningState: [] };
 
 const nativeSpeechMock = {
   startCalls: 0,
-  busyFirst: false,
-  resolveStart: null,
+  lastOptions: null,
+  // Тесты подменяют поведение start(): системный диалог, мгновенный ответ и т.д.
+  startHandler: null,
 
   async available() {
     nativeCalls.push('available');
@@ -423,17 +502,15 @@ const nativeSpeechMock = {
   async stop() {
     nativeCalls.push('stop');
   },
-  async start() {
+  async start(options) {
     nativeCalls.push('start');
     this.startCalls += 1;
+    this.lastOptions = options;
 
-    if (this.busyFirst && this.startCalls === 1) {
-      throw Object.assign(new Error('ERROR_RECOGNIZER_BUSY'), { code: 'busy' });
-    }
+    if (this.startHandler) return this.startHandler(options, this);
 
-    return new Promise((resolve) => {
-      this.resolveStart = resolve;
-    });
+    // По умолчанию системный диалог «висит», пока пользователь говорит
+    return new Promise(() => {});
   },
 };
 
@@ -444,85 +521,180 @@ globalThis.Capacitor = {
 };
 
 const emitNativePartial = (text) => (nativeListeners.partialResults ?? []).forEach((callback) => callback({ matches: [text] }));
-const emitNativeStopped = () => (nativeListeners.listeningState ?? []).forEach((callback) => callback({ status: 'stopped' }));
+const emitNativeState = (status) => (nativeListeners.listeningState ?? []).forEach((callback) => callback({ status }));
 
-// 8.1 — поздний финальный пакет не обрезается
+// 8.1 — aiNativePopup: true → системный диалог, своего оверлея нет
+state.resetState();
+check('aiNativePopup по умолчанию true', state.getState().aiNativePopup === true);
+
 received = null;
 nativeSpeechMock.startCalls = 0;
 nativeCalls.length = 0;
 
-check('startListening запускает нативную диктовку', voice.startListening() === true);
+let popupResolve = null;
+nativeSpeechMock.startHandler = () => new Promise((resolve) => {
+  popupResolve = resolve;
+});
+
+const opensBeforePopupMode = overlayOpens();
+check('режим A: старт принят', voice.startListening() === true);
 await sleep(220);
 
-check('нативный start() вызван', nativeSpeechMock.startCalls === 1, String(nativeSpeechMock.startCalls));
+check('popup: true в параметрах start()', nativeSpeechMock.lastOptions?.popup === true, JSON.stringify(nativeSpeechMock.lastOptions));
+check('partialResults: false в параметрах start()', nativeSpeechMock.lastOptions?.partialResults === false);
+check('язык распознавания ru-RU', nativeSpeechMock.lastOptions?.language === 'ru-RU', nativeSpeechMock.lastOptions?.language);
+check('есть подсказка системного окна', typeof nativeSpeechMock.lastOptions?.prompt === 'string' && nativeSpeechMock.lastOptions.prompt.length > 0);
+check('Aero-оверлей не открывался', overlayOpens() === opensBeforePopupMode, String(overlayOpens()));
+check('Aero-оверлей скрыт', overlayHidden() === true);
+check('подписки partialResults нет (системный режим)', !nativeCalls.includes('add:partialResults'), JSON.stringify(nativeCalls));
+check('сессия активна, пока пользователь говорит', voice.isListening() === true);
+
+popupResolve({ matches: ['Поставь таймер на 10 минут'] });
+await sleep(80);
+await tick();
+
+check('текст системного окна ушёл в ассистента', received?.text === 'Поставь таймер на 10 минут', String(received?.text));
+check('fromVoice: true (режим A)', received?.options?.fromVoice === true);
+check('после ответа isListening сброшен', voice.isListening() === false);
+check('Aero-оверлей так и не открылся', overlayOpens() === opensBeforePopupMode && overlayHidden() === true);
+
+// 8.2 — пользователь закрыл системное окно: тихо, без падения и без ошибки
+received = null;
+dispatched.length = 0;
+nativeSpeechMock.startCalls = 0;
+nativeSpeechMock.startHandler = async () => ({ matches: [] });
+
+check('старт с пустым ответом принят', voice.startListening() === true);
+await sleep(220);
+await tick();
+
+check('пустой ответ окна не уходит в ИИ', received === null, JSON.stringify(received));
+check('пустой ответ не даёт ошибку в чате', !dispatched.some((event) => event.type === 'aero:ai-status' && event.detail?.error));
+check('isListening сброшен после пустого ответа', voice.isListening() === false);
+
+/* ===== Тест 9: режим B — фоновый Aero-оверлей ===== */
+
+console.log('\nТест 9 — нативный режим B: start() резолвится сразу, оверлей продолжает ждать');
+
+state.setAiSettings({ nativePopup: false });
+check('aiNativePopup = false сохранён', state.getState().aiNativePopup === false);
+
+// 9.1 — главный регресс: пустой мгновенный start() НЕ закрывает сессию
+received = null;
+nativeSpeechMock.startCalls = 0;
+nativeCalls.length = 0;
+nativeSpeechMock.startHandler = async () => undefined; // как на реальном Android
+
+check('режим B: старт принят', voice.startListening() === true);
+await sleep(260);
+
+check('start() вызван с popup: false', nativeSpeechMock.lastOptions?.popup === false, JSON.stringify(nativeSpeechMock.lastOptions));
+check('partialResults: true в параметрах start()', nativeSpeechMock.lastOptions?.partialResults === true);
 check(
   'removeAllListeners() раньше подписки',
   nativeCalls.indexOf('removeAllListeners') >= 0
     && nativeCalls.indexOf('removeAllListeners') < nativeCalls.indexOf('add:partialResults'),
   JSON.stringify(nativeCalls),
 );
+check('Aero-оверлей открыт', overlayHidden() === false);
+check('оверлей НЕ закрылся сразу после пустого start()', voice.isListening() === true && overlayHidden() === false);
 
-emitNativePartial('поставь будильник на семь утра');
-emitNativeStopped();
-await sleep(60);
+emitNativeState('started'); // игнорируется
+emitNativePartial('поставь таймер');
+await sleep(80);
 
-check('после «stopped» запись не оборвана', voice.isListening() === true);
+check('сессия жива после первого partial', voice.isListening() === true);
+check('живой текст виден в оверлее', overlayText().includes('поставь таймер'), overlayText());
+check('interim не отправляется в ИИ', received === null);
 
-nativeSpeechMock.resolveStart({ matches: ['поставь будильник на семь утра по будням'] });
-await sleep(60);
+emitNativeState('stopped');
+await sleep(150);
+check('после stopped ждём последние слова', voice.isListening() === true && received === null);
+
+emitNativePartial('поставь таймер на десять минут');
+await sleep(1100); // 900 мс ожидания после stopped
 await tick();
 
-check('финал взят из start(), а не из partial', received?.text === 'поставь будильник на семь утра по будням', String(received?.text));
-check('после финала isListening сброшен', voice.isListening() === false);
+check('финальный текст доехал в askAssistant', received?.text === 'поставь таймер на десять минут', String(received?.text));
+check('fromVoice: true (режим B)', received?.options?.fromVoice === true);
+check('оверлей закрыт после ответа', overlayHidden() === true);
+check('isListening сброшен после ответа', voice.isListening() === false);
 
-// 8.2 — автоповтор при занятости движка
+// 9.2 — «Готово»: stop() + 450 мс на последний partialResults
 received = null;
-nativeSpeechMock.busyFirst = true;
 nativeSpeechMock.startCalls = 0;
 nativeCalls.length = 0;
+nativeSpeechMock.startHandler = async () => undefined;
 
-check('старт после «busy» принят', voice.startListening() === true);
+voice.startListening();
+await sleep(260);
+emitNativePartial('какие планы на завтра');
+check('«Готово» принято', voice.finishListening() === true);
+await sleep(600);
+await tick();
+
+check('«Готово» останавливает плагин', nativeCalls.includes('stop'), JSON.stringify(nativeCalls));
+check('«Готово» отправляет последний partial', received?.text === 'какие планы на завтра', String(received?.text));
+check('isListening сброшен после «Готово»', voice.isListening() === false);
+
+// 9.3 — «Отмена» не отправляет текст и не оставляет микрофон включённым
+received = null;
+nativeSpeechMock.startCalls = 0;
+nativeSpeechMock.startHandler = async () => undefined;
+
+voice.startListening();
+await sleep(260);
+emitNativePartial('удали всё');
+check('«Отмена» сбросила сессию', voice.stopListening() === true);
+await sleep(80);
+
+check('«Отмена» не отправляет текст', received === null, JSON.stringify(received));
+check('оверлей закрыт после отмены', overlayHidden() === true);
+check('isListening сброшен после отмены', voice.isListening() === false);
+
+// 9.4 — ошибка плагина выводится вместе с реальным текстом ошибки
+received = null;
+dispatched.length = 0;
+nativeSpeechMock.startCalls = 0;
+nativeSpeechMock.startHandler = async () => {
+  throw Object.assign(new Error('AUDIO_CAPTURE_FAILED'), { code: 'audio' });
+};
+
+voice.startListening();
+await sleep(320);
+
+const pluginError = dispatched.filter((event) => event.type === 'aero:ai-status' && event.detail?.error).at(-1);
+check('ошибка плагина показана в чате', /Ошибка микрофона/.test(pluginError?.detail?.text ?? ''), pluginError?.detail?.text);
+check('реальный текст ошибки не спрятан', /AUDIO_CAPTURE_FAILED/.test(pluginError?.detail?.text ?? ''), pluginError?.detail?.text);
+check('после ошибки микрофон сброшен', voice.isListening() === false);
+check('оверлей закрыт после ошибки', overlayHidden() === true);
+
+// 9.5 — автоповтор при занятости движка (busy)
+received = null;
+nativeSpeechMock.startCalls = 0;
+nativeCalls.length = 0;
+let busyThrown = false;
+nativeSpeechMock.startHandler = async () => {
+  if (!busyThrown) {
+    busyThrown = true;
+    throw Object.assign(new Error('ERROR_RECOGNIZER_BUSY'), { code: 'busy' });
+  }
+  return undefined;
+};
+
+voice.startListening();
 await sleep(800);
 
 check('start() вызван дважды (автоповтор)', nativeSpeechMock.startCalls === 2, String(nativeSpeechMock.startCalls));
 check('перед повтором вызван stop()', nativeCalls.includes('stop'), JSON.stringify(nativeCalls));
+check('после повтора сессия жива', voice.isListening() === true);
 
-emitNativePartial('какие планы на завтра');
-voice.finishListening();
-await sleep(600);
-await tick();
-
-check('«Готово» отправляет последний partial', received?.text === 'какие планы на завтра', String(received?.text));
-check('isListening сброшен после «Готово»', voice.isListening() === false);
-
-// 8.3 — отмена не оставляет микрофон включённым
-received = null;
-nativeSpeechMock.busyFirst = false;
-nativeSpeechMock.startCalls = 0;
-
-voice.startListening();
-await sleep(220);
-check('новая сессия активна', voice.isListening() === true);
-
+emitNativePartial('какой сегодня день');
 voice.stopListening();
-await sleep(60);
-check('отмена сбрасывает isListening', voice.isListening() === false);
-check('отмена не отправляет текст', received === null);
+await sleep(80);
+check('после автоповтора отмена не отправляет текст', received === null);
 
-// 8.4 — страховочный таймер 900 мс, если start() подвис после «stopped»
-received = null;
-nativeSpeechMock.startCalls = 0;
-
-voice.startListening();
-await sleep(220);
-emitNativePartial('засеки пятнадцать минут');
-emitNativeStopped();
-await sleep(1000);
-await tick();
-
-check('страховочный таймер финализирует по partial', received?.text === 'засеки пятнадцать минут', String(received?.text));
-check('после страховки isListening сброшен', voice.isListening() === false);
-
+nativeSpeechMock.startHandler = null;
 delete globalThis.Capacitor;
 check('после теста бэкенд снова web', voice.detectVoiceBackend() === 'web', voice.detectVoiceBackend());
 

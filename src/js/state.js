@@ -64,6 +64,9 @@ export function createDefaultState() {
     aiAutoSpeak: false,
     aiSpeechRate: DEFAULT_AI_SPEECH_RATE,
     aiVoiceUri: '',
+    // Режим микрофона Android: системное окно распознавания (стабильнее)
+    // либо собственный Aero-оверлей поверх приложения
+    aiNativePopup: true,
     // Системные «Часы» Android: будильники и таймеры уходят в нативное приложение
     useSystemClock: true,
     // Тихая установка по умолчанию выключена: «Часы» открываются, чтобы было видно результат
@@ -181,6 +184,9 @@ function normalizeState(raw) {
     aiAutoSpeak: Boolean(raw.aiAutoSpeak),
     aiSpeechRate: normalizeSpeechRate(raw.aiSpeechRate),
     aiVoiceUri: typeof raw.aiVoiceUri === 'string' ? raw.aiVoiceUri.trim() : '',
+    // Миграция: в старых сохранениях поля нет — включаем системное окно
+    // микрофона Android (popup: true), оно не обрывает слова на полуслове.
+    aiNativePopup: raw.aiNativePopup !== false,
     // Миграция: в старых сохранениях полей нет — системные «Часы» включены,
     // а тихая установка выключена (экран «Часов» открывается как подтверждение)
     useSystemClock: raw.useSystemClock !== false,
@@ -286,13 +292,15 @@ export function setApiKey(key) {
  * скорость речи и выбранный голос. Пустые значения возвращают дефолты.
  * Любой корректный http(s)-Base URL и любое допустимое имя модели сохраняются.
  */
-export function setAiSettings({ baseUrl, model, autoSpeak, speechRate, voiceUri } = {}) {
+export function setAiSettings({ baseUrl, model, autoSpeak, speechRate, voiceUri, nativePopup } = {}) {
   return commit((draft) => {
     if (typeof baseUrl === 'string') draft.aiBaseUrl = normalizeAiBaseUrl(baseUrl);
     if (typeof model === 'string') draft.aiModel = normalizeAiModel(model);
     if (typeof autoSpeak === 'boolean') draft.aiAutoSpeak = autoSpeak;
     if (speechRate !== undefined) draft.aiSpeechRate = normalizeSpeechRate(speechRate);
     if (typeof voiceUri === 'string') draft.aiVoiceUri = voiceUri.trim();
+    // true — системное окно микрофона Android, false — фоновый Aero-оверлей
+    if (typeof nativePopup === 'boolean') draft.aiNativePopup = nativePopup;
   }, { type: 'ai-settings' });
 }
 

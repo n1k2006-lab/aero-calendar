@@ -245,6 +245,7 @@ function initSettingsForm() {
   const autoSpeakSwitch = form.querySelector('#ai-auto-speak');
   const rateSelect = form.querySelector('#ai-speech-rate');
   const voiceSelect = form.querySelector('#ai-voice');
+  const nativePopupSwitch = form.querySelector('#ai-native-popup');
   const testButton = form.querySelector('#ai-test-connection');
   const useSystemClockSwitch = form.querySelector('#use-system-clock');
   const skipUiSwitch = form.querySelector('#system-clock-skip-ui');
@@ -275,6 +276,12 @@ function initSettingsForm() {
     const state = getState();
     useSystemClockSwitch?.setAttribute('aria-checked', String(state.useSystemClock !== false));
     skipUiSwitch?.setAttribute('aria-checked', String(state.systemClockSkipUi !== false));
+  };
+
+  // Режим микрофона Android: системное окно или фоновый Aero-оверлей
+  const syncNativePopupSwitch = () => {
+    if (!nativePopupSwitch) return;
+    nativePopupSwitch.setAttribute('aria-checked', String(getState().aiNativePopup !== false));
   };
 
   // Поля, которые пользователь уже правил, не перезаписываем из state.js:
@@ -308,6 +315,7 @@ function initSettingsForm() {
     autoSpeak = Boolean(state.aiAutoSpeak);
     syncAutoSpeak();
     syncClockSwitches();
+    syncNativePopupSwitch();
   };
 
   /** Считывает ВСЕ поля формы в локальные переменные — источник истины при сохранении. */
@@ -414,6 +422,16 @@ function initSettingsForm() {
     showStatus(next
       ? 'Будильники ставятся тихо, без открытия «Часов»'
       : 'После добавления откроется экран «Часов» телефона');
+  });
+
+  // Режим микрофона Android: системный диалог стабильнее, Aero-оверлей — фоновый
+  nativePopupSwitch?.addEventListener('click', () => {
+    const next = getState().aiNativePopup === false;
+    setAiSettings({ nativePopup: next });
+    syncNativePopupSwitch();
+    showStatus(next
+      ? 'Микрофон откроет системное окно Android — слова не обрываются'
+      : 'Микрофон работает в фоновом Aero-оверлее поверх календаря');
   });
 
   rateSelect?.addEventListener('change', () => {

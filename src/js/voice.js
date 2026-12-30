@@ -8,6 +8,11 @@
  * Capacitor: тонкий адаптер — `detectVoiceBackend()`, `startWebListening()`,
  *      `speakWeb()` изолированы, чтобы на этапе APK подключить нативные плагины
  *      `@capacitor-community/speech-recognition` и `@capacitor-community/text-to-speech`.
+ *      У нативной диктовки два режима (настройка aiNativePopup в state.js):
+ *      A) системное окно Android (popup: true, partialResults: false);
+ *      B) фоновый Aero-оверлей (popup: false, partialResults: true) — здесь
+ *         start() резолвится сразу с пустым результатом, поэтому сессия
+ *         завершается по partialResults / listeningState('stopped') / кнопкам.
  *
  * Экспорты Этапа 1 сохранены: isRecognitionSupported, isSynthesisSupported,
  * initVoice, startListening, stopListening, speak.
@@ -90,11 +95,17 @@ let speechToken = 0;
 let dictationToken = 0;
 let nativeSession = null;
 
+/* Режим A — системное окно распознавания Android (popup: true) */
+const NATIVE_POPUP_PROMPT = 'Говорите команду…';
+const NATIVE_POPUP_RELEASE_MS = 120;
+
+/* Режим B — фоновый Aero-оверлей (popup: false, partialResults: true) */
 const NATIVE_AUDIO_RELEASE_MS = 150;
 const NATIVE_RESTART_WAIT_MS = 250;
 const NATIVE_DONE_WAIT_MS = 450;
 const NATIVE_BUSY_RETRY_MS = 350;
 const NATIVE_STOP_FALLBACK_MS = 900;
+const NATIVE_SESSION_TIMEOUT_MS = 25000;
 
 /* ===== Поддержка, бэкенд и инициализация ===== */
 
@@ -415,18 +426,33 @@ export function isListening() {
 /**
  * Запуск диктовки: оверлей + распознавание.
  * Источники вызова: кнопка #ai-mic-btn, умная кнопка дока, событие `aero:ai-mic`.
+ *
+ * На Android маршрут зависит от настройки aiNativePopup:
+ *  - системное окно распознавания (по умолчанию) — Aero-оверлей не открывается;
+ *  - фоновый Aero-оверлей — открывается сразу, сессию закрывает нативный слой.
  */
 export function startListening() {
   if (listening) return true;
-  stopSpeaking();
 
-  if (!isRecognitionSupported()) {
+  const native = detectVoiceBackend() === 'capacitor';
+
+  // Нативному плагину Web Speech API не нужен — проверяем его только для web
+  if (!native && !isRecognitionSupported()) {
     notifyStatus(VOICE_ERRORS.unsupported, { error: true, hold: 8000 });
     return false;
   }
 
   finalTranscript = '';
   interimTranscript = '';
+
+  if (native) {
+    listening = true;
+    syncMicButton();
+    startCapacitorListening();
+    return true;
+  }
+
+  stopSpeaking();
   openOverlay();
 
   const handlers = {
@@ -436,9 +462,7 @@ export function startListening() {
     onEnd: handleRecognitionEnd,
   };
 
-  const started = detectVoiceBackend() === 'capacitor'
-    ? startCapacitorListening(handlers)
-    : startWebListening(handlers);
+  const started = startWebListening(handlers);
 
   if (!started) {
     closeOverlay();
@@ -466,6 +490,8 @@ export function stopListening() {
   }
 
   const wasActive = listening || Boolean(recognition);
+  // Режим системного окна Android: сессия отменяется, её промис больше не нужен
+  if (nativeDictationActive) dictationToken += 1;
   releaseRecognition();
   listening = false;
   finalTranscript = '';
@@ -484,6 +510,9 @@ export function finishListening() {
     void session.finish();
     return true;
   }
+
+  // Системное окно Android закрывает сам пользователь — вмешиваться не нужно
+  if (listening && detectVoiceBackend() === 'capacitor' && !recognition) return true;
 
   if (!listening && !recognition) return false;
 
@@ -553,130 +582,273 @@ export function startWebListening({ onInterim, onFinal, onError, onEnd } = {}) {
   }
 }
 
-/**
- * Нативная диктовка Capacitor: тот же контракт колбэков, что и у web-ветки.
- * Возвращает true синхронно — оверлей уже открыт, дальше всё асинхронно.
- */
-function startCapacitorListening(handlers = {}) {
-  if (nativeDictationActive) return true;
+/* ===== Нативная диктовка Android (Capacitor) ===== */
 
-  const fromBridge = getCapacitorPlugin('SpeechRecognition');
-  void runNativeDictation(fromBridge, handlers);
+/**
+ * Настройка aiNativePopup (state.js): true — системное окно распознавания
+ * Android (стабильно, ничего не обрывает), false — фоновый Aero-оверлей.
+ */
+function readNativePopupMode() {
+  return getState().aiNativePopup !== false;
+}
+
+/** Запуск нативной диктовки. Возвращает true синхронно — дальше всё асинхронно. */
+function startCapacitorListening() {
+  const token = ++dictationToken;
+  const knownPlugin = getCapacitorPlugin('SpeechRecognition');
+  const routine = readNativePopupMode()
+    ? runNativePopupDictation(knownPlugin, token)
+    : runNativeOverlayDictation(knownPlugin, token);
+
+  void routine.catch((error) => {
+    console.warn('[voice] Нативная диктовка завершилась ошибкой:', error);
+  });
+
   return true;
 }
 
-async function runNativeDictation(knownPlugin, handlers = {}) {
+/**
+ * Общие шаги перед стартом: доступность системного распознавателя и права
+ * на микрофон. Возвращает true, если можно вызывать start(); об ошибках
+ * сообщает handleRecognitionError().
+ */
+async function ensureNativeSpeechReady(plugin, isCurrent) {
+  try {
+    if (typeof plugin.available === 'function') {
+      const status = await plugin.available();
+      if (status && status.available === false) {
+        if (isCurrent()) handleRecognitionError('native-unavailable');
+        return false;
+      }
+    }
+  } catch (error) {
+    console.warn('[voice] Не удалось проверить доступность распознавания:', error);
+  }
+  if (!isCurrent()) return false;
+
+  const granted = await ensureNativeSpeechPermission(plugin);
+  if (!granted) {
+    if (isCurrent()) handleRecognitionError('not-allowed');
+    return false;
+  }
+
+  return isCurrent();
+}
+
+/**
+ * Запуск распознавания с одним автоповтором при занятости движка
+ * (busy / already / client / код 5 / код 8). Бросает ошибку, если плагин
+ * так и не запустился.
+ */
+async function startNativeRecognition(plugin, options, { resubscribe } = {}) {
+  try {
+    return await plugin.start(options);
+  } catch (error) {
+    if (!isBusyRecognitionError(error)) throw error;
+
+    try {
+      await plugin.stop?.();
+    } catch (stopError) {
+      // движок уже остановлен
+    }
+
+    if (typeof resubscribe === 'function') await resubscribe();
+    await wait(NATIVE_BUSY_RETRY_MS);
+
+    return plugin.start(options);
+  }
+}
+
+/** Сброс нативной сессии: слушатели, флаги, оверлей, класс кнопки. */
+async function disposeNativeSession(token, plugin) {
+  if (nativeSession?.token === token) {
+    nativeSession.active = false;
+    nativeSession = null;
+  }
+
+  // Сессию заменила новая — её состояние и слушатели не трогаем
+  if (token !== dictationToken) return;
+
+  nativeDictationActive = false;
+
+  try {
+    await plugin?.removeAllListeners?.();
+  } catch (error) {
+    // слушатели уже сняты
+  }
+  nativeSpeechListeners = [];
+
+  listening = false;
+  syncMicButton();
+  closeOverlay();
+}
+
+/**
+ * РЕЖИМ A — системное окно микрофона Android (aiNativePopup: true).
+ *
+ * popup: true + partialResults: false → промис start() резолвится только по
+ * окончании речи и отдаёт финальный текст в result.matches[0]. Свой оверлей
+ * не нужен: окно прослушивания рисует сама система.
+ */
+async function runNativePopupDictation(knownPlugin, token) {
   const plugin = knownPlugin ?? await getNativeSpeechPlugin();
+  const isCurrent = () => token === dictationToken;
+  if (!isCurrent()) return;
+
   if (!plugin?.start) {
-    handleRecognitionError('unsupported');
+    if (isCurrent()) handleRecognitionError('unsupported');
+    return;
+  }
+  nativeSpeech = plugin;
+  nativeDictationActive = true;
+
+  try {
+    // 1. Освобождаем аудиофокус: озвучка не должна глушить микрофон
+    await stopSpeaking();
+    await wait(NATIVE_POPUP_RELEASE_MS);
+    if (!isCurrent()) return;
+
+    // 2. Доступность распознавателя и разрешение на микрофон
+    if (!await ensureNativeSpeechReady(plugin, isCurrent)) return;
+
+    // 3. Системный диалог Android сам рисует окно микрофона —
+    //    Aero-оверлей прослушивания не открываем
+    const result = await plugin.start({
+      language: RECOGNITION_LANG,
+      maxResults: 1,
+      prompt: NATIVE_POPUP_PROMPT,
+      partialResults: false,
+      popup: true,
+    });
+    if (!isCurrent()) return;
+
+    // 4. Пустой ответ = пользователь закрыл окно или промолчал: тихо выходим
+    const text = firstTranscript(result?.matches?.[0] ?? result);
+    if (!text) return;
+
+    submitTranscript(text);
+  } catch (error) {
+    if (!isCurrent()) return;
+    // Закрытое системное окно — не ошибка, диагностику в чат не выводим
+    if (isSilentNativeStop(error)) return;
+    notifyStatus(`Ошибка микрофона: ${describeNativeError(error)}`, { error: true, hold: 9000 });
+  } finally {
+    await disposeNativeSession(token, plugin);
+  }
+}
+
+/**
+ * РЕЖИМ B — фоновый Aero-оверлей (aiNativePopup: false).
+ *
+ * КРИТИЧЕСКИ ВАЖНО: на Android SpeechRecognition.start({ partialResults: true,
+ * popup: false }) резолвится СРАЗУ при старте записи с пустым результатом.
+ * Поэтому сессию нельзя завершать по промису start() — ждём partialResults,
+ * listeningState('stopped') + 900 мс на последние слова, кнопки «Готово» /
+ * «Отмена» либо общий защитный таймаут 25 с.
+ */
+async function runNativeOverlayDictation(knownPlugin, token) {
+  const plugin = knownPlugin ?? await getNativeSpeechPlugin();
+  const isCurrent = () => token === dictationToken;
+  if (!isCurrent()) return;
+
+  if (!plugin?.start) {
+    if (isCurrent()) handleRecognitionError('unsupported');
     return;
   }
   nativeSpeech = plugin;
 
-  const token = ++dictationToken;
-  const isCurrent = () => token === dictationToken;
-
-  let partialTranscript = '';
-  let startResult = null;
-  let startResolved = false;
+  let lastTranscript = '';
   let stopped = false;
   let settled = false;
-  let disposed = false;
-  let safetyTimer = 0;
+  let finishTimer = 0;
+  let sessionTimer = 0;
+  let resolveCompletion = null;
 
-  const clearSafety = () => {
-    if (safetyTimer) {
-      window.clearTimeout(safetyTimer);
-      safetyTimer = 0;
+  /** Управляемый промис сессии: завершается finish(text) или cancel(). */
+  const completionPromise = new Promise((resolve) => {
+    resolveCompletion = resolve;
+  });
+
+  const clearFinishTimer = () => {
+    if (finishTimer) {
+      window.clearTimeout(finishTimer);
+      finishTimer = 0;
     }
   };
 
-  /** Полная фраза из start(), иначе последний непустой partial. */
-  const collectText = () => {
-    const fromMatches = firstTranscript(startResult?.matches?.[0] ?? startResult);
-    return fromMatches || partialTranscript.trim();
+  const clearSessionTimer = () => {
+    if (sessionTimer) {
+      window.clearTimeout(sessionTimer);
+      sessionTimer = 0;
+    }
   };
 
-  /** Единый сброс: слушатели, флаги, оверлей, класс кнопки. */
-  const dispose = async () => {
-    if (disposed) return;
-    disposed = true;
-    clearSafety();
-    nativeDictationActive = false;
-
-    if (nativeSession?.token === token) {
-      nativeSession.active = false;
-      nativeSession = null;
-    }
-
-    try {
-      await plugin.removeAllListeners?.();
-    } catch (error) {
-      // слушатели уже сняты
-    }
-    nativeSpeechListeners = [];
-
-    listening = false;
-    syncMicButton();
-    closeOverlay();
-  };
-
-  const submit = async (value) => {
-    await dispose();
-    if (!value) {
-      notifyStatus(VOICE_ERRORS['no-speech'], { error: true });
-      return;
-    }
-
-    finalTranscript = value;
-    interimTranscript = '';
-    updateOverlayText();
-    submitTranscript(value);
-  };
-
-  const finalize = (candidate) => {
-    if (settled || !isCurrent()) return;
+  const settle = (text, { cancelled = false } = {}) => {
+    if (settled) return;
     settled = true;
-    clearSafety();
-
-    const value = String(candidate ?? '').replace(/\s+/g, ' ').trim() || collectText();
-    void submit(value);
+    clearFinishTimer();
+    clearSessionTimer();
+    resolveCompletion({
+      text: String(text ?? '').replace(/\s+/g, ' ').trim(),
+      cancelled,
+    });
   };
 
-  /** Страховка: если start() подвис после 'stopped', финализируем по partial. */
-  const armSafety = () => {
-    clearSafety();
-    safetyTimer = window.setTimeout(() => finalize(partialTranscript), NATIVE_STOP_FALLBACK_MS);
+  const finish = (text) => settle(text ?? lastTranscript);
+  const cancel = () => settle('', { cancelled: true });
+
+  const stopPluginQuietly = async () => {
+    try {
+      await plugin.stop?.();
+    } catch (error) {
+      // движок уже остановлен
+    }
+  };
+
+  /** «Готово»: stop() + 450 мс, чтобы доехал последний partialResults. */
+  const finishManually = async () => {
+    if (settled) return;
+    await stopPluginQuietly();
+    await wait(NATIVE_DONE_WAIT_MS);
+    finish(lastTranscript);
+  };
+
+  /** «Отмена»: останавливаем движок и завершаем сессию без отправки в ИИ. */
+  const cancelManually = async () => {
+    if (settled) return;
+    await stopPluginQuietly();
+    cancel();
+  };
+
+  /** 900 мс на доезд последних слов в partialResults после 'stopped'. */
+  const armStopTimer = () => {
+    clearFinishTimer();
+    finishTimer = window.setTimeout(() => finish(lastTranscript), NATIVE_STOP_FALLBACK_MS);
   };
 
   const onPartial = (data) => {
-    if (settled || !isCurrent()) return;
+    if (settled) return;
     const text = firstTranscript(data);
     if (!text) return;
 
-    partialTranscript = text;
-    handleInterim(text);
-    if (stopped) armSafety();
+    lastTranscript = text;
+    handleInterim(text); // живой текст в оверлее
+    if (stopped) armStopTimer(); // слова ещё доезжают — перезапускаем ожидание
   };
 
-  const onState = (data) => {
-    if (settled || !isCurrent()) return;
+  const onListeningState = (data) => {
+    if (settled) return;
 
     const status = String(data?.status ?? '').toLowerCase();
+    if (status === 'started') return; // старт записи игнорируем
     if (status !== 'stopped' && status !== 'stop') return;
 
-    // Android присылает 'stopped' по onEndOfSpeech — на 400–800 мс раньше
-    // финального пакета распознавания. Сессию НЕ закрываем: ждём start().
     stopped = true;
-    if (startResolved) {
-      finalize(collectText());
-      return;
-    }
-    armSafety();
+    armStopTimer();
   };
 
   const subscribe = async () => {
-    // Всегда снимаем старые слушатели ДО подписки на новые
+    // Слушатели снимаются строго ДО подписки
     try {
       await plugin.removeAllListeners?.();
     } catch (error) {
@@ -686,39 +858,8 @@ async function runNativeDictation(knownPlugin, handlers = {}) {
     nativeSpeechListeners = [];
     const partialHandle = await plugin.addListener?.('partialResults', onPartial);
     if (partialHandle) nativeSpeechListeners.push(partialHandle);
-    const stateHandle = await plugin.addListener?.('listeningState', onState);
+    const stateHandle = await plugin.addListener?.('listeningState', onListeningState);
     if (stateHandle) nativeSpeechListeners.push(stateHandle);
-  };
-
-  const startOnce = () => plugin.start({
-    language: RECOGNITION_LANG,
-    maxResults: 1,
-    partialResults: true,
-    popup: false,
-  });
-
-  /** «Готово»: даём плагину дослать последний partialResults перед снятием слушателей. */
-  const finishManually = async () => {
-    if (settled) return;
-    try {
-      await plugin.stop?.();
-    } catch (error) {
-      // плагин уже остановлен
-    }
-    await wait(NATIVE_DONE_WAIT_MS);
-    finalize(collectText());
-  };
-
-  const cancelManually = async () => {
-    if (settled) return;
-    settled = true;
-    dictationToken += 1;
-    try {
-      await plugin.stop?.();
-    } catch (error) {
-      // плагин уже остановлен
-    }
-    await dispose();
   };
 
   nativeSession = {
@@ -734,29 +875,10 @@ async function runNativeDictation(knownPlugin, handlers = {}) {
     await wait(NATIVE_AUDIO_RELEASE_MS);
     if (!isCurrent()) return;
 
-    // 2. Доступность системного распознавателя
-    try {
-      if (typeof plugin.available === 'function') {
-        const status = await plugin.available();
-        if (status && status.available === false) {
-          if (isCurrent()) handleRecognitionError('native-unavailable');
-          return;
-        }
-      }
-    } catch (error) {
-      console.warn('[voice] Не удалось проверить доступность распознавания:', error);
-    }
-    if (!isCurrent()) return;
+    // 2. Доступность распознавателя и разрешение на микрофон
+    if (!await ensureNativeSpeechReady(plugin, isCurrent)) return;
 
-    // 3. Разрешение на микрофон
-    const granted = await ensureNativeSpeechPermission(plugin);
-    if (!granted) {
-      if (isCurrent()) handleRecognitionError('not-allowed');
-      return;
-    }
-    if (!isCurrent()) return;
-
-    // 4. Если движок ещё слушает — останавливаем и ждём 250 мс
+    // 3. Движок мог остаться занятым после предыдущей сессии
     try {
       if (typeof plugin.isListening === 'function') {
         const state = await plugin.isListening();
@@ -765,7 +887,7 @@ async function runNativeDictation(knownPlugin, handlers = {}) {
           : Boolean(state);
 
         if (alreadyListening) {
-          await plugin.stop?.();
+          await stopPluginQuietly();
           await wait(NATIVE_RESTART_WAIT_MS);
         }
       }
@@ -776,52 +898,56 @@ async function runNativeDictation(knownPlugin, handlers = {}) {
 
     nativeDictationActive = true;
 
-    // 5. Слушатели: removeAllListeners() строго до подписки
+    // 4. Открываем Aero-оверлей и подписываемся на события плагина
+    openOverlay();
     await subscribe();
+    if (!isCurrent()) return;
 
-    // 6. Старт с одним автоповтором при занятости движка (busy / 5 / 8 / client)
-    let result = null;
-    try {
-      result = await startOnce();
-    } catch (error) {
-      if (!isBusyRecognitionError(error) || !isCurrent() || settled) {
-        if (!settled) handleRecognitionError(mapNativeSpeechError(error));
-        return;
-      }
+    // Защитный общий таймаут: микрофон никогда не залипает
+    sessionTimer = window.setTimeout(() => finish(lastTranscript), NATIVE_SESSION_TIMEOUT_MS);
 
-      try {
-        await plugin.stop?.();
-      } catch (stopError) {
-        // движок уже остановлен
-      }
-      try {
-        await plugin.removeAllListeners?.();
-      } catch (listenerError) {
-        // слушателей нет
-      }
+    // 5. Старт. На Android промис резолвится сразу — это НЕ конец речи
+    const startResult = await startNativeRecognition(plugin, {
+      language: RECOGNITION_LANG,
+      maxResults: 1,
+      partialResults: true,
+      popup: false,
+    }, { resubscribe: subscribe });
 
-      await wait(NATIVE_BUSY_RETRY_MS);
-      if (!isCurrent() || settled) return;
+    if (!isCurrent()) return;
 
-      await subscribe();
-      try {
-        result = await startOnce();
-      } catch (retryError) {
-        if (!settled) handleRecognitionError(mapNativeSpeechError(retryError));
-        return;
-      }
+    // 6. Некоторые версии плагина и моки отдают финал прямо из start()
+    const immediate = firstTranscript(startResult?.matches?.[0] ?? startResult);
+    if (immediate) finish(immediate);
+
+    // 7. Пустой startResult — штатное поведение Android: сессию НЕ закрываем
+    //    и оверлей НЕ прячем, ждём речь, кнопки или таймауты
+    const outcome = await completionPromise;
+    if (outcome.cancelled) return;
+
+    const text = outcome.text || lastTranscript;
+    if (!text) {
+      notifyStatus(VOICE_ERRORS['no-speech'], { error: true });
+      return;
     }
 
-    startResult = result ?? null;
-    startResolved = true;
-
-    // 7. Финальный текст: полная фраза из start() либо последний partial
-    finalize(collectText());
+    finalTranscript = text;
+    interimTranscript = '';
+    updateOverlayText();
+    submitTranscript(text);
+  } catch (error) {
+    if (!isCurrent()) return;
+    // Пользователь остановил запись сам — это не сбой
+    if (isSilentNativeStop(error)) return;
+    notifyStatus(`Ошибка микрофона: ${describeNativeError(error)}`, { error: true, hold: 9000 });
   } finally {
-    // Микрофон никогда не залипает: сброс выполняется при любом исходе
-    await dispose();
+    clearFinishTimer();
+    clearSessionTimer();
+    cancel(); // страховка: completionPromise всегда закрывается
+    await disposeNativeSession(token, plugin);
   }
 }
+
 
 async function ensureNativeSpeechPermission(plugin) {
   try {
@@ -856,6 +982,30 @@ function mapNativeSpeechError(error) {
   if (message.includes('no match') || message.includes('no speech') || message.includes('no result')) return 'no-speech';
   if (message.includes('not available') || message.includes('unavailable')) return 'native-unavailable';
   return 'unknown';
+}
+
+/**
+ * Пользователь закрыл окно распознавания, нажал «Отмена» или промолчал —
+ * это не сбой: такие ответы плагина в чат как ошибку не выводим.
+ */
+function isSilentNativeStop(error) {
+  const text = `${error?.code ?? ''} ${error?.message ?? (typeof error === 'string' ? error : '')}`.toLowerCase();
+  return /cancel|abort|no ?match|no ?speech|no ?result|speech ?timeout|timeout|client/.test(text);
+}
+
+/**
+ * Понятная причина сбоя микрофона ВМЕСТЕ с реальным текстом ошибки плагина —
+ * чтобы диагностика на устройстве не пряталась в консоли WebView.
+ */
+function describeNativeError(error) {
+  const raw = error?.message ?? (typeof error === 'string' ? error : '');
+  const message = String(raw ?? '').trim();
+  if (message) return message;
+
+  const code = error?.code;
+  if (code !== undefined && code !== null && String(code).trim()) return String(code);
+
+  return VOICE_ERRORS[mapNativeSpeechError(error)] ?? VOICE_ERRORS.unknown;
 }
 
 /** Пауза без unref: промис всегда разрешается, состояние не залипает. */
