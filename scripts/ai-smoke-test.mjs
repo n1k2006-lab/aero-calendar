@@ -289,6 +289,86 @@ check('первое сообщение — system', historyRequest.messages[0].r
 check('история начинается с user', historyRequest.messages[1].role === 'user');
 check('предпоследнее сообщение — assistant', historyRequest.messages[10].role === 'assistant');
 
+/* ===== Тест 7: настройки ИИ не сбрасываются (Base URL и модель) ===== */
+
+console.log('\nТест 7 — сохранение https://ai.starimg.ru/v1 и deepseek-v4.1-flash-1214');
+
+const CUSTOM_BASE_URL = 'https://ai.starimg.ru/v1';
+const CUSTOM_MODEL = 'deepseek-v4.1-flash-1214';
+
+state.resetState();
+state.setApiKey('sk-test-key');
+
+check('дефолтный Base URL — шлюз ai.starimg.ru', state.getState().aiBaseUrl === CUSTOM_BASE_URL, state.getState().aiBaseUrl);
+check('дефолтная модель — deepseek-v4.1-flash-1214', state.getState().aiModel === CUSTOM_MODEL, state.getState().aiModel);
+
+// Значения приходят из формы как есть: с пробелами и завершающим слэшем
+state.setAiSettings({ baseUrl: `  ${CUSTOM_BASE_URL}/  `, model: `  ${CUSTOM_MODEL}  ` });
+check('Base URL сохранён без пробелов и завершающего /', state.getState().aiBaseUrl === CUSTOM_BASE_URL, state.getState().aiBaseUrl);
+check('модель сохранена без пробелов', state.getState().aiModel === CUSTOM_MODEL, state.getState().aiModel);
+
+const persisted = JSON.parse(storage.get('aero_calendar_v1'));
+check('Base URL в localStorage', persisted.aiBaseUrl === CUSTOM_BASE_URL, persisted.aiBaseUrl);
+check('модель в localStorage', persisted.aiModel === CUSTOM_MODEL, persisted.aiModel);
+
+// Повторный normalizeState при загрузке из localStorage не откатывает значения
+const reloaded = await import('../src/js/state.js?reload=custom-ai-settings');
+check('после перезагрузки Base URL не сброшен', reloaded.getState().aiBaseUrl === CUSTOM_BASE_URL, reloaded.getState().aiBaseUrl);
+check('после перезагрузки модель не сброшена', reloaded.getState().aiModel === CUSTOM_MODEL, reloaded.getState().aiModel);
+
+check(
+  'buildApiUrl: /chat/completions без /v1/v1',
+  assistant.buildApiUrl(CUSTOM_BASE_URL, '/chat/completions') === `${CUSTOM_BASE_URL}/chat/completions`,
+  assistant.buildApiUrl(CUSTOM_BASE_URL, '/chat/completions'),
+);
+check(
+  'buildApiUrl: /models без /v1/v1 (со слэшем на конце)',
+  assistant.buildApiUrl(`${CUSTOM_BASE_URL}/`, '/models') === `${CUSTOM_BASE_URL}/models`,
+  assistant.buildApiUrl(`${CUSTOM_BASE_URL}/`, '/models'),
+);
+
+nextResponse = okResponse(JSON.stringify({ reply: 'Готово.', actions: [] }));
+await assistant.askAssistant('привет');
+check('запрос идёт на /v1/chat/completions', lastRequest?.url === `${CUSTOM_BASE_URL}/chat/completions`, lastRequest?.url);
+const customBody = JSON.parse(lastRequest.options.body);
+check('в запросе кастомная модель', customBody.model === CUSTOM_MODEL, customBody.model);
+
+// checkConnection: обычный GET /models
+nextResponse = (url, options = {}) => (options.method === 'GET'
+  ? { ok: true, status: 200, json: async () => ({ data: [{ id: CUSTOM_MODEL }] }) }
+  : failResponse(500));
+const modelsCheck = await assistant.checkConnection();
+check('checkConnection: GET /v1/models', lastRequest?.url === `${CUSTOM_BASE_URL}/models`, lastRequest?.url);
+check('checkConnection: модели прочитаны', modelsCheck.ok === true && modelsCheck.message.includes(CUSTOM_MODEL), modelsCheck.message);
+
+// checkConnection: прокси без GET /models (404) → лёгкий POST /chat/completions
+nextResponse = (url, options = {}) => (options.method === 'GET'
+  ? failResponse(404)
+  : okResponse(JSON.stringify({ reply: 'pong' })));
+const fallback404 = await assistant.checkConnection();
+check('checkConnection: 404 /models → POST /chat/completions', lastRequest?.url === `${CUSTOM_BASE_URL}/chat/completions`, lastRequest?.url);
+check('checkConnection: fallback успешен', fallback404.ok === true, fallback404.message);
+const probe = JSON.parse(lastRequest.options.body);
+check('тестовый POST: max_tokens = 5', probe.max_tokens === 5, String(probe.max_tokens));
+check('тестовый POST: та же модель', probe.model === CUSTOM_MODEL, probe.model);
+
+// 405 Method Not Allowed тоже уводит в fallback
+nextResponse = (url, options = {}) => (options.method === 'GET'
+  ? failResponse(405)
+  : okResponse(JSON.stringify({ reply: 'pong' })));
+const fallback405 = await assistant.checkConnection();
+check('checkConnection: 405 /models → fallback', fallback405.ok === true, fallback405.message);
+
+// Пользователь может сохранить любой другой шлюз и модель
+state.setAiSettings({ baseUrl: 'https://example.com/openai/v1/', model: 'vendor/model-2.5_x' });
+check('кастомный шлюз сохранён как есть', state.getState().aiBaseUrl === 'https://example.com/openai/v1', state.getState().aiBaseUrl);
+check('модель со слэшем и подчёркиванием сохранена', state.getState().aiModel === 'vendor/model-2.5_x', state.getState().aiModel);
+
+// Битые значения откатываются к дефолтам шлюза, а не к официальному DeepSeek
+state.setAiSettings({ baseUrl: 'ftp://bad.host', model: 'модель с пробелом' });
+check('невалидный URL → дефолт', state.getState().aiBaseUrl === CUSTOM_BASE_URL, state.getState().aiBaseUrl);
+check('невалидная модель → дефолт', state.getState().aiModel === CUSTOM_MODEL, state.getState().aiModel);
+
 /* ===== Итог ===== */
 
 console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);

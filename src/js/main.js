@@ -41,6 +41,7 @@ const VIEWS = ['calendar', 'alarms', 'ai', 'settings'];
 /* ===== Запуск ===== */
 
 function init() {
+  initNativeShell();
   initSeasons();
   initWeather();
   initCalendar();
@@ -51,6 +52,25 @@ function init() {
   initHero();
   initDock();
   initSettingsForm();
+}
+
+/* ===== Нативная оболочка Android (Capacitor) ===== */
+
+/**
+ * Помечает <html> классом is-native, чтобы CSS добавил гарантированный
+ * отступ сверху под системный статус-бар Android (см. src/styles/layout.css).
+ * Сами значения безопасных зон приходят в env() и в --safe-area-inset-*
+ * (их инжектит плагин SystemBars из @capacitor/android).
+ */
+function initNativeShell() {
+  const capacitor = window.Capacitor;
+  let native = false;
+  try {
+    native = Boolean(capacitor?.isNativePlatform?.());
+  } catch (error) {
+    native = false;
+  }
+  document.documentElement.classList.toggle('is-native', native);
 }
 
 /* ===== Часы и дата в шапке ===== */
@@ -230,6 +250,8 @@ function initSettingsForm() {
   let statusTimer = 0;
   let autoSpeak = false;
   let keyVisible = false;
+  // true, пока значения формы пишутся в state.js: sync() в этот момент не трогает инпуты
+  let applying = false;
 
   const showStatus = (message, { error = false, hold = 3200 } = {}) => {
     if (!statusEl) return;
@@ -245,20 +267,73 @@ function initSettingsForm() {
     autoSpeakSwitch.setAttribute('aria-checked', String(autoSpeak));
   };
 
+  // Поля, которые пользователь уже правил, не перезаписываем из state.js:
+  // иначе введённые Base URL и модель затираются старыми значениями.
+  const canFill = (input) => Boolean(
+    input
+    && document.activeElement !== input
+    && input.dataset.dirty !== 'true',
+  );
+
+  const markDirty = (input) => {
+    if (input) input.dataset.dirty = 'true';
+  };
+
+  const clearDirty = () => {
+    [keyInput, baseUrlInput, modelInput].forEach((input) => {
+      if (input) delete input.dataset.dirty;
+    });
+  };
+
   const sync = () => {
+    if (applying) return;
+
     const state = getState();
-    if (keyInput && document.activeElement !== keyInput) keyInput.value = state.deepseekApiKey ?? '';
-    if (baseUrlInput && document.activeElement !== baseUrlInput) {
-      baseUrlInput.value = state.aiBaseUrl ?? DEFAULT_AI_BASE_URL;
-    }
-    if (modelInput && document.activeElement !== modelInput) {
-      modelInput.value = state.aiModel ?? DEFAULT_AI_MODEL;
-    }
+    if (canFill(keyInput)) keyInput.value = state.deepseekApiKey ?? '';
+    if (canFill(baseUrlInput)) baseUrlInput.value = state.aiBaseUrl ?? DEFAULT_AI_BASE_URL;
+    if (canFill(modelInput)) modelInput.value = state.aiModel ?? DEFAULT_AI_MODEL;
     if (rateSelect && document.activeElement !== rateSelect) {
       rateSelect.value = String(state.aiSpeechRate ?? 1);
     }
     autoSpeak = Boolean(state.aiAutoSpeak);
     syncAutoSpeak();
+  };
+
+  /** Считывает ВСЕ поля формы в локальные переменные — источник истины при сохранении. */
+  const readFormValues = () => ({
+    apiKey: (keyInput?.value ?? '').trim(),
+    baseUrl: (baseUrlInput?.value ?? '').trim(),
+    model: (modelInput?.value ?? '').trim(),
+    autoSpeak,
+    speechRate: Number(rateSelect?.value ?? 1),
+    voiceUri: voiceSelect?.value ?? '',
+  });
+
+  /**
+   * Атомарное сохранение: сначала значения формы фиксируются в locals,
+   * и только потом уходят в state.js одним проходом. Пока идёт запись,
+   * sync() не перерисовывает инпуты, поэтому Base URL и модель не сбрасываются.
+   */
+  const saveFormValues = () => {
+    const values = readFormValues();
+
+    applying = true;
+    try {
+      setApiKey(values.apiKey);
+      setAiSettings({
+        baseUrl: values.baseUrl,
+        model: values.model,
+        autoSpeak: values.autoSpeak,
+        speechRate: values.speechRate,
+        voiceUri: values.voiceUri,
+      });
+    } finally {
+      applying = false;
+    }
+
+    clearDirty();
+    sync();
+    return values;
   };
 
   // Список русских голосов зависит от браузера и приходит асинхронно (voiceschanged)
@@ -297,6 +372,12 @@ function initSettingsForm() {
     keyInput?.focus({ preventScroll: true });
   });
 
+  // Правка текстовых полей делает их источником истины до сохранения:
+  // subscribe()->sync() не затрёт введённые Base URL, модель и ключ.
+  [keyInput, baseUrlInput, modelInput].forEach((input) => {
+    input?.addEventListener('input', () => markDirty(input));
+  });
+
   // Тумблер автоозвучки сохраняется сразу — так понятнее обратная связь
   autoSpeakSwitch?.addEventListener('click', () => {
     autoSpeak = !autoSpeak;
@@ -318,32 +399,22 @@ function initSettingsForm() {
 
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    setApiKey(keyInput?.value ?? '');
-    setAiSettings({
-      baseUrl: baseUrlInput?.value ?? '',
-      model: modelInput?.value ?? '',
-      autoSpeak,
-      speechRate: Number(rateSelect?.value ?? 1),
-      voiceUri: voiceSelect?.value ?? '',
-    });
-    sync();
+    saveFormValues();
     showStatus('Настройки сохранены локально');
   });
 
   testButton?.addEventListener('click', async () => {
     if (testButton.disabled) return;
 
-    const key = (keyInput?.value ?? '').trim();
-    if (!key) {
+    // Сначала фиксируем все поля формы (включая Base URL и модель),
+    // потом проверяем именно сохранённые значения.
+    const values = saveFormValues();
+
+    if (!values.apiKey) {
       showStatus('Сначала укажите ключ DeepSeek API', { error: true });
       keyInput?.focus();
       return;
     }
-
-    // Проверяем именно введённые значения — сохраняем их до запроса
-    setApiKey(key);
-    setAiSettings({ baseUrl: baseUrlInput?.value ?? '', model: modelInput?.value ?? '' });
-    sync();
 
     const label = testButton.textContent;
     testButton.disabled = true;
@@ -364,6 +435,7 @@ function initSettingsForm() {
     if (!confirmed) return;
     resetState();
     clearWeatherCache();
+    clearDirty();
     sync();
     syncVoiceOptions();
     showStatus('Данные сброшены к исходным');

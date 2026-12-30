@@ -14,8 +14,11 @@ export const SEASON_MODES = ['auto', 'winter', 'spring', 'summer', 'autumn'];
 export const ALARM_MELODY_IDS = ['crystal', 'aero', 'soft', 'chime'];
 
 /* ===== Настройки ИИ-ассистента (Этап 3) ===== */
-export const DEFAULT_AI_BASE_URL = 'https://api.deepseek.com/v1';
-export const DEFAULT_AI_MODEL = 'deepseek-chat';
+// OpenAI-совместимый шлюз и модель по умолчанию: после установки APK они уже
+// стоят в настройках, но пользователь может заменить их на любые свои —
+// сохранённые значения не откатываются на официальный DeepSeek.
+export const DEFAULT_AI_BASE_URL = 'https://ai.starimg.ru/v1';
+export const DEFAULT_AI_MODEL = 'deepseek-v4.1-flash-1214';
 
 /* ===== Голосовые настройки (Этап 4) ===== */
 export const AI_SPEECH_RATES = [0.9, 1, 1.15, 1.3];
@@ -91,6 +94,41 @@ function normalizeSpeechRate(value) {
   return AI_SPEECH_RATES.includes(rate) ? rate : DEFAULT_AI_SPEECH_RATE;
 }
 
+/* ===== Нормализация настроек ИИ ===== */
+
+/** Модель: латиница, цифры, точка, дефис, подчёркивание и слэш (deepseek-v4.1-flash-1214). */
+const AI_MODEL_RE = /^[\w.\-/]+$/;
+
+/**
+ * Приводит Base URL к виду `https://host/путь` без завершающих слэшей и без
+ * хвостов `/chat/completions` и `/models`.
+ * Любой корректный http(s)-адрес сохраняется как есть — кастомный шлюз вроде
+ * https://ai.starimg.ru/v1 никогда не откатывается на официальный DeepSeek.
+ * Пустое или битое значение заменяется дефолтом.
+ */
+export function normalizeAiBaseUrl(value) {
+  const cleaned = String(value ?? '')
+    .replace(/\s+/g, '')
+    .replace(/\/(?:chat\/completions|models)\/?$/i, '')
+    .replace(/\/+$/, '');
+
+  if (!cleaned) return DEFAULT_AI_BASE_URL;
+
+  try {
+    const url = new URL(cleaned);
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') return DEFAULT_AI_BASE_URL;
+    return `${url.origin}${url.pathname.replace(/\/+$/, '')}`;
+  } catch (error) {
+    return DEFAULT_AI_BASE_URL;
+  }
+}
+
+/** Пустое или недопустимое имя модели заменяется дефолтным. */
+export function normalizeAiModel(value) {
+  const cleaned = String(value ?? '').trim();
+  return cleaned && AI_MODEL_RE.test(cleaned) ? cleaned : DEFAULT_AI_MODEL;
+}
+
 function normalizeEvent(raw) {
   const event = raw && typeof raw === 'object' ? raw : {};
   return {
@@ -134,12 +172,8 @@ function normalizeState(raw) {
       lon: Number.isFinite(raw.city?.lon) ? raw.city.lon : null,
     },
     deepseekApiKey: typeof raw.deepseekApiKey === 'string' ? raw.deepseekApiKey : '',
-    aiBaseUrl: typeof raw.aiBaseUrl === 'string' && raw.aiBaseUrl.trim()
-      ? raw.aiBaseUrl.trim()
-      : DEFAULT_AI_BASE_URL,
-    aiModel: typeof raw.aiModel === 'string' && raw.aiModel.trim()
-      ? raw.aiModel.trim()
-      : DEFAULT_AI_MODEL,
+    aiBaseUrl: normalizeAiBaseUrl(raw.aiBaseUrl),
+    aiModel: normalizeAiModel(raw.aiModel),
     aiAutoSpeak: Boolean(raw.aiAutoSpeak),
     aiSpeechRate: normalizeSpeechRate(raw.aiSpeechRate),
     aiVoiceUri: typeof raw.aiVoiceUri === 'string' ? raw.aiVoiceUri.trim() : '',
@@ -242,11 +276,12 @@ export function setApiKey(key) {
 /**
  * Настройки ИИ-ассистента: базовый адрес API, модель, автоозвучка,
  * скорость речи и выбранный голос. Пустые значения возвращают дефолты.
+ * Любой корректный http(s)-Base URL и любое допустимое имя модели сохраняются.
  */
 export function setAiSettings({ baseUrl, model, autoSpeak, speechRate, voiceUri } = {}) {
   return commit((draft) => {
-    if (typeof baseUrl === 'string') draft.aiBaseUrl = baseUrl.trim() || DEFAULT_AI_BASE_URL;
-    if (typeof model === 'string') draft.aiModel = model.trim() || DEFAULT_AI_MODEL;
+    if (typeof baseUrl === 'string') draft.aiBaseUrl = normalizeAiBaseUrl(baseUrl);
+    if (typeof model === 'string') draft.aiModel = normalizeAiModel(model);
     if (typeof autoSpeak === 'boolean') draft.aiAutoSpeak = autoSpeak;
     if (speechRate !== undefined) draft.aiSpeechRate = normalizeSpeechRate(speechRate);
     if (typeof voiceUri === 'string') draft.aiVoiceUri = voiceUri.trim();

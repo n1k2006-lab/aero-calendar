@@ -25,6 +25,8 @@ import {
   addEvent,
   formatISODate,
   getState,
+  normalizeAiBaseUrl,
+  normalizeAiModel,
   parseISODate,
   removeAlarm,
   removeEvent,
@@ -518,18 +520,23 @@ function getAiConfig() {
   const state = getState();
   return {
     key: (state.deepseekApiKey || '').trim(),
-    baseUrl: normalizeBaseUrl(state.aiBaseUrl || DEFAULT_AI_BASE_URL),
-    model: (state.aiModel || DEFAULT_AI_MODEL).trim() || DEFAULT_AI_MODEL,
+    baseUrl: normalizeAiBaseUrl(state.aiBaseUrl || DEFAULT_AI_BASE_URL),
+    model: normalizeAiModel(state.aiModel || DEFAULT_AI_MODEL),
   };
 }
 
-function normalizeBaseUrl(value) {
-  const cleaned = String(value || '')
-    .trim()
-    .replace(/\/+$/, '')
-    .replace(/\/chat\/completions$/i, '')
-    .replace(/\/+$/, '');
-  return cleaned || DEFAULT_AI_BASE_URL.replace(/\/+$/, '');
+/**
+ * Склеивает Base URL и путь эндпоинта без дублей вида `/v1/v1`.
+ *   buildApiUrl('https://ai.starimg.ru/v1/', '/chat/completions')
+ *     → 'https://ai.starimg.ru/v1/chat/completions'
+ * normalizeAiBaseUrl() уже убирает завершающие слэши и хвосты
+ * `/chat/completions` и `/models`, поэтому путь добавляется ровно один раз.
+ */
+export function buildApiUrl(baseUrl, path = '') {
+  const base = normalizeAiBaseUrl(baseUrl);
+  if (!path) return base;
+  const suffix = String(path).startsWith('/') ? String(path) : `/${path}`;
+  return `${base}${suffix}`;
 }
 
 function readWeatherCache() {
@@ -1059,7 +1066,7 @@ async function requestCompletion(prompt, config, history) {
   const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
 
   try {
-    const response = await fetch(`${config.baseUrl}/chat/completions`, {
+    const response = await fetch(buildApiUrl(config.baseUrl, '/chat/completions'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -1180,6 +1187,46 @@ export async function askAssistant(text, { fromVoice = false } = {}) {
 
 /* ===== Проверка подключения (Настройки) ===== */
 
+/**
+ * Лёгкий POST /chat/completions для OpenAI-совместимых прокси,
+ * которые не поддерживают GET /models (отвечают 404 или 405).
+ */
+async function probeCompletion(config, signal) {
+  try {
+    const response = await fetch(buildApiUrl(config.baseUrl, '/chat/completions'), {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${config.key}`,
+      },
+      body: JSON.stringify({
+        model: config.model,
+        messages: [{ role: 'user', content: 'ping' }],
+        max_tokens: 5,
+        temperature: 0,
+        stream: false,
+      }),
+      signal,
+    });
+
+    if (!response.ok) {
+      return { ok: false, message: ERROR_MESSAGES[errorCodeForStatus(response.status)] ?? ERROR_MESSAGES.unknown };
+    }
+
+    return {
+      ok: true,
+      message: `Подключение работает · модель ${config.model} ответила на тестовый запрос`,
+    };
+  } catch (error) {
+    return {
+      ok: false,
+      message: error?.name === 'AbortError'
+        ? 'Сервер не ответил за 20 секунд. Проверьте соединение и Base URL.'
+        : 'Не удалось связаться с сервером. Проверьте интернет и Base URL.',
+    };
+  }
+}
+
 export async function checkConnection() {
   const config = getAiConfig();
   if (!config.key) return { ok: false, message: 'Сначала укажите ключ DeepSeek API.' };
@@ -1188,11 +1235,16 @@ export async function checkConnection() {
   const timeout = window.setTimeout(() => controller.abort(), 20000);
 
   try {
-    const response = await fetch(`${config.baseUrl}/models`, {
+    const response = await fetch(buildApiUrl(config.baseUrl, '/models'), {
       method: 'GET',
       headers: { Authorization: `Bearer ${config.key}` },
       signal: controller.signal,
     });
+
+    // Некоторые шлюзы не отдают список моделей: проверяем подключение мини-запросом.
+    if (response.status === 404 || response.status === 405) {
+      return await probeCompletion(config, controller.signal);
+    }
 
     if (!response.ok) {
       return { ok: false, message: ERROR_MESSAGES[errorCodeForStatus(response.status)] ?? ERROR_MESSAGES.unknown };

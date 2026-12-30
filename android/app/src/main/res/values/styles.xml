@@ -13,6 +13,14 @@
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
         <item name="android:background">@null</item>
+        <!-- Aero Glass: системные бары прозрачные поверх тёмного фона со светлыми
+             иконками. Контент отступает от статус-бара через CSS
+             (env(safe-area-inset-top) / var(--safe-area-inset-top) в layout.css),
+             поэтому шапка «Aero Calendar» начинается строго ниже часов и батареи. -->
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowDrawsSystemBarBackgrounds">true</item>
     </style>
 
 
