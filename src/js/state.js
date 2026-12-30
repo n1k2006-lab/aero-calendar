@@ -66,8 +66,8 @@ export function createDefaultState() {
     aiVoiceUri: '',
     // Системные «Часы» Android: будильники и таймеры уходят в нативное приложение
     useSystemClock: true,
-    // Тихая установка: не открывать экран «Часов» после добавления сигнала
-    systemClockSkipUi: true,
+    // Тихая установка по умолчанию выключена: «Часы» открываются, чтобы было видно результат
+    systemClockSkipUi: false,
     events: [
       // Тестовые события на сегодня — для проверки вёрстки на этапе 1
       {
@@ -181,9 +181,10 @@ function normalizeState(raw) {
     aiAutoSpeak: Boolean(raw.aiAutoSpeak),
     aiSpeechRate: normalizeSpeechRate(raw.aiSpeechRate),
     aiVoiceUri: typeof raw.aiVoiceUri === 'string' ? raw.aiVoiceUri.trim() : '',
-    // Миграция: в старых сохранениях полей нет — считаем, что системные «Часы» включены
+    // Миграция: в старых сохранениях полей нет — системные «Часы» включены,
+    // а тихая установка выключена (экран «Часов» открывается как подтверждение)
     useSystemClock: raw.useSystemClock !== false,
-    systemClockSkipUi: raw.systemClockSkipUi !== false,
+    systemClockSkipUi: raw.systemClockSkipUi === true,
     events: Array.isArray(raw.events) ? raw.events.map(normalizeEvent) : [],
     alarms: Array.isArray(raw.alarms) ? raw.alarms.map(normalizeAlarm) : [],
   };

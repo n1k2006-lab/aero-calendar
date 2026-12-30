@@ -1,57 +1,94 @@
 /**
  * system-alarm.js — изолированный мост к системному приложению «Часы» Android.
  *
- * Внутри APK работает локальный Capacitor-плагин SystemAlarm (AlarmClock API):
- * будильники и таймеры ставит сама система, поэтому звонок не зависит от WebView.
+ * Внутри APK работает локальный Capacitor-плагин SystemAlarm (AlarmClock API).
  *
- * Важно: `@capacitor/core` подгружается лениво через динамический import(),
- * чтобы Node-тесты (`npm run test:ai`, `npm run test:voice`) и браузерная
- * сборка не тянули нативное окружение. В вебе все функции возвращают
- * `{ ok: false, reason: 'web' }` и никогда не бросают исключений.
+ * Важно: `@capacitor/core` грузится динамически, и ГЛАВНОЕ — сначала дожидаемся
+ * импорта, и только потом проверяем `Capacitor.isNativePlatform()`. Раньше стояла
+ * синхронная проверка `window.Capacitor` до загрузки ядра: она могла вернуть
+ * «не поддерживается», и вызов плагина вообще не происходил.
+ *
+ * В браузере и Node-тестах функции не падают, а возвращают
+ * `{ ok: false, reason: '…' }` с точным текстом причины.
  */
 
 const PLUGIN_NAME = 'SystemAlarm';
 const MAX_TIMER_SECONDS = 86400;
-const WEB_UNSUPPORTED = { ok: false, reason: 'web' };
 const TIME_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+const WEB_REASON = 'Определено как веб-браузер, не нативный Android';
+/** Экспорт для UI: по этому тексту отличаем «мы в браузере» от реальной ошибки. */
+export const SYSTEM_ALARM_WEB_REASON = WEB_REASON;
 
-let pluginPromise = null;
+let nativePromise = null;
 
-/** window.Capacitor без обращения к нативным модулям (в Node window нет). */
-function getCapacitorApi() {
+function getWindowCapacitor() {
   if (typeof window === 'undefined') return null;
   const api = window.Capacitor;
   return api && typeof api === 'object' ? api : null;
 }
 
-/** true только в нативной сборке Capacitor на Android. */
+/**
+ * Синхронная подсказка для интерфейса (стили кнопок, тексты).
+ * НЕ используется как «разрешение» на вызов — вызовы всегда идут через loadNative().
+ */
 export function isSystemAlarmSupported() {
-  const api = getCapacitorApi();
-  if (!api || typeof api.isNativePlatform !== 'function') return false;
+  const api = getWindowCapacitor();
 
   try {
-    if (!api.isNativePlatform()) return false;
-    if (typeof api.getPlatform === 'function') return api.getPlatform() === 'android';
-    return true;
+    if (api && typeof api.isNativePlatform === 'function') {
+      if (!api.isNativePlatform()) return false;
+      return typeof api.getPlatform !== 'function' || api.getPlatform() === 'android';
+    }
   } catch (error) {
     return false;
   }
+
+  // native-bridge Capacitor может быть доступен до загрузки @capacitor/core
+  return typeof window !== 'undefined' && Boolean(window.androidBridge);
 }
 
-/** Ленивая загрузка плагина: в браузере и тестах не выполняется вовсе. */
-async function getSystemAlarmPlugin() {
-  if (!isSystemAlarmSupported()) return null;
-
-  if (!pluginPromise) {
-    pluginPromise = import('@capacitor/core')
-      .then((core) => core.registerPlugin(PLUGIN_NAME))
-      .catch((error) => {
-        console.warn('[system-alarm] Не удалось загрузить плагин SystemAlarm:', error);
-        return null;
-      });
+/** Ждём загрузку ядра и только затем решаем, нативный ли это Android. */
+async function loadNative() {
+  if (!nativePromise) {
+    nativePromise = import('@capacitor/core')
+      .then((core) => ({ core }))
+      .catch((error) => ({
+        error: `Не удалось загрузить @capacitor/core: ${error?.message || String(error)}`,
+      }));
   }
 
-  return pluginPromise;
+  const loaded = await nativePromise;
+  if (loaded.error) return { error: loaded.error };
+
+  const { Capacitor, registerPlugin } = loaded.core ?? {};
+
+  if (!Capacitor || typeof Capacitor.isNativePlatform !== 'function') {
+    return { error: 'Capacitor недоступен в этой сборке' };
+  }
+
+  let native = false;
+  try {
+    native = Boolean(Capacitor.isNativePlatform());
+  } catch (error) {
+    return { error: error?.message || String(error) };
+  }
+
+  if (!native) return { error: WEB_REASON };
+
+  if (typeof Capacitor.getPlatform === 'function' && Capacitor.getPlatform() !== 'android') {
+    return { error: `Платформа ${Capacitor.getPlatform()}, поддерживается только Android` };
+  }
+
+  if (typeof registerPlugin !== 'function') {
+    return { error: 'registerPlugin недоступен в @capacitor/core' };
+  }
+
+  return { plugin: registerPlugin(PLUGIN_NAME) };
+}
+
+function errorReason(error) {
+  if (!error) return 'неизвестная ошибка';
+  return error.message || String(error);
 }
 
 /** «HH:MM» → { hour, minute } или null. */
@@ -84,95 +121,99 @@ export function toCalendarWeekdays(days) {
   return result.sort((first, second) => first - second);
 }
 
-/**
- * Ставит будильник в системных «Часах».
- * @returns {Promise<{ ok: boolean, reason: 'native'|'web'|'invalid-time'|'plugin'|'error', message?: string }>}
- */
-export async function setSystemAlarm({ time, label = '', days = [], skipUi = true } = {}) {
-  if (!isSystemAlarmSupported()) return { ...WEB_UNSUPPORTED };
-
-  const parsed = parseAlarmTime(time);
-  if (!parsed) return { ok: false, reason: 'invalid-time' };
-
-  const plugin = await getSystemAlarmPlugin();
-  if (!plugin) return { ok: false, reason: 'plugin' };
+/** Диагностика: подтверждает, что Java-плагин реально зарегистрирован. */
+export async function pingSystemAlarm() {
+  const native = await loadNative();
+  if (native.error) return { ok: false, reason: native.error };
 
   try {
-    const result = await plugin.setAlarm({
+    const result = await native.plugin.ping();
+    const sdk = result?.sdk ?? null;
+    return { ok: true, reason: `Плагин SystemAlarm доступен (SDK ${sdk ?? '?'})`, sdk };
+  } catch (error) {
+    return { ok: false, reason: errorReason(error) };
+  }
+}
+
+/**
+ * Ставит будильник в системных «Часах».
+ * @returns {Promise<{ ok: boolean, reason: string }>}
+ */
+export async function setSystemAlarm({ time, label = '', days = [], skipUi = false } = {}) {
+  const parsed = parseAlarmTime(time);
+  if (!parsed) {
+    return { ok: false, reason: `Некорректное время будильника: «${time ?? ''}»` };
+  }
+
+  const native = await loadNative();
+  if (native.error) return { ok: false, reason: native.error };
+
+  try {
+    const result = await native.plugin.setAlarm({
       hour: parsed.hour,
       minutes: parsed.minute,
       message: normalizeLabel(label, 'Будильник Aero'),
       days: toCalendarWeekdays(days),
       vibrate: true,
-      skipUi: skipUi !== false,
+      skipUi: skipUi === true,
     });
 
-    if (result && result.ok === false) return { ok: false, reason: 'error' };
+    if (result && result.ok === false) return { ok: false, reason: 'Плагин SystemAlarm вернул ok: false' };
     return { ok: true, reason: 'native' };
   } catch (error) {
-    console.warn('[system-alarm] setAlarm не сработал:', error);
-    return { ok: false, reason: 'error', message: String(error?.message ?? '') };
+    return { ok: false, reason: errorReason(error) };
   }
 }
 
 /**
  * Запускает таймер в системных «Часах».
- * @returns {Promise<{ ok: boolean, reason: 'native'|'web'|'invalid'|'plugin'|'error', message?: string }>}
+ * @returns {Promise<{ ok: boolean, reason: string }>}
  */
-export async function setSystemTimer({ seconds, label = '', skipUi = true } = {}) {
-  if (!isSystemAlarmSupported()) return { ...WEB_UNSUPPORTED };
-
+export async function setSystemTimer({ seconds, label = '', skipUi = false } = {}) {
   const total = Math.round(Number(seconds));
   if (!Number.isFinite(total) || total < 1 || total > MAX_TIMER_SECONDS) {
-    return { ok: false, reason: 'invalid' };
+    return { ok: false, reason: `Некорректная длительность таймера: ${seconds} сек` };
   }
 
-  const plugin = await getSystemAlarmPlugin();
-  if (!plugin) return { ok: false, reason: 'plugin' };
+  const native = await loadNative();
+  if (native.error) return { ok: false, reason: native.error };
 
   try {
-    const result = await plugin.setTimer({
+    const result = await native.plugin.setTimer({
       seconds: total,
       message: normalizeLabel(label, 'Таймер Aero'),
-      skipUi: skipUi !== false,
+      skipUi: skipUi === true,
     });
 
-    if (result && result.ok === false) return { ok: false, reason: 'error' };
+    if (result && result.ok === false) return { ok: false, reason: 'Плагин SystemAlarm вернул ok: false' };
     return { ok: true, reason: 'native' };
   } catch (error) {
-    console.warn('[system-alarm] setTimer не сработал:', error);
-    return { ok: false, reason: 'error', message: String(error?.message ?? '') };
+    return { ok: false, reason: errorReason(error) };
   }
 }
 
 /** Открывает системный список будильников. */
 export async function openSystemAlarms() {
-  if (!isSystemAlarmSupported()) return { ...WEB_UNSUPPORTED };
-
-  const plugin = await getSystemAlarmPlugin();
-  if (!plugin) return { ok: false, reason: 'plugin' };
+  const native = await loadNative();
+  if (native.error) return { ok: false, reason: native.error };
 
   try {
-    await plugin.showAlarms();
+    await native.plugin.showAlarms();
     return { ok: true, reason: 'native' };
   } catch (error) {
-    console.warn('[system-alarm] showAlarms не сработал:', error);
-    return { ok: false, reason: 'error', message: String(error?.message ?? '') };
+    return { ok: false, reason: errorReason(error) };
   }
 }
 
 /** Открывает системный список таймеров (плагин сам откатится к будильникам). */
 export async function openSystemTimers() {
-  if (!isSystemAlarmSupported()) return { ...WEB_UNSUPPORTED };
-
-  const plugin = await getSystemAlarmPlugin();
-  if (!plugin) return { ok: false, reason: 'plugin' };
+  const native = await loadNative();
+  if (native.error) return { ok: false, reason: native.error };
 
   try {
-    await plugin.showTimers();
+    await native.plugin.showTimers();
     return { ok: true, reason: 'native' };
   } catch (error) {
-    console.warn('[system-alarm] showTimers не сработал:', error);
-    return { ok: false, reason: 'error', message: String(error?.message ?? '') };
+    return { ok: false, reason: errorReason(error) };
   }
 }

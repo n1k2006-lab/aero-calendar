@@ -419,7 +419,7 @@ check('в промпте правило про лимит 86400', timerPrompt.in
 // Настройки системных «Часов»: дефолты, сохранение и миграция
 state.resetState();
 check('useSystemClock по умолчанию включён', state.getState().useSystemClock === true, String(state.getState().useSystemClock));
-check('systemClockSkipUi по умолчанию включён', state.getState().systemClockSkipUi === true, String(state.getState().systemClockSkipUi));
+check('systemClockSkipUi по умолчанию выключен', state.getState().systemClockSkipUi === false, String(state.getState().systemClockSkipUi));
 
 state.setClockSettings({ useSystemClock: false, systemClockSkipUi: false });
 check(
@@ -446,7 +446,7 @@ check(
 storage.set('aero_calendar_v1', JSON.stringify({ events: [], alarms: [] }));
 const migrated = await import('../src/js/state.js?reload=clock-migration');
 check('миграция: useSystemClock = true', migrated.getState().useSystemClock === true, String(migrated.getState().useSystemClock));
-check('миграция: systemClockSkipUi = true', migrated.getState().systemClockSkipUi === true, String(migrated.getState().systemClockSkipUi));
+check('миграция: systemClockSkipUi = false', migrated.getState().systemClockSkipUi === false, String(migrated.getState().systemClockSkipUi));
 
 state.resetState();
 

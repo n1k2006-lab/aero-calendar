@@ -2803,6 +2803,65 @@ body.has-voice {
   transform: none;
 }
 
+/* Статус-баннер операций с системными «Часами» */
+.alarm-status {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 12px;
+  padding: 10px 14px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0.08));
+  border-top: 1px solid rgba(255, 255, 255, 0.5);
+  border-left: 1px solid rgba(255, 255, 255, 0.2);
+  border-right: 1px solid rgba(255, 255, 255, 0.2);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.35);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  font-size: 0.82rem;
+  color: var(--aero-text);
+  animation: aeroFadeUp 220ms ease both;
+}
+
+.alarm-status.is-error {
+  border-top-color: rgba(255, 180, 171, 0.6);
+  background: linear-gradient(180deg, rgba(255, 120, 110, 0.28), rgba(255, 120, 110, 0.12));
+}
+
+.alarm-status__dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--aero-accent);
+  box-shadow: 0 0 10px rgba(159, 226, 255, 0.8);
+  animation: alarmStatusPulse 1.4s ease-in-out infinite;
+}
+
+.alarm-status.is-error .alarm-status__dot {
+  background: #ff9a8f;
+  box-shadow: 0 0 10px rgba(255, 154, 143, 0.8);
+}
+
+.alarm-status__text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  line-height: 1.4;
+}
+
+@keyframes alarmStatusPulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.55;
+    transform: scale(0.82);
+  }
+}
+
 /* Активные таймеры */
 .timer-block {
   margin-top: 16px;

@@ -36,6 +36,13 @@
         <intent>
             <action android:name="android.intent.action.SHOW_TIMERS" />
         </intent>
+        <!-- Пакеты системных Часов: на Android 11+ без них не виден лаунчер -->
+        <package android:name="com.hihonor.deskclock" />
+        <package android:name="com.huawei.deskclock" />
+        <package android:name="com.google.android.deskclock" />
+        <package android:name="com.android.deskclock" />
+        <package android:name="com.sec.android.app.clockpackage" />
+        <package android:name="com.miui.clock" />
     </queries>
 
     <application

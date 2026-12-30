@@ -17,9 +17,11 @@ import {
 } from './state.js';
 import { closeModal, openModal } from './modal.js';
 import {
+  SYSTEM_ALARM_WEB_REASON,
   isSystemAlarmSupported,
   openSystemAlarms,
   openSystemTimers,
+  pingSystemAlarm,
   setSystemAlarm,
   setSystemTimer,
 } from './system-alarm.js';
@@ -156,6 +158,10 @@ let timerTickerId = 0;
 let clockHintEl = null;
 let clockHintTimer = 0;
 
+/** Заметный статус-баннер вверху вкладки «Будильники» (ход операции и текст ошибки). */
+let alarmStatus = null;
+let alarmStatusTimer = 0;
+
 /* ===== Инициализация и список ===== */
 
 export function initAlarms() {
@@ -174,6 +180,14 @@ export function initAlarms() {
   render();
   startAlarmEngine();
   syncNativeAlarms(getState().alarms, collectReminders());
+
+  // Диагностика: сразу видно в logcat, зарегистрирован ли Java-плагин SystemAlarm
+  if (isSystemAlarmSupported()) {
+    void pingSystemAlarm().then((result) => {
+      if (result.ok) console.info('[alarms]', result.reason);
+      else console.warn('[alarms] Плагин «Часы» недоступен:', result.reason);
+    });
+  }
 }
 
 /** Debounce ~300 мс: правки будильников пачкой не плодят дубли уведомлений. */
@@ -200,18 +214,23 @@ function bindRootEvents() {
       return;
     }
     if (name === 'timer') {
+      event.stopPropagation();
+      showAlarmStatus('Открываю таймер…');
       openTimerModal();
       return;
     }
     if (name === 'clock') {
+      event.stopPropagation();
       void handleSystemAlarmsOpen();
       return;
     }
     if (name === 'timers') {
+      event.stopPropagation();
       void handleSystemTimersOpen();
       return;
     }
     if (name === 'timer-cancel' && id) {
+      event.stopPropagation();
       cancelTimer(id);
       return;
     }
@@ -220,7 +239,10 @@ function bindRootEvents() {
     if (name === 'edit') openAlarmModal(id);
     if (name === 'toggle') toggleAlarm(id);
     if (name === 'delete') deleteAlarm(id);
-    if (name === 'system') void handleAlarmToClock(id);
+    if (name === 'system') {
+      event.stopPropagation();
+      void handleAlarmToClock(id);
+    }
   });
 }
 
@@ -242,6 +264,7 @@ function render() {
   const clockAvailable = isSystemAlarmSupported();
 
   root.innerHTML = `
+    ${renderAlarmStatus()}
     <div class="alarm-toolbar">
       <div class="alarm-toolbar__meta">
         <span class="aero-badge aero-badge--soft">${alarms.length
@@ -371,20 +394,25 @@ function armTimeout(callback, ms) {
 export async function startTimer({ seconds, label = 'Таймер', skipUi } = {}) {
   const total = Math.round(Number(seconds));
   if (!Number.isFinite(total) || total < 1 || total > MAX_TIMER_SECONDS) {
-    return { ok: false, reason: 'invalid' };
+    return { ok: false, reason: 'Длительность таймера должна быть от 1 до 86400 секунд' };
   }
 
   const state = getState();
   const title = String(label ?? '').trim().slice(0, 80) || 'Таймер';
-  const quiet = skipUi === undefined ? state.systemClockSkipUi !== false : skipUi !== false;
+  const quiet = skipUi === undefined ? state.systemClockSkipUi === true : skipUi === true;
 
-  if (isSystemAlarmSupported() && state.useSystemClock !== false) {
+  // Не блокируем запуск синхронной проверкой платформы: setSystemTimer сам
+  // дождётся @capacitor/core и вернёт точную причину, а при ошибке запустим
+  // локальный отсчёт, чтобы таймер точно работал.
+  if (state.useSystemClock !== false) {
     const result = await setSystemTimer({ seconds: total, label: title, skipUi: quiet });
     if (result.ok) {
       registerTimer({ seconds: total, label: title, engine: 'system' });
       return { ok: true, engine: 'system', seconds: total, label: title };
     }
-    console.warn('[alarms] Системный таймер недоступен, запускаю локальный:', result.reason);
+    if (result.reason !== SYSTEM_ALARM_WEB_REASON) {
+      console.warn('[alarms] Системный таймер недоступен, запускаю локальный:', result.reason);
+    }
   }
 
   registerTimer({ seconds: total, label: title, engine: 'local' });
@@ -514,13 +542,11 @@ async function pushAlarmToSystemClock(alarm, { skipUi } = {}) {
     time: alarm.time,
     label: alarm.label,
     days: alarm.days,
-    skipUi: skipUi === undefined ? state.systemClockSkipUi !== false : skipUi !== false,
+    skipUi: skipUi === undefined ? state.systemClockSkipUi === true : skipUi === true,
   });
 
   if (result.ok) {
     systemAlarmIds.add(alarm.id);
-  } else if (result.reason === 'error') {
-    showClockHint('Не удалось поставить будильник в «Часы». Откройте «Часы» и добавьте его вручную.');
   } else {
     console.warn('[alarms] Будильник не отправлен в системные «Часы»:', result.reason);
   }
@@ -584,37 +610,73 @@ function handleSystemClockChanges(state, meta = {}) {
 
 async function handleAlarmToClock(id) {
   const alarm = getState().alarms.find((item) => item.id === id);
-  if (!alarm) return;
-
-  if (!isSystemAlarmSupported()) {
-    showClockHint('Системные «Часы» доступны в Android-приложении Aero Calendar.');
+  if (!alarm) {
+    showAlarmStatus('Будильник не найден — обновите список', { error: true });
     return;
   }
 
+  // Кнопка обязана дать видимый отклик ещё до ответа нативного плагина
+  showAlarmStatus('Открываю Часы телефона…');
+
   const result = await pushAlarmToSystemClock(alarm);
-  showClockHint(result.ok
-    ? `Будильник ${alarm.time} отправлен в «Часы» телефона.`
-    : 'Не удалось отправить будильник в «Часы».');
+  if (result.ok) {
+    showAlarmStatus(`Будильник ${alarm.time} отправлен в «Часы» телефона`);
+    return;
+  }
+
+  showAlarmStatus(`Не удалось открыть «Часы»: ${result.reason}`, { error: true, hold: 9000 });
 }
 
 async function handleSystemAlarmsOpen() {
-  if (!isSystemAlarmSupported()) {
-    showClockHint('Системные «Часы» доступны в Android-приложении Aero Calendar.');
+  showAlarmStatus('Открываю Часы телефона…');
+
+  const result = await openSystemAlarms();
+  if (result.ok) {
+    showAlarmStatus('Системные «Часы» открыты', { hold: 3000 });
     return;
   }
 
-  const result = await openSystemAlarms();
-  if (!result.ok) showClockHint('Не удалось открыть «Часы» на этом устройстве.');
+  showAlarmStatus(`Не удалось открыть «Часы»: ${result.reason}`, { error: true, hold: 9000 });
 }
 
 async function handleSystemTimersOpen() {
-  if (!isSystemAlarmSupported()) {
-    showClockHint('Системные таймеры доступны в Android-приложении Aero Calendar.');
+  showAlarmStatus('Открываю таймеры в «Часах»…');
+
+  const result = await openSystemTimers();
+  if (result.ok) {
+    showAlarmStatus('Таймеры «Часов» открыты', { hold: 3000 });
     return;
   }
 
-  const result = await openSystemTimers();
-  if (!result.ok) showClockHint('Не удалось открыть таймеры в «Часах».');
+  showAlarmStatus(`Не удалось открыть таймеры: ${result.reason}`, { error: true, hold: 9000 });
+}
+
+/* ===== Статус-баннер вверху вкладки «Будильники» ===== */
+
+function renderAlarmStatus() {
+  if (!alarmStatus) return '';
+
+  return `
+    <div class="alarm-status${alarmStatus.error ? ' is-error' : ''}" role="status" aria-live="polite">
+      <span class="alarm-status__dot" aria-hidden="true"></span>
+      <span class="alarm-status__text">${escapeHtml(alarmStatus.text)}</span>
+    </div>`;
+}
+
+/**
+ * Показывает статус операции на 5 секунд. Вызывается на каждое нажатие
+ * «Часы телефона», «В Часы» и «+ Таймер», чтобы кнопка никогда не молчала.
+ */
+function showAlarmStatus(text, { error = false, hold = 5000 } = {}) {
+  alarmStatus = { text: String(text ?? ''), error };
+  window.clearTimeout(alarmStatusTimer);
+  alarmStatusTimer = window.setTimeout(() => {
+    alarmStatus = null;
+    render();
+  }, hold);
+
+  if (root) render();
+  else console.info('[alarms]', text);
 }
 
 /* ===== Подсказка с кнопкой «Открыть Часы» ===== */
@@ -999,6 +1061,8 @@ function openTimerModal() {
         }
 
         busy = true;
+        showAlarmStatus('Открываю таймер…');
+
         const result = await startTimer({
           seconds: total,
           label: labelInput.value.trim() || 'Таймер',
@@ -1006,14 +1070,16 @@ function openTimerModal() {
         busy = false;
 
         if (!result.ok) {
-          errorEl.textContent = 'Не удалось запустить таймер. Попробуйте ещё раз.';
+          const reason = result.reason || 'неизвестная ошибка';
+          errorEl.textContent = `Не удалось запустить таймер: ${reason}`;
+          showAlarmStatus(`Не удалось запустить таймер: ${reason}`, { error: true, hold: 9000 });
           return;
         }
 
         close();
-        showClockHint(result.engine === 'system'
-          ? `Таймер на ${formatTimerDuration(total)} отправлен в «Часы».`
-          : `Таймер на ${formatTimerDuration(total)} запущен.`, { hold: 5000 });
+        showAlarmStatus(result.engine === 'system'
+          ? `Таймер на ${formatTimerDuration(total)} отправлен в «Часы»`
+          : `Таймер на ${formatTimerDuration(total)} запущен в Aero Calendar`, { hold: 5000 });
       };
 
       form.addEventListener('submit', (event) => {

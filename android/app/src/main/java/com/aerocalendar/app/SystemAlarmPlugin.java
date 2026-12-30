@@ -1,8 +1,11 @@
 package com.aerocalendar.app;
 
-import android.content.ActivityNotFoundException;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
 import android.provider.AlarmClock;
+
+import androidx.appcompat.app.AppCompatActivity;
 
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
@@ -14,20 +17,40 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.ArrayList;
 
 /**
- * SystemAlarm — мост к системному приложению «Часы» Android.
+ * SystemAlarm — мост к системному приложению «Часы» Android (AlarmClock API).
  *
- * Будильники и таймеры ставятся через AlarmClock API: звонок и фон остаются
- * на совести системного приложения, а Aero Calendar только передаёт параметры.
+ * Важно: Capacitor вызывает @PluginMethod в фоновом потоке «CapacitorPlugins»
+ * (Bridge.taskHandler), поэтому любой startActivity() обязан выполняться через
+ * getActivity().runOnUiThread(...) с флагом FLAG_ACTIVITY_NEW_TASK. Иначе
+ * Android бросает AndroidRuntimeException, который Bridge не превращает в
+ * reject — JS-промис зависает и кнопка «отрабатывает в пустоту».
  */
 @CapacitorPlugin(name = "SystemAlarm")
 public class SystemAlarmPlugin extends Plugin {
 
-    private static final String ERROR_CLOCK_MISSING =
-        "Не удалось открыть системные «Часы»: приложение будильника не найдено на этом устройстве.";
     private static final String ERROR_NO_ACTIVITY =
         "Плагин «Часы» доступен только внутри приложения Aero Calendar.";
     private static final String DEFAULT_ALARM_MESSAGE = "Aero Calendar";
     private static final String DEFAULT_TIMER_MESSAGE = "Таймер Aero Calendar";
+
+    /** Популярные пакеты системных «Часов» для fallback на Android 11+. */
+    private static final String[] CLOCK_PACKAGES = {
+        "com.hihonor.deskclock",
+        "com.huawei.deskclock",
+        "com.google.android.deskclock",
+        "com.android.deskclock",
+        "com.sec.android.app.clockpackage",
+        "com.miui.clock",
+    };
+
+    /** Диагностика: подтверждает, что Java-плагин реально зарегистрирован. */
+    @PluginMethod
+    public void ping(PluginCall call) {
+        JSObject result = new JSObject();
+        result.put("ok", true);
+        result.put("sdk", Build.VERSION.SDK_INT);
+        call.resolve(result);
+    }
 
     /**
      * Ставит будильник в системных «Часах».
@@ -43,27 +66,43 @@ public class SystemAlarmPlugin extends Plugin {
             return;
         }
 
-        Intent intent = new Intent(AlarmClock.ACTION_SET_ALARM);
-        intent.putExtra(AlarmClock.EXTRA_HOUR, hour.intValue());
-        intent.putExtra(AlarmClock.EXTRA_MINUTES, minutes.intValue());
+        final int alarmHour = hour.intValue();
+        final int alarmMinutes = minutes.intValue();
+        final String message = call.getString("message");
+        final Boolean vibrate = call.getBoolean("vibrate", Boolean.TRUE);
+        final Boolean skipUi = call.getBoolean("skipUi", Boolean.FALSE);
+        final ArrayList<Integer> days = readCalendarDays(call.getArray("days"));
 
-        String message = call.getString("message");
-        intent.putExtra(
-            AlarmClock.EXTRA_MESSAGE,
-            message != null && !message.trim().isEmpty() ? message.trim() : DEFAULT_ALARM_MESSAGE
-        );
+        boolean posted = runOnUi(() -> {
+            Intent base = buildAlarmIntent(alarmHour, alarmMinutes, message, vibrate, skipUi);
 
-        Boolean vibrate = call.getBoolean("vibrate", Boolean.TRUE);
-        Boolean skipUi = call.getBoolean("skipUi", Boolean.TRUE);
-        intent.putExtra(AlarmClock.EXTRA_VIBRATE, vibrate != null && vibrate.booleanValue());
-        intent.putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi == null || skipUi.booleanValue());
+            try {
+                if (days.isEmpty()) {
+                    startNow(base);
+                    resolveOk(call);
+                    return;
+                }
 
-        ArrayList<Integer> days = readCalendarDays(call.getArray("days"));
-        if (!days.isEmpty()) {
-            intent.putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, days);
-        }
+                Intent withDays = new Intent(base);
+                withDays.putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, days);
+                try {
+                    startNow(withDays);
+                    resolveOk(call);
+                } catch (Exception daysError) {
+                    // Некоторые прошивки не понимают EXTRA_DAYS — ставим без повторения.
+                    try {
+                        startNow(base);
+                        resolveOk(call);
+                    } catch (Exception fallbackError) {
+                        call.reject(describe(fallbackError) + " · повтор без дней: " + describe(daysError));
+                    }
+                }
+            } catch (Exception error) {
+                call.reject(describe(error));
+            }
+        });
 
-        startClockIntent(call, intent);
+        if (!posted) call.reject(ERROR_NO_ACTIVITY);
     }
 
     /** Запускает таймер обратного отсчёта в системных «Часах». */
@@ -76,44 +115,157 @@ public class SystemAlarmPlugin extends Plugin {
             return;
         }
 
-        Intent intent = new Intent(AlarmClock.ACTION_SET_TIMER);
-        intent.putExtra(AlarmClock.EXTRA_LENGTH, seconds.intValue());
+        final int length = seconds.intValue();
+        final String message = call.getString("message");
+        final Boolean skipUi = call.getBoolean("skipUi", Boolean.FALSE);
 
-        String message = call.getString("message");
-        intent.putExtra(
-            AlarmClock.EXTRA_MESSAGE,
-            message != null && !message.trim().isEmpty() ? message.trim() : DEFAULT_TIMER_MESSAGE
-        );
+        boolean posted = runOnUi(() -> {
+            try {
+                startNow(buildTimerIntent(length, message, skipUi));
+                resolveOk(call);
+            } catch (Exception error) {
+                call.reject(describe(error));
+            }
+        });
 
-        Boolean skipUi = call.getBoolean("skipUi", Boolean.TRUE);
-        intent.putExtra(AlarmClock.EXTRA_SKIP_UI, skipUi == null || skipUi.booleanValue());
-
-        startClockIntent(call, intent);
+        if (!posted) call.reject(ERROR_NO_ACTIVITY);
     }
 
-    /** Открывает системный список будильников. */
+    /** Открывает системный список будильников (с fallback на пакеты «Часов»). */
     @PluginMethod
     public void showAlarms(PluginCall call) {
-        startClockIntent(call, new Intent(AlarmClock.ACTION_SHOW_ALARMS));
+        boolean posted = runOnUi(() -> {
+            try {
+                startNow(new Intent(AlarmClock.ACTION_SHOW_ALARMS));
+                resolveOk(call);
+            } catch (Exception error) {
+                try {
+                    if (openClockPackage()) {
+                        resolveOk(call);
+                        return;
+                    }
+                } catch (Exception fallbackError) {
+                    call.reject(describe(error) + " · fallback: " + describe(fallbackError));
+                    return;
+                }
+                call.reject(describe(error) + " · ни один пакет «Часов» не найден");
+            }
+        });
+
+        if (!posted) call.reject(ERROR_NO_ACTIVITY);
     }
 
     /**
      * Открывает системный список таймеров.
-     * Не все прошивки поддерживают ACTION_SHOW_TIMERS — тогда показываем будильники.
+     * SHOW_TIMERS → SHOW_ALARMS → запуск пакета «Часов» по известным именам.
      */
     @PluginMethod
     public void showTimers(PluginCall call) {
-        if (getActivity() == null) {
-            call.reject(ERROR_NO_ACTIVITY);
-            return;
+        boolean posted = runOnUi(() -> {
+            try {
+                startNow(new Intent(AlarmClock.ACTION_SHOW_TIMERS));
+                resolveOk(call);
+                return;
+            } catch (Exception timersError) {
+                try {
+                    startNow(new Intent(AlarmClock.ACTION_SHOW_ALARMS));
+                    resolveOk(call);
+                    return;
+                } catch (Exception alarmsError) {
+                    try {
+                        if (openClockPackage()) {
+                            resolveOk(call);
+                            return;
+                        }
+                    } catch (Exception fallbackError) {
+                        call.reject(describe(timersError) + " · fallback: " + describe(fallbackError));
+                        return;
+                    }
+                    call.reject(describe(timersError) + " · список будильников: " + describe(alarmsError));
+                }
+            }
+        });
+
+        if (!posted) call.reject(ERROR_NO_ACTIVITY);
+    }
+
+    /* ===== Вспомогательные методы ===== */
+
+    private Intent buildAlarmIntent(int hour, int minutes, String message, Boolean vibrate, Boolean skipUi) {
+        Intent intent = new Intent(AlarmClock.ACTION_SET_ALARM);
+        intent.putExtra(AlarmClock.EXTRA_HOUR, hour);
+        intent.putExtra(AlarmClock.EXTRA_MINUTES, minutes);
+        intent.putExtra(AlarmClock.EXTRA_MESSAGE, prepareMessage(message, DEFAULT_ALARM_MESSAGE));
+        intent.putExtra(AlarmClock.EXTRA_VIBRATE, vibrate == null || vibrate.booleanValue());
+
+        // EXTRA_SKIP_UI кладём только при явной тихой установке,
+        // иначе системные «Часы» откроют экран добавления будильника.
+        if (skipUi != null && skipUi.booleanValue()) {
+            intent.putExtra(AlarmClock.EXTRA_SKIP_UI, true);
         }
 
-        try {
-            getActivity().startActivity(new Intent(AlarmClock.ACTION_SHOW_TIMERS));
-            resolveOk(call);
-        } catch (ActivityNotFoundException | SecurityException error) {
-            startClockIntent(call, new Intent(AlarmClock.ACTION_SHOW_ALARMS));
+        return intent;
+    }
+
+    private Intent buildTimerIntent(int seconds, String message, Boolean skipUi) {
+        Intent intent = new Intent(AlarmClock.ACTION_SET_TIMER);
+        intent.putExtra(AlarmClock.EXTRA_LENGTH, seconds);
+        intent.putExtra(AlarmClock.EXTRA_MESSAGE, prepareMessage(message, DEFAULT_TIMER_MESSAGE));
+
+        if (skipUi != null && skipUi.booleanValue()) {
+            intent.putExtra(AlarmClock.EXTRA_SKIP_UI, true);
         }
+
+        return intent;
+    }
+
+    private String prepareMessage(String message, String fallback) {
+        if (message != null && !message.trim().isEmpty()) {
+            return message.trim();
+        }
+        return fallback;
+    }
+
+    /** Выполняет задачу в UI-потоке. false — активности нет (плагин не привязан). */
+    private boolean runOnUi(Runnable task) {
+        AppCompatActivity activity = getActivity();
+        if (activity == null) {
+            return false;
+        }
+        activity.runOnUiThread(task);
+        return true;
+    }
+
+    /** Запуск Intent строго из UI-потока и обязательно с FLAG_ACTIVITY_NEW_TASK. */
+    private void startNow(Intent intent) throws Exception {
+        AppCompatActivity activity = getActivity();
+        if (activity == null) {
+            throw new IllegalStateException(ERROR_NO_ACTIVITY);
+        }
+
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        activity.startActivity(intent);
+    }
+
+    /** Fallback: открыть лаунчер первого найденного пакета «Часов». */
+    private boolean openClockPackage() throws Exception {
+        AppCompatActivity activity = getActivity();
+        if (activity == null) {
+            throw new IllegalStateException(ERROR_NO_ACTIVITY);
+        }
+
+        PackageManager manager = getContext().getPackageManager();
+        for (String packageName : CLOCK_PACKAGES) {
+            Intent launch = manager.getLaunchIntentForPackage(packageName);
+            if (launch == null) {
+                continue;
+            }
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(launch);
+            return true;
+        }
+
+        return false;
     }
 
     /** Дни из JS (state.js: 1 = Пн … 7 = Вс) → java.util.Calendar (1 = Вс … 7 = Сб). */
@@ -133,23 +285,21 @@ public class SystemAlarmPlugin extends Plugin {
         return days;
     }
 
-    private void startClockIntent(PluginCall call, Intent intent) {
-        if (getActivity() == null) {
-            call.reject(ERROR_NO_ACTIVITY);
-            return;
-        }
-
-        try {
-            getActivity().startActivity(intent);
-            resolveOk(call);
-        } catch (ActivityNotFoundException | SecurityException error) {
-            call.reject(ERROR_CLOCK_MISSING, error);
-        }
-    }
-
     private void resolveOk(PluginCall call) {
         JSObject result = new JSObject();
         result.put("ok", true);
         call.resolve(result);
     }
+
+    /** Подробный текст ошибки: ClassName: message. */
+    private String describe(Exception error) {
+        if (error == null) {
+            return "неизвестная ошибка";
+        }
+
+        String message = error.getMessage();
+        String simpleName = error.getClass().getSimpleName();
+        return message == null || message.isEmpty() ? simpleName : simpleName + ": " + message;
+    }
 }
+
