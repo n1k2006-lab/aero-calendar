@@ -164,12 +164,20 @@ jobs:
 
           normalize_sha1() {
             tr -d '\r' | awk '
-              tolower($0) ~ /sha-?1/ && !found {
-                line = $0
-                sub(/^[^:]*:[ \t]*/, "", line)
-                gsub(/[ \t:]/, "", line)
-                print tolower(line)
+              {
+                lower = tolower($0)
+              }
+              !found && (lower ~ /sha1:/ || lower ~ /sha-1[ \t]+digest[ \t]*:/) {
                 found = 1
+                line = $0
+                # Отрезаем префикс целиком до «SHA-1 [digest]:» включительно.
+                # Жадный .* нужен для строк вида
+                # «V2 Signer: certificate SHA-1 digest: <hash>» (двоеточий несколько),
+                # а хеш keytool («SHA1: AF:1A:...») после этого чистится от двоеточий.
+                sub(/.*[sS][hH][aA]-?1([[:space:]]+[dD][iI][gG][eE][sS][tT])?[[:space:]]*:[[:space:]]*/, "", line)
+                gsub(/[[:space:]:]/, "", line)
+                hash = tolower(line)
+                if (hash ~ /^[0-9a-f]{40}$/) print hash
               }
             ' || true
           }
