@@ -48,6 +48,9 @@ export function getEffectiveSeason() {
 
 export const DAY_PHASES = ['dawn', 'day', 'dusk', 'night'];
 
+/** Значение data-day-phase, когда атмосфера времени суток выключена. */
+export const DAY_PHASE_OFF = 'off';
+
 /** Ключ кэша погоды: читаем sunrise/sunset напрямую, без цикла weather.js → seasons.js. */
 const WEATHER_CACHE_KEY = 'aero_weather_cache_v1';
 
@@ -155,6 +158,10 @@ export function getDayPhase() {
 /**
  * Пересчитывает фазу и пишет `data-day-phase` в <html>. Слой атмосферы живёт
  * в seasons.css и не ломает ни сезонные градиенты, ни canvas-осадки.
+ *
+ * Выключенный тумблер «Атмосфера времени суток» даёт явный `data-day-phase="off"`
+ * (а не отсутствие атрибута): seasons.css по нему гарантированно обнуляет
+ * оверлей и полностью скрывает звёзды.
  */
 export function applyDayPhase(now = new Date()) {
   if (typeof document === 'undefined' || !document.documentElement) return currentDayPhase;
@@ -162,9 +169,9 @@ export function applyDayPhase(now = new Date()) {
   const root = document.documentElement;
 
   if (!isDayPhaseEnabled()) {
-    if (root.dataset.dayPhase) delete root.dataset.dayPhase;
-    currentDayPhase = '';
-    return '';
+    if (root.dataset.dayPhase !== DAY_PHASE_OFF) root.dataset.dayPhase = DAY_PHASE_OFF;
+    currentDayPhase = DAY_PHASE_OFF;
+    return DAY_PHASE_OFF;
   }
 
   const sun = readSunTimes();
@@ -178,7 +185,8 @@ export function applyDayPhase(now = new Date()) {
 
 /**
  * Запуск атмосферы: сразу при старте, при обновлении погоды (aero:weather-updated),
- * при возврате из фона и по мягкому таймеру раз в 5 минут.
+ * при возврате из фона, по мягкому таймеру раз в 5 минут и — главное —
+ * мгновенно при переключении тумблера «Атмосфера времени суток» в Настройках.
  */
 export function initDayPhase() {
   if (typeof document === 'undefined' || typeof window === 'undefined') return () => {};
@@ -198,10 +206,12 @@ export function initDayPhase() {
   window.clearInterval(dayPhaseTimer);
   dayPhaseTimer = window.setInterval(refresh, DAY_PHASE_INTERVAL);
 
-  // Настройка «Атмосфера времени суток» переключается в настройках
+  // Настройка «Атмосфера времени суток» переключается в настройках: реагируем
+  // на subscribe() сразу, не дожидаясь пятиминутного таймера и перезагрузки.
   subscribe(() => {
     const enabled = isDayPhaseEnabled();
     if (enabled === lastDayPhaseEnabled) return;
+
     lastDayPhaseEnabled = enabled;
     applyDayPhase();
   });

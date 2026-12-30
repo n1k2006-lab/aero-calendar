@@ -6,8 +6,10 @@
  *  - миграцию настроек liveGlassEnabled / hapticsEnabled / dayPhaseEnabled и
  *    экшен setVisualSettings() в state.js;
  *  - безопасность triggerHaptic() и initGyroGlass()/stopGyroGlass() в Node;
+ *  - мгновенную реакцию тумблера «Атмосфера времени суток» (dataset.dayPhase);
  *  - наличие AeroHapticsPlugin.java и его регистрацию в MainActivity.java;
- *  - CSS-контракт: фазы суток, звёзды, живое стекло, переход вкладок.
+ *  - CSS-контракт: статичные блики + GPU-смещения, фазы суток, звёзды,
+ *    отсутствие backdrop-filter в плитках новостей, переход вкладок.
  *
  * Запуск: npm run test:visual (node scripts/visual-smoke-test.mjs)
  */
@@ -305,6 +307,7 @@ const indexHtml = readText('index.html');
 const weatherSource = readText('src/js/weather.js');
 const stateSource = readText('src/js/state.js');
 const mainSource = readText('src/js/main.js');
+const newsUiSource = readText('src/js/news-ui.js');
 
 check('seasons.css: фаза dawn', seasonsCss.includes("html[data-day-phase='dawn']"));
 check('seasons.css: фаза day', seasonsCss.includes("html[data-day-phase='day']"));
@@ -312,7 +315,25 @@ check('seasons.css: фаза dusk', seasonsCss.includes("html[data-day-phase='du
 check('seasons.css: фаза night', seasonsCss.includes("html[data-day-phase='night']"));
 check(
   'seasons.css: ночное небо rgba(4, 10, 22, 0.42) поверх сезона',
-  seasonsCss.includes('rgba(4, 10, 22, calc(0.42 * var(--aero-phase-night)))'),
+  seasonsCss.includes('rgba(4, 10, 22, 0.42)'),
+);
+check(
+  'seasons.css: без @property-анимаций фона (иначе мерцание в WebView)',
+  !/@property\s+--/.test(seasonsCss),
+);
+check(
+  'seasons.css: выключенная атмосфера → нулевой оверлей',
+  /html\[data-day-phase='off'\] \.seasons-backdrop::before,[\s\S]{0,200}opacity: 0/.test(seasonsCss),
+  seasonsCss.match(/html\[data-day-phase='off'\][^\n]*/)?.[0] ?? 'правило не найдено',
+);
+check(
+  'seasons.css: выключенная атмосфера → звёзды скрыты',
+  /\.day-phase-stars\s*\{[^}]*opacity: 0[^}]*visibility: hidden/.test(seasonsCss),
+);
+check(
+  'seasons.css: плавный переход opacity 0.45s на оверлее и звёздах',
+  (seasonsCss.match(/transition: opacity 0\.45s ease/g) || []).length >= 2,
+  String((seasonsCss.match(/transition: opacity 0\.45s ease/g) || []).length),
 );
 check(
   'seasons.css: звёзды собраны из radial-gradient',
@@ -327,21 +348,37 @@ check(
     .test(seasonsCss),
 );
 check(
-  'aero.css: переменные живого стекла',
-  ['--glass-tilt-x', '--glass-tilt-y', '--glass-glare-x', '--glass-glare-y', '--glass-angle']
-    .every((name) => aeroCss.includes(name)),
+  'aero.css: живое стекло — только GPU-смещения --glass-shift-x/y',
+  aeroCss.includes('--glass-shift-x: 0px') && aeroCss.includes('--glass-shift-y: 0px'),
 );
 check(
-  'aero.css: блик панелей на var(--glass-glare-x)',
-  /\.aero-panel::before,[\s\S]{0,420}var\(--glass-glare-x\)/.test(aeroCss),
+  'aero.css: блики панелей статичны (нет динамических градиентов в :root)',
+  !aeroCss.includes('var(--glass-glare-x)') && !aeroCss.includes('var(--glass-angle)'),
 );
 check(
-  'aero.css: диагональная грань по var(--glass-angle)',
-  /\.aero-panel::after,[\s\S]{0,420}var\(--glass-angle\)/.test(aeroCss),
+  'aero.css: блик сферы дока двигается через translate3d',
+  /\.dock__orb-glass::after[\s\S]{0,700}translate3d\(var\(--glass-shift-x, 0px\), var\(--glass-shift-y, 0px\), 0\)/
+    .test(aeroCss),
 );
 check(
-  'aero.css: живой блик сферы дока',
-  /\.dock__orb-glass::after[\s\S]{0,320}var\(--glass-glare-x\)/.test(aeroCss),
+  'aero.css: .news-card__scrim без backdrop-filter',
+  !/\.news-card__scrim\s*\{[^}]*backdrop-filter/.test(aeroCss),
+);
+check(
+  'aero.css: фиксированный радиус плитки 22px',
+  /\.news-card--immersive\s*\{[^}]*border-radius: 22px/.test(aeroCss),
+);
+check(
+  'aero.css: will-change только у центральной плитки',
+  /\.news-card--immersive\.is-centered\s*\{[^}]*will-change: transform, opacity/.test(aeroCss),
+);
+check(
+  'aero.css: фото новостей приглушено filter: brightness(0.78)',
+  aeroCss.includes('filter: brightness(0.78) contrast(1.06) saturate(0.95)'),
+);
+check(
+  'news-ui.js: error-слушатель картинок в фазе захвата',
+  newsUiSource.includes("addEventListener('error', handleImageError, true)"),
 );
 check('layout.css: класс .view--entering', layoutCss.includes('.view.is-active.view--entering'));
 check(
@@ -376,7 +413,127 @@ check(
   mainSource.includes('initGyroGlass()') && mainSource.includes("triggerHaptic(button.classList.contains('dock__orb') ? 'medium' : 'light')"),
 );
 check('main.js: класс view--entering', mainSource.includes("classList.add('view--entering')"));
+check(
+  'main.js: .view--entering только при реальной смене вкладки',
+  mainSource.indexOf("classList.add('view--entering')") > mainSource.indexOf('if (prevView === target) return;'),
+);
 check('main.js: тяжёлый отклик старта диктовки', mainSource.includes("triggerHaptic('heavy')"));
+
+/* ===== Тест 6.1: тумблер «Атмосфера времени суток» ===== */
+
+console.log('\nТест 6.1 — мгновенная реакция тумблера «Атмосфера времени суток»');
+
+// Минимальная DOM-заглушка: нужны только <html>.dataset, <html>.style и события
+const phaseStyle = {};
+const fakeRoot = {
+  dataset: {},
+  style: {
+    setProperty(name, value) {
+      phaseStyle[name] = String(value);
+    },
+  },
+};
+globalThis.document.documentElement = fakeRoot;
+globalThis.window.addEventListener = () => {};
+globalThis.window.removeEventListener = () => {};
+
+// Мягкий таймер фазы — 5 минут: подменяем, иначе Node не завершит процесс
+const realSetInterval = globalThis.setInterval;
+const realClearInterval = globalThis.clearInterval;
+let phaseIntervalCalls = 0;
+globalThis.setInterval = () => {
+  phaseIntervalCalls += 1;
+  return 1;
+};
+globalThis.clearInterval = () => {};
+
+storage.delete('aero_weather_cache_v1');
+state.setVisualSettings({ dayPhaseEnabled: true });
+seasons.initDayPhase();
+
+check(
+  'включено: data-day-phase равен вычисленной фазе',
+  fakeRoot.dataset.dayPhase === seasons.computeDayPhase()
+    && seasons.DAY_PHASES.includes(fakeRoot.dataset.dayPhase),
+  String(fakeRoot.dataset.dayPhase),
+);
+check(
+  'включено: фаза записана в <html> без перезагрузки',
+  seasons.getDayPhase() === fakeRoot.dataset.dayPhase,
+  String(seasons.getDayPhase()),
+);
+check('мягкий таймер фазы поставлен один раз', phaseIntervalCalls === 1, String(phaseIntervalCalls));
+
+state.setVisualSettings({ dayPhaseEnabled: false });
+check(
+  'выключено: data-day-phase мгновенно становится off',
+  fakeRoot.dataset.dayPhase === 'off',
+  String(fakeRoot.dataset.dayPhase),
+);
+check('выключено: getDayPhase() = off', seasons.getDayPhase() === seasons.DAY_PHASE_OFF);
+
+state.setVisualSettings({ dayPhaseEnabled: true });
+check(
+  'включено снова: мгновенно возвращается вычисленная фаза',
+  fakeRoot.dataset.dayPhase === seasons.computeDayPhase() && fakeRoot.dataset.dayPhase !== 'off',
+  String(fakeRoot.dataset.dayPhase),
+);
+check(
+  'ночная фаза доступна как значение data-day-phase',
+  ['dawn', 'day', 'dusk', 'night'].includes(fakeRoot.dataset.dayPhase),
+  String(fakeRoot.dataset.dayPhase),
+);
+
+globalThis.setInterval = realSetInterval;
+globalThis.clearInterval = realClearInterval;
+
+/* ===== Тест 6.2: «живое стекло» на GPU-смещениях ===== */
+
+console.log('\nТест 6.2 — живое стекло: --glass-shift-x/y без перерисовки градиентов');
+
+check('initGyroGlass с DOM → true', gyro.initGyroGlass() === true);
+
+const glassAfterInit = gyro.getGlassDebugState();
+check(
+  'старт: смещения нулевые и в диапазоне −10..10px',
+  glassAfterInit.shiftX === 0 && glassAfterInit.shiftY === 0,
+  JSON.stringify({ x: glassAfterInit.shiftX, y: glassAfterInit.shiftY }),
+);
+
+const writesBefore = glassAfterInit.writes;
+gyro.applyGlassVars(0.5, -0.5);
+check(
+  'applyGlassVars двигает блик через translate3d (px)',
+  phaseStyle['--glass-shift-x'] === '5px' && phaseStyle['--glass-shift-y'] === '-5px',
+  JSON.stringify({ x: phaseStyle['--glass-shift-x'], y: phaseStyle['--glass-shift-y'] }),
+);
+
+const writesAfterMove = gyro.getGlassDebugState().writes;
+gyro.applyGlassVars(0.5, -0.5);
+check(
+  'повторный кадр с тем же смещением не трогает DOM',
+  gyro.getGlassDebugState().writes === writesAfterMove && writesAfterMove === writesBefore + 1,
+  `${writesBefore} → ${writesAfterMove} → ${gyro.getGlassDebugState().writes}`,
+);
+
+gyro.applyGlassVars(42, -42);
+check(
+  'смещение жёстко ограничено −10..10px',
+  phaseStyle['--glass-shift-x'] === '10px' && phaseStyle['--glass-shift-y'] === '-10px',
+  JSON.stringify({ x: phaseStyle['--glass-shift-x'], y: phaseStyle['--glass-shift-y'] }),
+);
+
+check('stopGyroGlass с DOM → true', gyro.stopGyroGlass() === true);
+check(
+  'остановка возвращает смещения в 0px',
+  phaseStyle['--glass-shift-x'] === '0px' && phaseStyle['--glass-shift-y'] === '0px',
+  JSON.stringify({ x: phaseStyle['--glass-shift-x'], y: phaseStyle['--glass-shift-y'] }),
+);
+check(
+  'после остановки слушатели сняты',
+  gyro.getGlassDebugState().hasOrientationListeners === false
+    && gyro.getGlassDebugState().hasPointerListeners === false,
+);
 
 /* ===== Тест 7: нативный плагин AeroHaptics ===== */
 

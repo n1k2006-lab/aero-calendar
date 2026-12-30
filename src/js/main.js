@@ -201,9 +201,11 @@ function initDock() {
   const panels = Array.from(document.querySelectorAll('[data-view-panel]'));
   const buttons = Array.from(dock.querySelectorAll('[data-view]'));
   let currentView = '';
+  let enterTimer = 0;
 
   const setView = (view, { updateHash = true } = {}) => {
     const target = VIEWS.includes(view) ? view : 'calendar';
+    const prevView = currentView;
 
     panels.forEach((panel) => {
       const active = panel.dataset.viewPanel === target;
@@ -211,16 +213,6 @@ function initDock() {
       // Активная панель всегда видима, остальные убираем из потока и из a11y-дерева
       panel.hidden = !active;
     });
-
-    // Плавный вход активной вкладки: короткая GPU-анимация без лагов
-    const activePanel = panels.find((panel) => panel.dataset.viewPanel === target && !panel.hidden);
-    if (activePanel) {
-      activePanel.classList.remove('view--entering');
-      // Принудительный reflow перезапускает анимацию при повторном переключении
-      void activePanel.offsetWidth;
-      activePanel.classList.add('view--entering');
-      window.setTimeout(() => activePanel.classList.remove('view--entering'), 260);
-    }
 
     buttons.forEach((button) => {
       const active = button.dataset.view === target;
@@ -234,8 +226,26 @@ function initDock() {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${target}`);
     }
 
-    if (currentView === target) return;
+    // Обычные обновления state.js, hashchange и повторный клик по активной
+    // вкладке не должны перезапускать анимацию входа: .view--entering ставится
+    // только при реальной смене prevView !== nextView.
+    if (prevView === target) return;
+
     currentView = target;
+
+    // Плавный вход активной вкладки: короткая GPU-анимация без лагов
+    const activePanel = panels.find((panel) => panel.dataset.viewPanel === target && !panel.hidden);
+    if (activePanel) {
+      window.clearTimeout(enterTimer);
+      activePanel.classList.remove('view--entering');
+      // Принудительный reflow перезапускает анимацию при повторном переключении
+      void activePanel.offsetWidth;
+      activePanel.classList.add('view--entering');
+      enterTimer = window.setTimeout(() => {
+        activePanel.classList.remove('view--entering');
+        enterTimer = 0;
+      }, 260);
+    }
 
     // CSS знает активную вкладку: у ленты новостей свой отступ под док
     document.body.dataset.view = target;

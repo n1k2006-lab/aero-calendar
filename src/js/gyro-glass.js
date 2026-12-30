@@ -1,16 +1,26 @@
 /**
- * gyro-glass.js — «живое стекло»: мягкий сдвиг белого блика на панелях.
+ * gyro-glass.js — «живое стекло»: мягкий GPU-сдвиг статичного блика.
+ *
+ * ПОЧЕМУ ИМЕННО ТАК (Android WebView):
+ * раньше модуль писал в :root динамические --glass-glare-x / --glass-glare-y /
+ * --glass-angle, а те подставлялись внутрь background/linear-gradient у
+ * .aero-panel и .glass-card, у которых есть backdrop-filter. В Android WebView
+ * изменение координат градиента в переменной на каждый кадр заставляет браузер
+ * пересоздавать текстуры backdrop-filter — интерфейс начинает моргать.
+ * Теперь градиенты и границы статичны (aero.css), а «живость» даёт только
+ * transform: translate3d() у блика .dock__orb-glass::after: transform не
+ * инвалидирует backdrop-filter и целиком выполняется на GPU.
  *
  * Источники наклона:
  *  - deviceorientation (телефон/планшет): beta/gamma бережно сглаживаются через
  *    requestAnimationFrame и линейную интерполяцию, значения clamp в −1..1;
+ *    выбросы при переходе gamma через ±90° отбрасываются, мелкие наклоны
+ *    гасятся deadzone 0.02;
  *  - pointermove по окну (десктоп без гироскопа): тот же rAF-throttle;
- *  - если нет ни того, ни другого — статичные дефолтные углы из aero.css.
+ *  - в покое (дельта меньше 0.005) rAF останавливается — DOM не трогаем вовсе.
  *
  * Пишет в :root CSS-переменные:
- *   --glass-tilt-x, --glass-tilt-y  (−1..1)
- *   --glass-glare-x, --glass-glare-y (%)
- *   --glass-angle (135deg ± 24deg)
+ *   --glass-shift-x, --glass-shift-y (px, диапазон −10px..10px)
  *
  * Уважает настройку state.liveGlassEnabled и prefers-reduced-motion: reduce,
  * на скрытой вкладке (visibilitychange) цикл полностью останавливается.
@@ -19,17 +29,20 @@
 
 import { getState, subscribe } from './state.js';
 
-/** Базовые значения блика: верхняя треть панели, чуть левее центра. */
-const GLARE_BASE_X = 30;
-const GLARE_BASE_Y = 15;
-const GLARE_AMPLITUDE_X = 26;
-const GLARE_AMPLITUDE_Y = 22;
-const ANGLE_BASE = 135;
-const ANGLE_AMPLITUDE = 24;
+/** Предел смещения блика в пикселях (диапазон −10px..10px). */
+const MAX_SHIFT = 10;
+/** Мёртвая зона: наклоны меньше 2% полностью игнорируются. */
+const DEADZONE = 0.02;
+/** Ниже этой дельты кадры больше не нужны — скрипт уходит в покой. */
+const SETTLE_EPSILON = 0.005;
 /** Скорость догоняния цели: 0..1 за кадр. 0.08 — мягко и без «желе». */
 const SMOOTHING = 0.08;
-/** Ниже этого порога кадры больше не нужны — экономим батарею. */
-const EPSILON = 0.0015;
+/** Комфортный хват телефона: beta ≈ 50° — центр наклона. */
+const BETA_BASE = 50;
+const BETA_RANGE = 50;
+const GAMMA_RANGE = 30;
+/** Скачок gamma больше 45° за кадр — выброс при переходе через ±90°. */
+const GAMMA_SPIKE = 45;
 /** Десктоп: наклон от указателя, доля половины окна. */
 const POINTER_RANGE = 0.5;
 
@@ -44,8 +57,16 @@ const glass = {
   targetY: 0,
   currentX: 0,
   currentY: 0,
+  /** Последние записанные смещения в px: повторно DOM не трогаем. */
+  lastShiftX: null,
+  lastShiftY: null,
+  /** Счётчик реальных записей в :root — диагностика «в покое DOM не трогаем». */
+  writes: 0,
+  lastGamma: NaN,
+  lastBeta: NaN,
   pointerBound: false,
   orientationBound: false,
+  visibilityBound: false,
 };
 
 function clampUnit(value) {
@@ -57,6 +78,23 @@ function clampUnit(value) {
 }
 
 const lerp = (from, to, ratio) => from + (to - from) * ratio;
+
+/** Deadzone: мелкий наклон даёт строгий 0, поэтому в покое rAF сразу встаёт. */
+function applyDeadzone(value) {
+  const clamped = clampUnit(value);
+  const magnitude = Math.abs(clamped);
+  if (magnitude <= DEADZONE) return 0;
+
+  const scaled = (magnitude - DEADZONE) / (1 - DEADZONE);
+  return clamped < 0 ? -scaled : scaled;
+}
+
+/** Наклон −1..1 → смещение блика в px (−10..10), без «−0px». */
+function toShiftPx(tilt) {
+  const px = clampUnit(tilt) * MAX_SHIFT;
+  const rounded = Math.round(px * 10) / 10;
+  return rounded === 0 ? 0 : rounded;
+}
 
 function hasDom() {
   return typeof document !== 'undefined' && Boolean(document.documentElement);
@@ -79,32 +117,46 @@ function prefersReducedMotion() {
   }
 }
 
-/** Пишет переменные в :root: блик двигается, но остаётся едва заметным. */
-export function applyGlassVars(tiltX = 0, tiltY = 0) {
+/**
+ * Записывает смещения блика в :root (px) — и только если они реально изменились.
+ * Это единственная точка записи CSS-переменных: в покое DOM не трогаем.
+ */
+function writeShifts(shiftX, shiftY) {
   if (!hasDom()) return false;
-
-  const x = clampUnit(tiltX);
-  const y = clampUnit(tiltY);
-  const glareX = Math.round((GLARE_BASE_X + x * GLARE_AMPLITUDE_X) * 10) / 10;
-  const glareY = Math.round((GLARE_BASE_Y + y * GLARE_AMPLITUDE_Y) * 10) / 10;
-  const angle = Math.round((ANGLE_BASE + x * ANGLE_AMPLITUDE) * 10) / 10;
+  if (glass.lastShiftX === shiftX && glass.lastShiftY === shiftY) return false;
 
   const style = document.documentElement.style;
-  style.setProperty('--glass-tilt-x', x.toFixed(3));
-  style.setProperty('--glass-tilt-y', y.toFixed(3));
-  style.setProperty('--glass-glare-x', `${glareX}%`);
-  style.setProperty('--glass-glare-y', `${glareY}%`);
-  style.setProperty('--glass-angle', `${angle}deg`);
+  if (!style || typeof style.setProperty !== 'function') return false;
+
+  glass.lastShiftX = shiftX;
+  glass.lastShiftY = shiftY;
+  glass.writes += 1;
+
+  style.setProperty('--glass-shift-x', `${shiftX}px`);
+  style.setProperty('--glass-shift-y', `${shiftY}px`);
 
   return true;
 }
 
-/** Мягко возвращает стекло к статичным дефолтным углам. */
+/**
+ * Публичное API для тестов и внешних модулей: наклон −1..1 → сдвиг блика в px.
+ * Никаких градиентов и границ здесь нет — только GPU-смещение.
+ */
+export function applyGlassVars(tiltX = 0, tiltY = 0) {
+  if (!hasDom()) return false;
+
+  writeShifts(toShiftPx(tiltX), toShiftPx(tiltY));
+  return true;
+}
+
+/** Мягко возвращает стекло в исходное положение и снимает слушатели цикла. */
 export function resetGlassVars() {
   glass.targetX = 0;
   glass.targetY = 0;
   glass.currentX = 0;
   glass.currentY = 0;
+  glass.lastGamma = NaN;
+  glass.lastBeta = NaN;
   cancelFrame();
   return applyGlassVars(0, 0);
 }
@@ -119,20 +171,29 @@ function cancelFrame() {
 
 function tick() {
   glass.rafId = 0;
-  if (!glass.started || glass.paused) return;
+  if (!glass.started || glass.paused || !glass.enabled) return;
+
+  const remainingX = Math.abs(glass.targetX - glass.currentX);
+  const remainingY = Math.abs(glass.targetY - glass.currentY);
+
+  // Покой: догоняем цель одним финальным кадром и полностью останавливаем rAF,
+  // чтобы при неподвижном телефоне скрипт вообще не трогал DOM.
+  if (remainingX < SETTLE_EPSILON && remainingY < SETTLE_EPSILON) {
+    glass.currentX = glass.targetX;
+    glass.currentY = glass.targetY;
+    applyGlassVars(glass.currentX, glass.currentY);
+    return;
+  }
 
   glass.currentX = lerp(glass.currentX, glass.targetX, SMOOTHING);
   glass.currentY = lerp(glass.currentY, glass.targetY, SMOOTHING);
   applyGlassVars(glass.currentX, glass.currentY);
 
-  const settled = Math.abs(glass.targetX - glass.currentX) < EPSILON
-    && Math.abs(glass.targetY - glass.currentY) < EPSILON;
-
-  if (!settled) requestUpdate();
+  requestUpdate();
 }
 
 function requestUpdate() {
-  if (!glass.started || glass.paused) return;
+  if (!glass.started || glass.paused || !glass.enabled) return;
 
   if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
     if (!glass.rafId) glass.rafId = window.requestAnimationFrame(tick);
@@ -145,26 +206,43 @@ function requestUpdate() {
   applyGlassVars(glass.currentX, glass.currentY);
 }
 
-/** Наклон телефона: beta — вперёд/назад, gamma — влево/вправо. */
+/**
+ * Наклон телефона: beta — вперёд/назад, gamma — влево/вправо.
+ * Выбросы датчика (переход gamma через ±90°) отбрасываются целиком, иначе блик
+ * дёргался бы на полэкрана при повороте телефона в руке.
+ */
 function onDeviceOrientation(event) {
-  if (glass.paused) return;
+  if (glass.paused || !glass.enabled) return;
 
   const beta = Number(event?.beta);
   const gamma = Number(event?.gamma);
   if (!Number.isFinite(beta) && !Number.isFinite(gamma)) return;
 
+  if (Number.isFinite(gamma)) {
+    const jump = Math.abs(gamma - glass.lastGamma);
+    glass.lastGamma = gamma;
+    if (Number.isFinite(jump) && jump > GAMMA_SPIKE) return;
+  }
+
+  if (Number.isFinite(beta)) {
+    // Скачок beta на 90°+ — тоже выброс датчика, а не наклон
+    const betaJump = Math.abs(beta - glass.lastBeta);
+    glass.lastBeta = beta;
+    if (Number.isFinite(betaJump) && betaJump > GAMMA_SPIKE * 2) return;
+  }
+
   glass.hasOrientation = true;
 
   // Комфортный хват телефона: beta ≈ 50°, дальше — плавный clamp в −1..1
-  glass.targetY = clampUnit((beta - 50) / 50);
-  glass.targetX = clampUnit(gamma / 30);
+  if (Number.isFinite(beta)) glass.targetY = applyDeadzone((beta - BETA_BASE) / BETA_RANGE);
+  if (Number.isFinite(gamma)) glass.targetX = applyDeadzone(gamma / GAMMA_RANGE);
 
   requestUpdate();
 }
 
 /** Десктопный фолбэк: блик следит за указателем мягко и без рывков. */
 function onPointerMove(event) {
-  if (glass.paused || glass.hasOrientation) return;
+  if (glass.paused || glass.hasOrientation || !glass.enabled) return;
   if (typeof window === 'undefined') return;
 
   const width = window.innerWidth || 1;
@@ -173,8 +251,8 @@ function onPointerMove(event) {
   const y = Number(event?.clientY);
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
 
-  glass.targetX = clampUnit(((x / width) - 0.5) * 2 * POINTER_RANGE);
-  glass.targetY = clampUnit(((y / height) - 0.5) * 2 * POINTER_RANGE);
+  glass.targetX = applyDeadzone(((x / width) - 0.5) * 2 * POINTER_RANGE);
+  glass.targetY = applyDeadzone(((y / height) - 0.5) * 2 * POINTER_RANGE);
 
   requestUpdate();
 }
@@ -239,26 +317,35 @@ export function initGyroGlass() {
     glass.enabled = enabled;
     if (enabled) {
       glass.reduced = prefersReducedMotion();
-      if (glass.reduced) return;
+      if (glass.reduced) {
+        resetGlassVars();
+        return;
+      }
       bindOrientation();
       bindPointer();
       requestUpdate();
       return;
     }
 
+    // Выключено: снимаем слушатели, гасим rAF и возвращаем блик строго в 0px
     unbindOrientation();
     unbindPointer();
     resetGlassVars();
   });
 
-  if (!glass.enabled || glass.reduced) return false;
+  // Пауза в фоне нужна независимо от тумблера: эффект могут включить позже
+  if (!glass.visibilityBound && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    glass.visibilityBound = true;
+  }
+
+  if (!glass.enabled || glass.reduced) {
+    resetGlassVars();
+    return false;
+  }
 
   bindOrientation();
   bindPointer();
-
-  if (typeof document.addEventListener === 'function') {
-    document.addEventListener('visibilitychange', onVisibilityChange);
-  }
 
   return true;
 }
@@ -274,7 +361,7 @@ export function stopGyroGlass() {
   return resetGlassVars();
 }
 
-/** Диагностика для тестов: включён ли эффект и есть ли гироскоп. */
+/** Диагностика для тестов: включён ли эффект, есть ли гироскоп и куда сдвинут блик. */
 export function getGlassDebugState() {
   return {
     started: glass.started,
@@ -284,6 +371,11 @@ export function getGlassDebugState() {
     hasOrientation: glass.hasOrientation,
     tiltX: glass.currentX,
     tiltY: glass.currentY,
+    shiftX: toShiftPx(glass.currentX),
+    shiftY: toShiftPx(glass.currentY),
+    writes: glass.writes,
+    hasOrientationListeners: glass.orientationBound,
+    hasPointerListeners: glass.pointerBound,
   };
 }
 

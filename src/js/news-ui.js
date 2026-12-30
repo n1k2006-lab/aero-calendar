@@ -195,7 +195,10 @@ function bindEvents() {
     button.addEventListener('click', () => setViewMode(button.dataset.newsMode));
   });
 
-  // Битые картинки плавно прячем: остаётся красивый градиент темы
+  // Битые картинки плавно прячем: остаётся красивый градиент темы.
+  // ВАЖНО: событие `error` у <img> в DOM не всплывает (bubbles: false), поэтому
+  // делегированный слушатель обязан быть в фазе захвата (capture = true),
+  // иначе .is-broken не поставится и битое фото останется висеть.
   refs.feed?.addEventListener('error', handleImageError, true);
 
   refs.feed?.addEventListener('click', (event) => {

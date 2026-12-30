@@ -135,76 +135,62 @@ body.weather-fog .weather-overlay--fog {
    ========================================================= */
 
 /*
- * Числовые переменные фаз: @property разрешает плавную анимацию чисел
- * (Chrome/WebView 85+). Без поддержки @property фазы просто сменятся
- * мгновенно — вёрстка и читаемость не ломаются.
+ * Фон фазы задаётся одной переменной --day-phase-overlay и меняется дискретно.
+ * Никаких @property-анимаций: в Android WebView анимированные числа внутри
+ * background поверх <canvas> заставляют композитор пересоздавать слои и
+ * вызывают мерцание всей страницы. Плавность даёт только transition: opacity
+ * на .seasons-backdrop::before и .day-phase-stars.
  */
-@property --aero-phase-dawn {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0;
-}
-
-@property --aero-phase-day {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0;
-}
-
-@property --aero-phase-dusk {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0;
-}
-
-@property --aero-phase-night {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0;
-}
-
-@property --aero-phase-stars {
-  syntax: '<number>';
-  inherits: true;
-  initial-value: 0;
-}
-
 html {
-  --aero-phase-dawn: 0;
-  --aero-phase-day: 0;
-  --aero-phase-dusk: 0;
-  --aero-phase-night: 0;
-  --aero-phase-stars: 0;
-  transition:
-    --aero-phase-dawn 900ms ease,
-    --aero-phase-day 900ms ease,
-    --aero-phase-dusk 900ms ease,
-    --aero-phase-night 900ms ease,
-    --aero-phase-stars 1200ms ease;
+  /* По умолчанию — ночное небо. Оно остаётся в background и при выключенной
+     атмосфере, поэтому тумблер плавно гасит и проявляет слой через opacity,
+     а не подменяет градиент рывком. */
+  --day-phase-overlay:
+    linear-gradient(180deg, rgba(4, 10, 22, 0.42) 0%, rgba(4, 10, 22, 0.36) 62%, rgba(2, 6, 14, 0.46) 100%);
 }
 
+/* Рассвет: нежное розово-персиковое свечение у горизонта сверху */
 html[data-day-phase='dawn'] {
-  --aero-phase-dawn: 1;
+  --day-phase-overlay:
+    linear-gradient(
+      180deg,
+      rgba(255, 168, 150, 0.34) 0%,
+      rgba(255, 205, 176, 0.2) 24%,
+      rgba(255, 226, 200, 0.07) 50%,
+      rgba(255, 236, 216, 0) 74%
+    ),
+    linear-gradient(180deg, rgba(4, 10, 22, 0.16) 0%, rgba(4, 10, 22, 0.08) 58%, rgba(2, 6, 14, 0.18) 100%);
 }
 
 /* День: чистое прозрачное стекло — только лёгкий свет сверху, без затемнения */
 html[data-day-phase='day'] {
-  --aero-phase-day: 1;
+  --day-phase-overlay:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.06) 0%, rgba(255, 255, 255, 0) 46%);
 }
 
+/* Закат: тёплый янтарно-медный градиент и мягкий контраст у нижней кромки */
 html[data-day-phase='dusk'] {
-  --aero-phase-dusk: 1;
+  --day-phase-overlay:
+    linear-gradient(
+      180deg,
+      rgba(255, 198, 122, 0.32) 0%,
+      rgba(255, 146, 86, 0.22) 30%,
+      rgba(146, 72, 40, 0.16) 72%,
+      rgba(58, 26, 16, 0.28) 100%
+    );
 }
 
+/* Ночь: глубокое ночное небо поверх сезона */
 html[data-day-phase='night'] {
-  --aero-phase-night: 1;
-  --aero-phase-stars: 1;
+  --day-phase-overlay:
+    linear-gradient(180deg, rgba(4, 10, 22, 0.42) 0%, rgba(4, 10, 22, 0.36) 62%, rgba(2, 6, 14, 0.46) 100%);
 }
 
 /*
  * Атмосферный слой: живёт внутри .seasons-backdrop (z-index: -3), поэтому
  * панели и карточки остаются над ним, а сезонные градиенты — под ним.
- * Интенсивность каждой фазы — множитель в rgba(), без скачков яркости.
+ * translateZ(0) + backface-visibility: hidden держат слой на отдельном
+ * композите: проявление идёт по opacity и не задевает canvas с осадками.
  */
 .seasons-backdrop::before {
   content: '';
@@ -212,36 +198,25 @@ html[data-day-phase='night'] {
   inset: 0;
   z-index: 1;
   pointer-events: none;
-  background:
-    /* Рассвет: нежное розово-персиковое свечение у горизонта сверху */
-    linear-gradient(
-      180deg,
-      rgba(255, 168, 150, calc(0.34 * var(--aero-phase-dawn))) 0%,
-      rgba(255, 205, 176, calc(0.2 * var(--aero-phase-dawn))) 24%,
-      rgba(255, 226, 200, calc(0.07 * var(--aero-phase-dawn))) 50%,
-      rgba(255, 236, 216, 0) 74%
-    ),
-    /* Закат: тёплый янтарно-медный градиент и мягкий контраст у нижней кромки */
-    linear-gradient(
-      180deg,
-      rgba(255, 198, 122, calc(0.32 * var(--aero-phase-dusk))) 0%,
-      rgba(255, 146, 86, calc(0.22 * var(--aero-phase-dusk))) 30%,
-      rgba(146, 72, 40, calc(0.16 * var(--aero-phase-dusk))) 72%,
-      rgba(58, 26, 16, calc(0.28 * var(--aero-phase-dusk))) 100%
-    ),
-    /* Ночь: глубокое ночное небо поверх сезона */
-    linear-gradient(
-      180deg,
-      rgba(4, 10, 22, calc(0.42 * var(--aero-phase-night))) 0%,
-      rgba(4, 10, 22, calc(0.36 * var(--aero-phase-night))) 62%,
-      rgba(2, 6, 14, calc(0.46 * var(--aero-phase-night))) 100%
-    ),
-    /* День: прозрачное дневное стекло, максимум — едва заметный свет */
-    linear-gradient(
-      180deg,
-      rgba(255, 255, 255, calc(0.06 * var(--aero-phase-day))) 0%,
-      rgba(255, 255, 255, 0) 46%
-    );
+  background: var(--day-phase-overlay, none);
+  opacity: 0;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  transition: opacity 0.45s ease;
+}
+
+/* Тумблер «Атмосфера времени суток» выключен: оверлея нет вообще */
+html[data-day-phase='off'] .seasons-backdrop::before,
+html:not([data-day-phase]) .seasons-backdrop::before {
+  opacity: 0;
+}
+
+/* Любая активная фаза плавно проявляет свет рассвета, дня, заката или ночи */
+html[data-day-phase='dawn'] .seasons-backdrop::before,
+html[data-day-phase='day'] .seasons-backdrop::before,
+html[data-day-phase='dusk'] .seasons-backdrop::before,
+html[data-day-phase='night'] .seasons-backdrop::before {
+  opacity: 1;
 }
 
 /* Тонкие мерцающие звёзды: чистый CSS, без canvas и картинок */
@@ -250,8 +225,18 @@ html[data-day-phase='night'] {
   inset: 0;
   z-index: 2;
   pointer-events: none;
-  opacity: calc(var(--aero-phase-stars) * 0.92);
-  transition: opacity 1200ms ease;
+  opacity: 0;
+  visibility: hidden;
+  transform: translateZ(0);
+  backface-visibility: hidden;
+  transition: opacity 0.45s ease, visibility 0s linear 0.45s;
+}
+
+/* Звёзды есть только ночью: при выключенной атмосфере их нет совсем */
+html[data-day-phase='night'] .day-phase-stars {
+  opacity: 0.92;
+  visibility: visible;
+  transition: opacity 0.45s ease;
 }
 
 .day-phase-stars::before {
@@ -279,7 +264,6 @@ html[data-day-phase='night'] {
     radial-gradient(1px 1px at 71% 52%, rgba(232, 244, 255, 0.46), transparent 100%);
   background-repeat: no-repeat;
   animation: aeroStarsTwinkle 12s ease-in-out infinite alternate;
-  will-change: opacity;
 }
 
 @keyframes aeroStarsTwinkle {
@@ -292,10 +276,7 @@ html[data-day-phase='night'] {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html {
-    transition: none;
-  }
-
+  .seasons-backdrop::before,
   .day-phase-stars {
     transition: none;
   }
@@ -303,6 +284,5 @@ html[data-day-phase='night'] {
   .day-phase-stars::before {
     animation: none;
     opacity: 0.85;
-    will-change: auto;
   }
 }

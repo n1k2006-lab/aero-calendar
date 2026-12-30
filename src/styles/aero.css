@@ -32,13 +32,12 @@
   --dock-height: 74px;
 
   /* ===== «Живое стекло» (Часть 2) =====
-     gyro-glass.js перезаписывает эти переменные наклонам гироскопа
-     или указателя; значения по умолчанию — статичный мягкий блик. */
-  --glass-tilt-x: 0;
-  --glass-tilt-y: 0;
-  --glass-glare-x: 30%;
-  --glass-glare-y: 15%;
-  --glass-angle: 135deg;
+     gyro-glass.js пишет ТОЛЬКО два смещения в пикселях. Блик двигается через
+     transform: translate3d(), а градиенты и границы остаются статичными:
+     в Android WebView перерисовка координат градиента в :root поверх
+     backdrop-filter пересоздаёт текстуры размытия и вызывает мерцание. */
+  --glass-shift-x: 0px;
+  --glass-shift-y: 0px;
 }
 
 /* ===== Сброс и база ===== */
@@ -161,8 +160,9 @@ svg {
 }
 
 /* Глянцевый блик в верхней трети панели.
-   Позицию мягкого белого пятна задаёт gyro-glass.js через --glass-glare-x/y:
-   блик «живёт» при наклоне телефона, но остаётся едва заметным. */
+   Позиция пятна статична намеренно: динамические координаты в CSS-переменных на
+   :root поверх backdrop-filter заставляли Android WebView пересоздавать текстуры
+   размытия и мигать. «Живость» осталась только у блика сферы дока (transform). */
 .aero-panel::before,
 .glass-card::before {
   content: '';
@@ -172,7 +172,7 @@ svg {
   border-radius: inherit;
   background:
     radial-gradient(
-      88% 118% at var(--glass-glare-x) var(--glass-glare-y),
+      88% 118% at 30% 15%,
       rgba(255, 255, 255, 0.36) 0%,
       rgba(255, 255, 255, 0.1) 32%,
       rgba(255, 255, 255, 0) 62%
@@ -180,9 +180,10 @@ svg {
     var(--aero-gloss);
   opacity: 0.8;
   pointer-events: none;
+  contain: paint;
 }
 
-/* Тонкая диагональная грань стекла: угол следует за наклоном (--glass-angle) */
+/* Тонкая диагональная грань стекла: угол фиксирован (135deg), без перерисовки */
 .aero-panel::after,
 .glass-card::after {
   content: '';
@@ -190,7 +191,7 @@ svg {
   inset: 0;
   border-radius: inherit;
   background: linear-gradient(
-    var(--glass-angle),
+    135deg,
     rgba(255, 255, 255, 0.15) 0%,
     rgba(255, 255, 255, 0.04) 26%,
     rgba(255, 255, 255, 0) 52%,
@@ -199,6 +200,7 @@ svg {
   );
   opacity: 0.45;
   pointer-events: none;
+  contain: paint;
 }
 
 .aero-panel > * {
@@ -3044,20 +3046,25 @@ body.has-voice {
   height: 24px;
 }
 
-/* Живой блик сферы: то же белое пятно, что и у панелей, но круглое */
+/* Живой блик сферы: градиент статичный, двигается только transform.
+   translate3d() не инвалидирует backdrop-filter родителя — в Android WebView
+   это единственный безопасный способ «живого стекла» без моргания. */
 .dock__orb-glass::after {
   content: '';
   position: absolute;
   inset: -18%;
   border-radius: 50%;
   background: radial-gradient(
-    44% 44% at var(--glass-glare-x) var(--glass-glare-y),
+    44% 44% at 30% 15%,
     rgba(255, 255, 255, 0.5) 0%,
     rgba(255, 255, 255, 0.12) 42%,
     rgba(255, 255, 255, 0) 72%
   );
   opacity: 0.55;
   pointer-events: none;
+  contain: paint;
+  will-change: transform;
+  transform: translate3d(var(--glass-shift-x, 0px), var(--glass-shift-y, 0px), 0);
 }
 
 .dock__orb:hover .dock__orb-glass {
@@ -3553,6 +3560,27 @@ body.has-voice {
   gap: 14px;
 }
 
+/* Тон экрана новостей: то же глубокое тёмно-стеклянное полотно, что на
+   Календаре, ИИ и в Настройках, — без светлого «молочного» фона. */
+#view-news .news-screen {
+  background:
+    linear-gradient(180deg, rgba(14, 31, 47, 0.66) 0%, rgba(9, 22, 36, 0.56) 54%, rgba(7, 18, 30, 0.64) 100%),
+    rgba(9, 22, 36, 0.6);
+  border-top-color: rgba(255, 255, 255, 0.34);
+  border-left-color: rgba(255, 255, 255, 0.16);
+  border-right-color: rgba(255, 255, 255, 0.16);
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+  box-shadow:
+    0 18px 46px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -30px 52px -38px rgba(0, 0, 0, 0.6);
+}
+
+/* Глянцевый блик панели приглушаем: на тёмном полотне он не должен слепить */
+#view-news .news-screen::before {
+  opacity: 0.45;
+}
+
 .news-screen__head {
   display: flex;
   flex-wrap: wrap;
@@ -3602,10 +3630,11 @@ body.has-voice {
   gap: 2px;
   padding: 3px;
   border-radius: var(--aero-radius-pill);
-  background: rgba(6, 16, 26, 0.28);
-  border-top: 1px solid rgba(255, 255, 255, 0.34);
-  border-bottom: 1px solid rgba(0, 0, 0, 0.26);
-  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.26);
+  /* Тёмное стекло вместо светлой «молочной» плашки */
+  background: rgba(9, 22, 36, 0.64);
+  border-top: 1px solid rgba(255, 255, 255, 0.26);
+  border-bottom: 1px solid rgba(0, 0, 0, 0.34);
+  box-shadow: inset 0 2px 8px rgba(0, 0, 0, 0.32);
 }
 
 .news-mode-switch__btn {
@@ -3620,7 +3649,7 @@ body.has-voice {
 
 .news-mode-switch__btn:hover {
   color: var(--aero-text);
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(16, 34, 52, 0.72);
 }
 
 .news-mode-switch__btn:focus-visible {
@@ -3630,8 +3659,9 @@ body.has-voice {
 
 .news-mode-switch__btn.is-active {
   color: #06131f;
-  background: linear-gradient(180deg, #ffffff, var(--aero-glow));
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.26), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  /* Активный сегмент остаётся ледяным акцентом, но без слепящего белого */
+  background: linear-gradient(180deg, rgba(233, 248, 255, 0.92), rgba(159, 226, 255, 0.58));
+  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.85);
   text-shadow: none;
 }
 
@@ -3741,12 +3771,13 @@ body.has-voice {
   flex: none;
   padding: 8px 14px;
   border-radius: var(--aero-radius-pill);
-  background: rgba(255, 255, 255, 0.12);
-  border-top: 1px solid rgba(255, 255, 255, 0.4);
-  border-left: 1px solid rgba(255, 255, 255, 0.2);
-  border-right: 1px solid rgba(255, 255, 255, 0.2);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  /* Чипсы — тоже тёмное стекло, как кнопки на Календаре и в Настройках */
+  background: rgba(9, 22, 36, 0.6);
+  border-top: 1px solid rgba(255, 255, 255, 0.26);
+  border-left: 1px solid rgba(255, 255, 255, 0.14);
+  border-right: 1px solid rgba(255, 255, 255, 0.14);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   font-size: 0.78rem;
   font-weight: 600;
   color: var(--aero-text-dim);
@@ -3757,7 +3788,7 @@ body.has-voice {
 
 .news-chip:hover {
   color: var(--aero-text);
-  background: rgba(255, 255, 255, 0.2);
+  background: rgba(16, 34, 52, 0.74);
 }
 
 .news-chip:focus-visible {
@@ -3767,8 +3798,8 @@ body.has-voice {
 
 .news-chip.is-active {
   color: #06131f;
-  background: linear-gradient(180deg, #ffffff, var(--aero-glow));
-  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  background: linear-gradient(180deg, rgba(233, 248, 255, 0.92), rgba(159, 226, 255, 0.58));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.85);
   text-shadow: none;
 }
 
@@ -3813,6 +3844,22 @@ body.has-voice {
   transition: transform var(--aero-transition), box-shadow var(--aero-transition), background var(--aero-transition);
 }
 
+/* Режим «Список»: карточки в том же тёмно-стеклянном тоне, что и остальное
+   приложение, — светлый «молочный» фон новостей больше не выделяется. */
+.news-feed:not(.news-feed--immersive) .news-card {
+  background:
+    linear-gradient(180deg, rgba(14, 30, 46, 0.6) 0%, rgba(9, 22, 36, 0.5) 100%),
+    rgba(9, 22, 36, 0.55);
+  border-top-color: rgba(255, 255, 255, 0.3);
+  border-left-color: rgba(255, 255, 255, 0.14);
+  border-right-color: rgba(255, 255, 255, 0.14);
+  border-bottom-color: rgba(255, 255, 255, 0.1);
+}
+
+.news-feed:not(.news-feed--immersive) .news-card::before {
+  opacity: 0.4;
+}
+
 a.news-card:hover {
   transform: translateY(-2px);
   box-shadow: var(--aero-shadow-hover), inset 0 1px 0 rgba(255, 255, 255, 0.34);
@@ -3836,9 +3883,9 @@ a.news-card:focus-visible {
 .news-card__source {
   padding: 2px 9px;
   border-radius: var(--aero-radius-pill);
-  background: rgba(255, 255, 255, 0.16);
-  border-top: 1px solid rgba(255, 255, 255, 0.34);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  background: rgba(9, 22, 36, 0.58);
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
   font-weight: 700;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -3901,9 +3948,9 @@ a.news-card:focus-visible {
   overflow: hidden;
   height: 92px;
   border-radius: var(--aero-radius);
-  background: rgba(255, 255, 255, 0.1);
-  border-top: 1px solid rgba(255, 255, 255, 0.28);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  background: rgba(9, 22, 36, 0.52);
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.12);
 }
 
 .news-skeleton::after {
@@ -3921,8 +3968,8 @@ a.news-card:focus-visible {
   gap: 8px;
   padding: 26px 20px;
   border-radius: var(--aero-radius);
-  background: rgba(255, 255, 255, 0.1);
-  border-top: 1px solid rgba(255, 255, 255, 0.34);
+  background: rgba(9, 22, 36, 0.52);
+  border-top: 1px solid rgba(255, 255, 255, 0.3);
   text-align: center;
 }
 
@@ -3982,8 +4029,9 @@ a.news-card:focus-visible {
 
 /* =========================================================
    Полноэкранные плитки новостей (Часть 4)
-   Фото во весь фон + Aero-шторка; масштаб/параллакс/радиус
-   управляются переменными --focus и --parallax из news-ui.js.
+   Фото во весь фон + Aero-шторка; при прокрутке анимируются
+   только transform/opacity через --focus и --parallax из news-ui.js.
+   Радиус фиксирован, backdrop-filter внутри плиток не используется.
    ========================================================= */
 
 .news-feed--immersive {
@@ -4003,7 +4051,10 @@ a.news-card:focus-visible {
   padding: 0;
   overflow: hidden;
   isolation: isolate;
-  border-radius: calc(28px - var(--focus, 1) * 14px);
+  /* Радиус фиксирован: calc() с --focus пересчитывался на каждом кадре скролла
+     и заставлял пересоздавать слой плитки. Теперь при прокрутке анимируются
+     только transform и opacity — они целиком на GPU. */
+  border-radius: 22px;
   border: 1px solid rgba(255, 255, 255, 0.26);
   background: rgba(8, 18, 28, 0.32);
   color: var(--aero-text);
@@ -4015,9 +4066,19 @@ a.news-card:focus-visible {
   transform: scale(calc(0.89 + var(--focus, 1) * 0.11));
   opacity: calc(0.62 + var(--focus, 1) * 0.38);
   transform-origin: center center;
-  will-change: transform, opacity;
-  contain: paint;
+  /* contain вместо will-change: у промоушена нет постоянной цены за кадр */
+  contain: layout paint;
   transition: box-shadow var(--aero-transition), border-color var(--aero-transition);
+}
+
+/* will-change — только у центральной плитки: десяток промоушенов подряд съедает
+   память GPU и как раз провоцирует мигание в Android WebView. */
+.news-card--immersive.is-centered {
+  will-change: transform, opacity;
+}
+
+.news-card--immersive.is-centered .news-card__img {
+  will-change: transform;
 }
 
 .news-card--immersive.is-centered,
@@ -4048,6 +4109,23 @@ a.news-card--immersive:hover {
   background: #06121e;
 }
 
+/* Тёмно-ледяная вуаль поверх фото: сверху читаемы капсулы источника и времени,
+   в центре фото ещё видно, снизу — глубокая подложка под заголовок. */
+.news-card__media::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    rgba(6, 15, 26, 0.55) 0%,
+    rgba(6, 15, 26, 0.14) 42%,
+    rgba(6, 15, 26, 0.22) 64%,
+    rgba(5, 13, 24, 0.9) 100%
+  );
+}
+
 .news-card__img {
   position: absolute;
   top: -8%;
@@ -4055,11 +4133,17 @@ a.news-card--immersive:hover {
   width: 100%;
   height: 116%;
   object-fit: cover;
+  /* Приглушаем слепящие белые фото, чтобы тон совпал с остальным приложением */
+  filter: brightness(0.78) contrast(1.06) saturate(0.95);
   transform: translateY(var(--parallax, 0px)) scale(calc(1.12 - var(--focus, 1) * 0.06));
   transform-origin: center center;
-  will-change: transform;
   opacity: 1;
   transition: opacity 320ms ease;
+}
+
+/* Ночная фаза: фото ещё глуше, чтобы плитка не светилась в темноте */
+html[data-day-phase='night'] .news-card__img {
+  filter: brightness(0.7) contrast(1.08) saturate(0.92);
 }
 
 .news-card__img.is-broken {
@@ -4067,15 +4151,17 @@ a.news-card--immersive:hover {
   visibility: hidden;
 }
 
-/* Подложка-градиент категории: остаётся и при битом, и при отсутствующем фото */
+/* Подложка-градиент категории: остаётся и при битом, и при отсутствующем фото.
+   Все тона — глубокие тёмно-синие/индиго/бирюзовые (#0a1a2c–#17324d), чтобы
+   новости не выглядели светлее остальных экранов приложения. */
 .news-card__fallback {
   position: absolute;
   inset: 0;
   display: grid;
   place-items: center;
   background:
-    radial-gradient(120% 90% at 18% 0%, rgba(159, 226, 255, 0.34), transparent 62%),
-    linear-gradient(162deg, #0a2236 0%, #123c5c 54%, #06121e 100%);
+    radial-gradient(120% 90% at 18% 0%, rgba(96, 158, 214, 0.26), transparent 62%),
+    linear-gradient(162deg, #0a1a2c 0%, #17324d 54%, #060f1a 100%);
 }
 
 /* Мягкий диагональный блик Aero-стекла */
@@ -4083,32 +4169,32 @@ a.news-card--immersive:hover {
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(135deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0) 46%, rgba(255, 255, 255, 0.06));
-  opacity: 0.7;
+  background: linear-gradient(135deg, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 46%, rgba(255, 255, 255, 0.04));
+  opacity: 0.45;
 }
 
 .news-card__fallback[data-category='tech'] {
   background:
-    radial-gradient(120% 90% at 82% 4%, rgba(148, 255, 240, 0.32), transparent 60%),
-    linear-gradient(162deg, #062a30 0%, #0d4d5c 54%, #04141c 100%);
+    radial-gradient(120% 90% at 82% 4%, rgba(120, 150, 224, 0.24), transparent 60%),
+    linear-gradient(162deg, #0a1428 0%, #1b2a4d 54%, #070d18 100%);
 }
 
 .news-card__fallback[data-category='auto'] {
   background:
-    radial-gradient(120% 90% at 74% 2%, rgba(255, 214, 150, 0.34), transparent 62%),
-    linear-gradient(162deg, #2a1a0a 0%, #5a3413 54%, #150c05 100%);
+    radial-gradient(120% 90% at 74% 2%, rgba(198, 152, 84, 0.22), transparent 62%),
+    linear-gradient(162deg, #121722 0%, #2b2318 54%, #0b0e14 100%);
 }
 
 .news-card__fallback[data-category='finance'] {
   background:
-    radial-gradient(120% 90% at 24% 0%, rgba(168, 255, 205, 0.3), transparent 62%),
-    linear-gradient(162deg, #07231a 0%, #10492f 54%, #04130d 100%);
+    radial-gradient(120% 90% at 24% 0%, rgba(84, 176, 158, 0.22), transparent 62%),
+    linear-gradient(162deg, #08201f 0%, #123b3a 54%, #04110f 100%);
 }
 
 .news-card__fallback[data-category='custom'] {
   background:
-    radial-gradient(120% 90% at 78% 0%, rgba(196, 178, 255, 0.32), transparent 62%),
-    linear-gradient(162deg, #171233 0%, #2d2360 54%, #0a0718 100%);
+    radial-gradient(120% 90% at 78% 0%, rgba(140, 140, 224, 0.24), transparent 62%),
+    linear-gradient(162deg, #0d1226 0%, #1c2346 54%, #070912 100%);
 }
 
 .news-card__glyph {
@@ -4120,7 +4206,9 @@ a.news-card--immersive:hover {
   transform: translateY(-6%);
 }
 
-/* Aero-шторка: тёмно-ледяной градиент + мягкое размытие внизу */
+/* Aero-шторка: многоступенчатый тёмно-ледяной градиент без backdrop-filter.
+   Размытие внутри прокручиваемых и масштабируемых плиток мигало в Android
+   WebView при скролле; плотный градиент выглядит чище и абсолютно стабилен. */
 .news-card__scrim {
   position: absolute;
   left: 0;
@@ -4134,9 +4222,14 @@ a.news-card--immersive:hover {
   border-top: 1px solid rgba(255, 255, 255, 0.26);
   border-bottom-left-radius: inherit;
   border-bottom-right-radius: inherit;
-  background: linear-gradient(180deg, rgba(6, 16, 26, 0) 0%, rgba(6, 16, 26, 0.66) 44%, rgba(4, 10, 18, 0.92) 100%);
-  backdrop-filter: blur(10px) saturate(140%);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
+  background: linear-gradient(
+    180deg,
+    rgba(6, 16, 28, 0) 0%,
+    rgba(6, 16, 28, 0.24) 18%,
+    rgba(6, 16, 28, 0.58) 42%,
+    rgba(6, 16, 28, 0.8) 68%,
+    rgba(6, 16, 28, 0.92) 100%
+  );
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22);
 }
 
@@ -4158,14 +4251,14 @@ a.news-card--immersive:hover {
 .news-card__pill {
   padding: 3px 10px;
   border-radius: var(--aero-radius-pill);
-  background: rgba(10, 24, 36, 0.42);
+  /* Плотное тёмное стекло вместо backdrop-filter: капсулы живут внутри
+     масштабируемых плиток, где размытие мигало при прокрутке. */
+  background: rgba(9, 22, 36, 0.62);
   border-top: 1px solid rgba(255, 255, 255, 0.5);
   border-left: 1px solid rgba(255, 255, 255, 0.2);
   border-right: 1px solid rgba(255, 255, 255, 0.2);
   border-bottom: 1px solid rgba(255, 255, 255, 0.12);
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.28);
-  backdrop-filter: blur(10px) saturate(150%);
-  -webkit-backdrop-filter: blur(10px) saturate(150%);
   font-size: 0.66rem;
   font-weight: 700;
   letter-spacing: 0.06em;
@@ -4281,11 +4374,13 @@ a.news-card--immersive:hover {
   .news-card--immersive {
     transform: none;
     opacity: 1;
-    border-radius: 20px;
+    border-radius: 22px;
+    will-change: auto;
   }
 
   .news-card--immersive .news-card__img {
     transform: none;
+    will-change: auto;
   }
 }
 
