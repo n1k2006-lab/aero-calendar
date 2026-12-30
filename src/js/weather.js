@@ -161,6 +161,7 @@ export async function loadWeather({ force = false } = {}) {
     renderCard();
     renderModalLive();
     applyEffect();
+    notifyWeatherUpdated(weather);
     return weather;
   }
 
@@ -190,6 +191,7 @@ export async function loadWeather({ force = false } = {}) {
     renderCard();
     renderModalLive();
     applyEffect();
+    notifyWeatherUpdated(weather);
     return weather;
   } catch (error) {
     if (token !== requestId) return weather;
@@ -199,6 +201,7 @@ export async function loadWeather({ force = false } = {}) {
       weather = { ...cached.data, city: city.name, cached: true };
       status = 'ready';
       statusDetail = 'Показаны сохранённые данные';
+      notifyWeatherUpdated(weather);
     } else {
       weather = null;
       status = 'error';
@@ -272,6 +275,22 @@ function readCache() {
   } catch (error) {
     console.warn('[weather] Не удалось прочитать кэш:', error);
     return null;
+  }
+}
+
+/**
+ * Сообщает остальным модулям (виджет рабочего стола, ассистент) о свежих данных.
+ * Событие безопасно в Node: без window просто ничего не происходит.
+ */
+function notifyWeatherUpdated(data) {
+  if (!data) return;
+  if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function') return;
+  if (typeof CustomEvent !== 'function') return;
+
+  try {
+    window.dispatchEvent(new CustomEvent('aero:weather-updated', { detail: data }));
+  } catch (error) {
+    console.warn('[weather] Не удалось отправить событие погоды:', error);
   }
 }
 

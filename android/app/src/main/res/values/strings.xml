@@ -4,4 +4,12 @@
     <string name="title_activity_main">Aero Calendar</string>
     <string name="package_name">com.aerocalendar.app</string>
     <string name="custom_url_scheme">com.aerocalendar.app</string>
+
+    <!-- ===== Aero-виджет рабочего стола ===== -->
+    <string name="aero_widget_description">Адаптивный Aero-виджет: дата, погода, задачи и быстрый микрофон</string>
+    <string name="aero_widget_mic">Голосовой ввод</string>
+    <string name="aero_widget_open">Открыть Aero Calendar</string>
+    <string name="aero_widget_tasks_empty">На сегодня задач нет</string>
+    <string name="aero_widget_tomorrow">Завтра</string>
+    <string name="aero_widget_all_day">весь день</string>
 </resources>

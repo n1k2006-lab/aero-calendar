@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Круглая глянцевая Aero-сфера для кнопки микрофона в виджете -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- Основа сферы: голубое/бирюзовое радиальное стекло и светлый ободок -->
+    <item>
+        <shape android:shape="oval">
+            <gradient
+                android:centerColor="#CC8FE3FA"
+                android:endColor="#E02C88B4"
+                android:gradientRadius="30dp"
+                android:startColor="#FFF3FCFF"
+                android:type="radial" />
+            <stroke
+                android:width="1dp"
+                android:color="#77FFFFFF" />
+        </shape>
+    </item>
+
+    <!-- Верхний глянцевый блик -->
+    <item
+        android:height="22dp"
+        android:left="7dp"
+        android:right="7dp"
+        android:top="3dp">
+        <shape android:shape="oval">
+            <gradient
+                android:angle="270"
+                android:endColor="#00FFFFFF"
+                android:startColor="#8CFFFFFF"
+                android:type="linear" />
+        </shape>
+    </item>
+</layer-list>

@@ -1,0 +1,358 @@
+/**
+ * widget-bridge.js — мост между Aero Calendar и нативным Android-виджетом.
+ *
+ *  - buildWidgetSnapshot() — компактный JSON для RemoteViews: дата, погода,
+ *    город и ближайшие задачи на сегодня и следующие 3 дня;
+ *  - syncWidgetSnapshot() — отправляет снимок в плагин AeroWidget с простой
+ *    дедупликацией по содержимому (без updatedAt), чтобы не дёргать мост зря;
+ *  - initWidgetBridge() — подписки на state.js и погоду, слушатель кликов
+ *    по виджету и обработка отложенного действия при холодном запуске.
+ *
+ * Модуль полностью безопасен в браузере и в Node-тестах без Capacitor:
+ * при отсутствии нативного плагина вызовы просто ничего не делают.
+ */
+
+import { formatISODate, getState, subscribe } from './state.js';
+import { describeWeather, getWeather } from './weather.js';
+
+const WEATHER_CACHE_KEY = 'aero_weather_cache_v1';
+const SYNC_DEBOUNCE_MS = 250;
+const TASK_LIMIT = 12;
+const TASK_DAYS_AHEAD = 3;
+const WIDGET_ACTIONS = ['voice', 'calendar'];
+/** Окно дедупликации кликов виджета: тёплый notify и pending не срабатывают дважды. */
+const ACTION_DEDUPE_MS = 1500;
+
+/** Эмодзи погоды по кодам WMO (Open-Meteo). */
+const EMOJI_RANGES = [
+  { from: 0, to: 0, emoji: '☀️', night: '🌙' },
+  { from: 1, to: 2, emoji: '🌤️', night: '🌙' },
+  { from: 3, to: 3, emoji: '☁️', night: '☁️' },
+  { from: 45, to: 48, emoji: '🌫️', night: '🌫️' },
+  { from: 51, to: 57, emoji: '🌦️', night: '🌦️' },
+  { from: 61, to: 67, emoji: '🌧️', night: '🌧️' },
+  { from: 71, to: 77, emoji: '❄️', night: '❄️' },
+  { from: 80, to: 82, emoji: '🌧️', night: '🌧️' },
+  { from: 85, to: 86, emoji: '🌨️', night: '🌨️' },
+  { from: 95, to: 99, emoji: '⛈️', night: '⛈️' },
+];
+
+let lastSignature = '';
+let initialised = false;
+let syncTimer = 0;
+let lastAction = '';
+let lastActionAt = 0;
+
+/* ===== Чистые функции снимка ===== */
+
+/** Температура для виджета: -2.6 → «-3°», 14.2 → «14°», пусто → «--°». */
+export function formatWidgetTemp(value) {
+  if (value === null || value === undefined || value === '') return '--°';
+
+  const number = Number(value);
+  if (!Number.isFinite(number)) return '--°';
+
+  return `${Math.round(number)}°`;
+}
+
+/** Эмодзи погоды по коду WMO с учётом дня и ночи. */
+export function widgetWeatherEmoji(code, isDay = true) {
+  const numeric = Number(code);
+  if (!Number.isFinite(numeric)) return '';
+
+  for (const range of EMOJI_RANGES) {
+    if (numeric >= range.from && numeric <= range.to) {
+      return isDay === false ? range.night : range.emoji;
+    }
+  }
+
+  return '🌡️';
+}
+
+/**
+ * Собирает JSON-снимок для нативного виджета.
+ * @param {object} state — состояние из state.js
+ * @param {object|null} weatherData — данные Open-Meteo (current/daily/city)
+ * @param {Date} now — текущий момент
+ */
+export function buildWidgetSnapshot(state = getState(), weatherData = null, now = new Date()) {
+  const current = now instanceof Date && !Number.isNaN(now.getTime()) ? now : new Date();
+  const todayIso = formatISODate(current);
+  const lastIso = formatISODate(addDays(current, TASK_DAYS_AHEAD));
+
+  const events = Array.isArray(state?.events) ? state.events : [];
+  const tasks = events
+    .filter((event) => event
+      && !event.completed
+      && String(event.title ?? '').trim()
+      && String(event.date ?? '') >= todayIso
+      && String(event.date ?? '') <= lastIso)
+    .map((event) => ({
+      date: String(event.date),
+      time: String(event.time ?? ''),
+      title: String(event.title).trim(),
+      category: event.type === 'reminder' ? 'reminder' : 'event',
+    }))
+    .sort(compareTasks)
+    .slice(0, TASK_LIMIT);
+
+  // Если на сегодня событий нет — показываем ближайший включённый будильник
+  if (!tasks.some((task) => task.date === todayIso)) {
+    const alarm = nextAlarmForToday(state?.alarms, current);
+    if (alarm) {
+      tasks.unshift({
+        date: todayIso,
+        time: alarm.time,
+        title: alarm.label,
+        category: 'alarm',
+      });
+      if (tasks.length > TASK_LIMIT) tasks.length = TASK_LIMIT;
+    }
+  }
+
+  const weather = weatherData ?? readWeatherCache() ?? safeWeather();
+  const data = weather?.current ?? null;
+  const code = Number(data?.code);
+
+  return {
+    updatedAt: current.getTime(),
+    todayIso,
+    tempText: formatWidgetTemp(data?.temp),
+    weatherEmoji: data ? widgetWeatherEmoji(code, data?.isDay !== false) : '',
+    weatherDesc: Number.isFinite(code) ? describeWeather(code) : '',
+    city: resolveCity(weather, state),
+    season: String(state?.seasonMode ?? 'auto'),
+    tasks,
+  };
+}
+
+/* ===== Синхронизация с нативным плагином ===== */
+
+/**
+ * Отправляет снимок в AeroWidget.updateSnapshot() с дедупликацией.
+ * @returns {Promise<{ ok: boolean, skipped: boolean, reason?: string }>}
+ */
+export async function syncWidgetSnapshot({ weather } = {}) {
+  const plugin = getWidgetPlugin();
+  const snapshot = buildWidgetSnapshot(getState(), weather ?? null, new Date());
+  const signature = JSON.stringify({ ...snapshot, updatedAt: 0 });
+
+  if (signature === lastSignature) {
+    return { ok: true, skipped: true, reason: 'unchanged' };
+  }
+
+  if (!plugin) {
+    return { ok: false, skipped: true, reason: 'no-native' };
+  }
+
+  try {
+    await plugin.updateSnapshot({ snapshot: JSON.stringify(snapshot) });
+    lastSignature = signature;
+    return { ok: true, skipped: false };
+  } catch (error) {
+    console.warn('[widget-bridge] Не удалось обновить виджет:', error);
+    return { ok: false, skipped: false, reason: 'error' };
+  }
+}
+
+/** Сбрасывает запомненную подпись (например, после смены города). */
+export function resetWidgetSignature() {
+  lastSignature = '';
+}
+
+/* ===== Инициализация моста ===== */
+
+/**
+ * Подключает виджет к приложению.
+ * @param {{ onAction?: (action: 'voice'|'calendar') => void }} options
+ */
+export function initWidgetBridge({ onAction } = {}) {
+  if (initialised) return { dispose() {} };
+  initialised = true;
+
+  const handler = typeof onAction === 'function' ? onAction : () => {};
+
+  subscribe(() => scheduleSync());
+
+  if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+    window.addEventListener('aero:weather-updated', (event) => {
+      void syncWidgetSnapshot({ weather: event?.detail ?? null });
+    });
+  }
+
+  const plugin = getWidgetPlugin();
+
+  /** Одно действие не должно сработать дважды (тёплый клик + отложенное). */
+  const handleAction = (action) => {
+    if (!WIDGET_ACTIONS.includes(action)) return;
+
+    const now = Date.now();
+    if (action === lastAction && now - lastActionAt < ACTION_DEDUPE_MS) return;
+
+    lastAction = action;
+    lastActionAt = now;
+    handler(action);
+  };
+
+  if (plugin?.addListener) {
+    try {
+      const listener = plugin.addListener('widgetAction', (data) => {
+        const action = typeof data?.action === 'string' ? data.action : '';
+        handleAction(action);
+
+        // Тёплый клик: снимаем отложенное действие, чтобы оно не сработало при следующем старте
+        if (WIDGET_ACTIONS.includes(action) && plugin.consumePendingAction) {
+          Promise.resolve()
+            .then(() => plugin.consumePendingAction())
+            .catch(() => {});
+        }
+      });
+
+      if (listener && typeof listener.catch === 'function') {
+        listener.catch((error) => console.warn('[widget-bridge] Слушатель виджета:', error));
+      }
+    } catch (error) {
+      console.warn('[widget-bridge] Не удалось подписаться на клики виджета:', error);
+    }
+  }
+
+  // Холодный запуск с кнопки микрофона: действие ждало в SharedPreferences
+  if (plugin?.consumePendingAction) {
+    Promise.resolve()
+      .then(() => plugin.consumePendingAction())
+      .then((result) => handleAction(typeof result?.action === 'string' ? result.action : ''))
+      .catch((error) => console.warn('[widget-bridge] Отложенное действие:', error));
+  }
+
+  if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      // Приложение уходит в фон — фиксируем свежий снимок
+      if (document.hidden) void syncWidgetSnapshot();
+    });
+  }
+
+  void syncWidgetSnapshot();
+
+  // Мост Capacitor может появиться чуть позже первого кадра — один тихий повтор
+  if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+    window.setTimeout(() => {
+      void syncWidgetSnapshot();
+    }, 1500);
+  }
+
+  return {
+    dispose() {
+      if (syncTimer && typeof window !== 'undefined') {
+        window.clearTimeout(syncTimer);
+        syncTimer = 0;
+      }
+      initialised = false;
+    },
+  };
+}
+
+/* ===== Вспомогательные функции ===== */
+
+function scheduleSync() {
+  if (typeof window === 'undefined' || typeof window.setTimeout !== 'function') return;
+
+  window.clearTimeout(syncTimer);
+  syncTimer = window.setTimeout(() => {
+    syncTimer = 0;
+    void syncWidgetSnapshot();
+  }, SYNC_DEBOUNCE_MS);
+}
+
+function addDays(date, days) {
+  const result = new Date(date.getTime());
+  result.setDate(result.getDate() + days);
+  return result;
+}
+
+function compareTasks(left, right) {
+  if (left.date !== right.date) return left.date < right.date ? -1 : 1;
+
+  const leftTime = left.time || '99:99';
+  const rightTime = right.time || '99:99';
+  if (leftTime === rightTime) return 0;
+  return leftTime < rightTime ? -1 : 1;
+}
+
+/** Ближайший включённый будильник, который прозвучит сегодня. */
+function nextAlarmForToday(alarms, now) {
+  if (!Array.isArray(alarms)) return null;
+
+  const iso = formatISODate(now);
+  const weekday = ((now.getDay() + 6) % 7) + 1; // 1 = Пн … 7 = Вс
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  const candidates = alarms
+    .filter((alarm) => alarm && alarm.enabled !== false && /^\d{2}:\d{2}$/.test(String(alarm.time ?? '')))
+    .filter((alarm) => {
+      if (alarm.date) return alarm.date === iso;
+      const days = Array.isArray(alarm.days) ? alarm.days.map(Number) : [];
+      return days.length === 0 || days.includes(weekday);
+    })
+    .map((alarm) => ({
+      time: String(alarm.time),
+      label: String(alarm.label ?? 'Будильник').trim() || 'Будильник',
+      minutes: toMinutes(String(alarm.time)),
+    }))
+    .filter((alarm) => alarm.minutes >= nowMinutes)
+    .sort((left, right) => left.minutes - right.minutes);
+
+  return candidates[0] ?? null;
+}
+
+function toMinutes(time) {
+  const [hours, minutes] = String(time).split(':').map(Number);
+  const safeHours = Number.isFinite(hours) ? hours : 0;
+  const safeMinutes = Number.isFinite(minutes) ? minutes : 0;
+  return safeHours * 60 + safeMinutes;
+}
+
+function resolveCity(weather, state) {
+  const fromWeather = String(weather?.city ?? '').trim();
+  if (fromWeather) return fromWeather;
+
+  const fromState = String(state?.city?.name ?? '').trim();
+  if (!fromState || fromState === 'Авто') return '';
+  return fromState;
+}
+
+function readWeatherCache() {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(WEATHER_CACHE_KEY);
+    if (!raw) return null;
+
+    const parsed = JSON.parse(raw);
+    return parsed?.data?.current ? parsed.data : null;
+  } catch (error) {
+    return null;
+  }
+}
+
+function safeWeather() {
+  try {
+    return getWeather();
+  } catch (error) {
+    return null;
+  }
+}
+
+function getWidgetPlugin() {
+  if (typeof window === 'undefined') return null;
+
+  const capacitor = window.Capacitor;
+  if (!capacitor) return null;
+
+  try {
+    if (typeof capacitor.isNativePlatform === 'function' && !capacitor.isNativePlatform()) return null;
+  } catch (error) {
+    return null;
+  }
+
+  const plugin = capacitor.Plugins?.AeroWidget;
+  return plugin && typeof plugin.updateSnapshot === 'function' ? plugin : null;
+}

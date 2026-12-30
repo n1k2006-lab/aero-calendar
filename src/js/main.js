@@ -28,9 +28,10 @@ import { initCalendar } from './calendar.js';
 import { initWeather, clearWeatherCache } from './weather.js';
 import { initAlarms } from './alarms.js';
 import { initAssistant, checkConnection } from './ai-assistant.js';
-import { detectVoiceBackend, getRussianVoices, initVoice, onVoicesChanged, refreshTtsStatus } from './voice.js';
+import { detectVoiceBackend, getRussianVoices, initVoice, onVoicesChanged, refreshTtsStatus, startListening } from './voice.js';
 import { clearNewsCache, getFreshNews } from './news.js';
 import { initNewsFeed } from './news-ui.js';
+import { initWidgetBridge } from './widget-bridge.js';
 
 const WEEKDAYS_FULL = [
   'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье',
@@ -57,8 +58,37 @@ function init() {
   initHero();
   // Экран ленты новостей слушает aero:view-change, поэтому инициализируем до дока
   initNewsFeed();
-  initDock();
+  const setView = initDock();
   initSettingsForm();
+
+  // Виджет рабочего стола: микрофон и тело виджета открывают нужную вкладку
+  initWidgetBridge({ onAction: (action) => handleWidgetAction(action, setView) });
+}
+
+/* ===== Действия нативного виджета (клик по сфере микрофона / телу) ===== */
+
+/**
+ * action = 'voice'  → вкладка ИИ и системное окно микрофона через 180 мс;
+ * action = 'calendar' → вкладка календаря.
+ */
+function handleWidgetAction(action, setView) {
+  const navigate = (view) => {
+    if (typeof setView === 'function') {
+      setView(view);
+      return;
+    }
+    window.location.hash = `#${view}`;
+  };
+
+  if (action === 'voice') {
+    navigate('ai');
+    window.setTimeout(() => {
+      startListening();
+    }, 180);
+    return;
+  }
+
+  if (action === 'calendar') navigate('calendar');
 }
 
 /* ===== Нативная оболочка Android (Capacitor) ===== */
@@ -139,7 +169,7 @@ function initHero() {
 
 function initDock() {
   const dock = document.querySelector('#dock');
-  if (!dock) return;
+  if (!dock) return null;
 
   const panels = Array.from(document.querySelectorAll('[data-view-panel]'));
   const buttons = Array.from(dock.querySelectorAll('[data-view]'));
@@ -194,6 +224,9 @@ function initDock() {
     const view = window.location.hash.replace('#', '');
     if (VIEWS.includes(view)) setView(view, { updateHash: false });
   });
+
+  // Возвращаем наружу: виджету нужен прямой доступ к переключению вкладок
+  return setView;
 }
 
 /* ===== Умная кнопка «ИИ-Микрофон» в доке ===== */
