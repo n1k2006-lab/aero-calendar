@@ -87,47 +87,145 @@ jobs:
       - name: Print APK signature
         run: |
           set -euo pipefail
-          APK=android/app/build/outputs/apk/debug/app-debug.apk
 
+          APK_PATH="android/app/build/outputs/apk/debug/app-debug.apk"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          : "${ANDROID_VERSION_CODE:?ANDROID_VERSION_CODE не задан шагом Compute Android versionCode}"
+
+          # --- 1. APK обязан существовать: иначе печатаем дерево артефактов ---
+          if [ ! -f "$APK_PATH" ]; then
+            echo "::error::APK не найден: $APK_PATH"
+            echo "=== Содержимое android/app/build/outputs/apk/ ==="
+            ls -lR android/app/build/outputs/apk/ 2>&1 || true
+            exit 1
+          fi
+          ls -l "$APK_PATH"
+
+          # --- 2. Инструменты из build-tools: берём самые свежие версии ---
+          latest_tool() {
+            local name="$1"
+            [ -n "$SDK_ROOT" ] || return 0
+            [ -d "$SDK_ROOT/build-tools" ] || return 0
+            find "$SDK_ROOT/build-tools" -maxdepth 2 -type f -name "$name" 2>/dev/null | sort -V | tail -n 1 || true
+          }
+
+          APKSIGNER="$(latest_tool apksigner)"
+          if [ -z "$APKSIGNER" ]; then APKSIGNER="$(command -v apksigner || true)"; fi
+
+          AAPT="$(latest_tool aapt2)"
+          if [ -z "$AAPT" ]; then AAPT="$(latest_tool aapt)"; fi
+          if [ -z "$AAPT" ]; then AAPT="$(command -v aapt2 || command -v aapt || true)"; fi
+
+          echo "SDK_ROOT: ${SDK_ROOT:-<не задан>}"
+          if [ -n "$SDK_ROOT" ] && [ -d "$SDK_ROOT/build-tools" ]; then
+            echo "build-tools: $(ls -1 "$SDK_ROOT/build-tools" 2>/dev/null | tr '\n' ' ')"
+          fi
+          echo "apksigner: ${APKSIGNER:-<не найден>}"
+          echo "aapt: ${AAPT:-<не найден>}"
+
+          # --- 3. Подпись APK: apksigner verify (v1/v2/v3), keytool только как фолбэк ---
           echo "=== Отпечаток сертификата, которым подписан APK ==="
-          keytool -printcert -jarfile "$APK" > /tmp/apk-cert.txt
-          grep -E "SHA1|SHA256|Owner" /tmp/apk-cert.txt
+          CERT_OK=0
 
-          echo "=== verify: тот же ли ключ, что в debug.keystore ==="
-          keytool -list -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey > /tmp/keystore-info.txt
-          KEYSTORE_SHA1="$(awk '/SHA1:/ {print $2; exit}' /tmp/keystore-info.txt)"
-          APK_SHA1="$(awk '/SHA1:/ {print $2; exit}' /tmp/apk-cert.txt)"
-          echo "keystore SHA1: $KEYSTORE_SHA1"
-          echo "apk      SHA1: $APK_SHA1"
-          if [ -z "$KEYSTORE_SHA1" ] || [ "$KEYSTORE_SHA1" != "$APK_SHA1" ]; then
+          if [ -n "$APKSIGNER" ]; then
+            if "$APKSIGNER" verify --print-certs "$APK_PATH" > /tmp/apk_cert.txt 2>&1; then
+              CERT_OK=1
+            else
+              echo "::error::apksigner verify завершился с ошибкой — подпись APK некорректна."
+              cat /tmp/apk_cert.txt
+              exit 1
+            fi
+          else
+            # С minSdk 24 APK обычно подписан только схемой v2, поэтому keytool
+            # (v1 JAR-подпись) часто пуст — печатаем вывод и уходим в диагностику.
+            echo "::warning::apksigner не найден — пробуем keytool -printcert -jarfile (только v1-подпись)."
+            if keytool -printcert -jarfile "$APK_PATH" > /tmp/apk_cert.txt 2>&1; then
+              CERT_OK=1
+            else
+              echo "::warning::keytool -printcert -jarfile не нашёл v1-подпись (ожидаемо для v2/v3)."
+            fi
+          fi
+
+          echo "=== Полный вывод проверки сертификата ==="
+          cat /tmp/apk_cert.txt || true
+
+          if [ "$CERT_OK" -ne 1 ]; then
+            echo "::error::Не удалось прочитать сертификат APK: ни apksigner, ни keytool не дали результата."
+            exit 1
+          fi
+
+          # --- 4. Сверка SHA-1 без зависимости от регистра, двоеточий и пробелов ---
+          echo "=== Сверка SHA-1 с debug.keystore ==="
+          KEYSTORE_CERT="$(keytool -list -v -keystore android/app/debug.keystore -storepass android -alias androiddebugkey 2>&1 || true)"
+          if [ -z "$KEYSTORE_CERT" ]; then
+            echo "::error::Не удалось прочитать android/app/debug.keystore."
+            exit 1
+          fi
+
+          normalize_sha1() {
+            tr -d '\r' | awk '
+              tolower($0) ~ /sha-?1/ && !found {
+                line = $0
+                sub(/^[^:]*:[ \t]*/, "", line)
+                gsub(/[ \t:]/, "", line)
+                print tolower(line)
+                found = 1
+              }
+            ' || true
+          }
+
+          KEYSTORE_SHA1="$(printf '%s\n' "$KEYSTORE_CERT" | normalize_sha1)"
+          APK_SHA1="$(normalize_sha1 < /tmp/apk_cert.txt)"
+
+          echo "Expected SHA1: ${KEYSTORE_SHA1:-<не найден>}"
+          echo "Actual APK SHA1: ${APK_SHA1:-<не найден>}"
+
+          if [ -z "$KEYSTORE_SHA1" ] || [ -z "$APK_SHA1" ]; then
+            echo "::error::Не удалось извлечь SHA-1 отпечаток сертификата (keystore или APK)."
+            exit 1
+          fi
+
+          if [ "$KEYSTORE_SHA1" != "$APK_SHA1" ]; then
             echo "::error::APK подписан другим сертификатом — установка поверх предыдущей версии не сработает."
             exit 1
           fi
+          echo "SHA-1 совпадает — APK подписан постоянным debug.keystore."
 
+          # --- 5. versionCode через aapt2/aapt: без падения grep на пустом выводе ---
           echo "=== Версия пакета внутри APK ==="
-          SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
-
-          # aapt / aapt2 может отсутствовать в PATH — ищем последнюю версию в build-tools
-          AAPT="$(command -v aapt2 || command -v aapt || true)"
-          if [ -z "$AAPT" ] && [ -n "$SDK_DIR" ] && [ -d "$SDK_DIR/build-tools" ]; then
-            AAPT="$(ls -1 "$SDK_DIR"/build-tools/*/aapt2 2>/dev/null | sort -V | tail -n 1 || true)"
-          fi
-          if [ -z "$AAPT" ] && [ -n "$SDK_DIR" ] && [ -d "$SDK_DIR/build-tools" ]; then
-            AAPT="$(ls -1 "$SDK_DIR"/build-tools/*/aapt 2>/dev/null | sort -V | tail -n 1 || true)"
-          fi
           if [ -z "$AAPT" ]; then
-            echo "::warning::aapt/aapt2 не найден, versionCode проверить не удалось."
+            echo "::warning::aapt2/aapt не найден — versionCode проверить не удалось."
             exit 0
           fi
+
           echo "aapt: $AAPT"
-          "$AAPT" dump badging "$APK" > /tmp/apk-badging.txt
-          grep -E "^package:" /tmp/apk-badging.txt
-          if grep -q "versionCode='${ANDROID_VERSION_CODE}'" /tmp/apk-badging.txt; then
-            echo "versionCode=$ANDROID_VERSION_CODE подставлен корректно."
+          BADGING_OK=0
+          if "$AAPT" dump badging "$APK_PATH" > /tmp/apk_badging.txt 2>&1; then
+            BADGING_OK=1
           else
-            echo "::error::В APK versionCode не равен $ANDROID_VERSION_CODE — автоинкремент не применился."
+            echo "::warning::aapt не смог прочитать APK, показываем вывод."
+          fi
+
+          PKG_LINE="$(grep -m 1 -E '^package:' /tmp/apk_badging.txt 2>/dev/null || true)"
+          VERSION_CODE_VALUE="$(printf '%s' "$PKG_LINE" | grep -oE "versionCode='[0-9]+'" | head -n 1 | cut -d"'" -f2 || true)"
+          VERSION_NAME_VALUE="$(printf '%s' "$PKG_LINE" | grep -oE "versionName='[^']*'" | head -n 1 | cut -d"'" -f2 || true)"
+
+          echo "package: ${PKG_LINE:-<не найдено>}"
+          echo "versionCode: ${VERSION_CODE_VALUE:-<не найдено>} (ожидается ${ANDROID_VERSION_CODE})"
+          echo "versionName: ${VERSION_NAME_VALUE:-<не найдено>}"
+
+          if [ "$BADGING_OK" -ne 1 ] || [ -z "$VERSION_CODE_VALUE" ]; then
+            echo "::error::Не удалось определить versionCode из APK — показываем весь вывод aapt."
+            cat /tmp/apk_badging.txt || true
             exit 1
           fi
+
+          if [ "$VERSION_CODE_VALUE" != "$ANDROID_VERSION_CODE" ]; then
+            echo "::error::В APK versionCode=${VERSION_CODE_VALUE}, а ожидался ${ANDROID_VERSION_CODE} — автоинкремент не применился."
+            exit 1
+          fi
+
+          echo "versionCode=${VERSION_CODE_VALUE} подставлен корректно."
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
