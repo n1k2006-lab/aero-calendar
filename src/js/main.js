@@ -12,6 +12,7 @@ import {
   AI_PROVIDER_PRESETS,
   DEFAULT_AI_BASE_URL,
   DEFAULT_AI_MODEL,
+  WIDGET_STYLES,
   getEventsByDate,
   getState,
   parseISODate,
@@ -46,6 +47,13 @@ const MONTHS_GENITIVE = [
 ];
 
 const VIEWS = ['calendar', 'alarms', 'news', 'ai', 'settings'];
+
+/** Человеческие названия стилей виджета для строки статуса в настройках. */
+const WIDGET_STYLE_TITLES = {
+  glass: 'лёгкое стекло',
+  solid: 'плотный Aero',
+  floating: 'парящий',
+};
 
 /* ===== Запуск ===== */
 
@@ -349,6 +357,8 @@ function initSettingsForm() {
   const dayPhaseSwitch = form.querySelector('#visual-day-phase');
   const liveGlassSwitch = form.querySelector('#visual-live-glass');
   const hapticsSwitch = form.querySelector('#visual-haptics');
+  // Стиль прозрачности нативного виджета (Часть 3)
+  const widgetStyleButtons = Array.from(form.querySelectorAll('[data-widget-style]'));
   const resetButton = document.querySelector('#reset-data');
   const statusEl = document.querySelector('#settings-status');
   const newsSwitches = {
@@ -465,6 +475,14 @@ function initSettingsForm() {
     dayPhaseSwitch?.setAttribute('aria-checked', String(state.dayPhaseEnabled !== false));
     liveGlassSwitch?.setAttribute('aria-checked', String(state.liveGlassEnabled !== false));
     hapticsSwitch?.setAttribute('aria-checked', String(state.hapticsEnabled !== false));
+
+    // Чипсы стиля виджета: подсвечиваем сохранённый в state.js вариант
+    const widgetStyle = WIDGET_STYLES.includes(state.widgetStyle) ? state.widgetStyle : 'glass';
+    widgetStyleButtons.forEach((button) => {
+      const active = button.dataset.widgetStyle === widgetStyle;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-pressed', String(active));
+    });
   };
 
   // Поля, которые пользователь уже правил, не перезаписываем из state.js:
@@ -737,6 +755,21 @@ function initSettingsForm() {
     setVisualSettings({ hapticsEnabled: next });
     syncVisualSwitches();
     showStatus(next ? 'Тактильный отклик включён' : 'Тактильный отклик выключен');
+  });
+
+  // Стиль прозрачности виджета: state.js меняется сразу, мост перерисовывает
+  // виджет на рабочем столе без дебаунса и дедупликации снимка.
+  widgetStyleButtons.forEach((button) => {
+    button.addEventListener('click', () => {
+      const style = button.dataset.widgetStyle;
+      if (!WIDGET_STYLES.includes(style)) return;
+      if (getState().widgetStyle === style) return;
+
+      triggerHaptic('light');
+      setVisualSettings({ widgetStyle: style });
+      syncVisualSwitches();
+      showStatus(`Стиль виджета: ${WIDGET_STYLE_TITLES[style] ?? style}`);
+    });
   });
 
   // ===== RSS-новости и утренний брифинг =====

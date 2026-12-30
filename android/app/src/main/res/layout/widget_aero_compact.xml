@@ -24,10 +24,10 @@
             android:format24Hour="HH:mm"
             android:includeFontPadding="false"
             android:maxLines="1"
-            android:shadowColor="#80000000"
+            android:shadowColor="#B3000000"
             android:shadowDx="0"
             android:shadowDy="2"
-            android:shadowRadius="4"
+            android:shadowRadius="6"
             android:textColor="#FFFFFFFF"
             android:textSize="32sp" />
 
@@ -45,10 +45,10 @@
                 android:layout_height="wrap_content"
                 android:ellipsize="end"
                 android:maxLines="1"
-                android:shadowColor="#80000000"
+                android:shadowColor="#B3000000"
                 android:shadowDx="0"
-                android:shadowDy="1"
-                android:shadowRadius="3"
+                android:shadowDy="2"
+                android:shadowRadius="6"
                 android:textColor="#E6FFFFFF"
                 android:textSize="12sp"
                 android:textStyle="bold" />
@@ -95,6 +95,10 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="6dp"
                     android:maxLines="1"
+                    android:shadowColor="#B3000000"
+                    android:shadowDx="0"
+                    android:shadowDy="2"
+                    android:shadowRadius="6"
                     android:text="--°"
                     android:textColor="#FFF2FBFF"
                     android:textSize="18sp"
@@ -110,7 +114,11 @@
                     android:maxLines="1"
                     android:text="@string/aero_widget_tasks_empty"
                     android:textColor="#D9FFFFFF"
-                    android:textSize="11sp" />
+                    android:textSize="11sp"
+                    android:shadowColor="#B3000000"
+                    android:shadowDx="0"
+                    android:shadowDy="2"
+                    android:shadowRadius="6" />
             </LinearLayout>
         </LinearLayout>
 

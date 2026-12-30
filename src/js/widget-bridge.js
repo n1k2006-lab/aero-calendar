@@ -13,7 +13,7 @@
  * при отсутствии нативного плагина вызовы просто ничего не делают.
  */
 
-import { formatISODate, getState, subscribe } from './state.js';
+import { WIDGET_STYLES, formatISODate, getState, subscribe } from './state.js';
 import { describeWeather, getWeather } from './weather.js';
 
 const WEATHER_CACHE_KEY = 'aero_weather_cache_v1';
@@ -43,6 +43,7 @@ let initialised = false;
 let syncTimer = 0;
 let lastAction = '';
 let lastActionAt = 0;
+let lastWidgetStyle = '';
 
 /* ===== Чистые функции снимка ===== */
 
@@ -160,22 +161,32 @@ export function buildWidgetSnapshot(state = getState(), weatherData = null, now 
     weatherDesc: hasCode ? describeWeather(code) : '',
     city: shortenWidgetCity(resolveCity(weather, state)),
     season: String(state?.seasonMode ?? 'auto'),
+    // Стиль прозрачности виджета: glass | solid | floating (Часть 3)
+    widgetStyle: resolveWidgetStyle(state),
     tasks,
   };
+}
+
+/** Стиль виджета из состояния: неизвестное значение → «лёгкое стекло». */
+export function resolveWidgetStyle(state = getState()) {
+  const style = state?.widgetStyle;
+  return WIDGET_STYLES.includes(style) ? style : 'glass';
 }
 
 /* ===== Синхронизация с нативным плагином ===== */
 
 /**
  * Отправляет снимок в AeroWidget.updateSnapshot() с дедупликацией.
+ * @param {{ weather?: object|null, force?: boolean }} options
+ *   force — игнорировать дедупликацию (смена стиля виджета должна применяться сразу)
  * @returns {Promise<{ ok: boolean, skipped: boolean, reason?: string }>}
  */
-export async function syncWidgetSnapshot({ weather } = {}) {
+export async function syncWidgetSnapshot({ weather, force = false } = {}) {
   const plugin = getWidgetPlugin();
   const snapshot = buildWidgetSnapshot(getState(), weather ?? null, new Date());
   const signature = JSON.stringify({ ...snapshot, updatedAt: 0 });
 
-  if (signature === lastSignature) {
+  if (!force && signature === lastSignature) {
     return { ok: true, skipped: true, reason: 'unchanged' };
   }
 
@@ -210,7 +221,19 @@ export function initWidgetBridge({ onAction } = {}) {
 
   const handler = typeof onAction === 'function' ? onAction : () => {};
 
+  lastWidgetStyle = resolveWidgetStyle(getState());
+
   subscribe(() => scheduleSync());
+
+  // Смена стиля прозрачности должна доехать до рабочего стола мгновенно:
+  // JSON снимка уже изменился, поэтому идём мимо дебаунса и дедупликации.
+  subscribe(() => {
+    const style = resolveWidgetStyle(getState());
+    if (style === lastWidgetStyle) return;
+
+    lastWidgetStyle = style;
+    void syncWidgetSnapshot({ force: true });
+  });
 
   if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
     window.addEventListener('aero:weather-updated', (event) => {

@@ -12,6 +12,13 @@ export const STORAGE_KEY = 'aero_calendar_v1';
 export const STATE_EVENT = 'aero:state-change';
 export const SEASON_MODES = ['auto', 'winter', 'spring', 'summer', 'autumn'];
 export const ALARM_MELODY_IDS = ['crystal', 'aero', 'soft', 'chime'];
+/**
+ * Стили прозрачности нативного виджета (Часть 3):
+ *  - glass    — лёгкое полупрозрачное стекло с оттенком погоды (по умолчанию);
+ *  - solid    — плотный глянцевый Aero для ярких и пёстрых обоев;
+ *  - floating — без общей рамки: часы, погода и пилюли задач парят на обоях.
+ */
+export const WIDGET_STYLES = ['glass', 'solid', 'floating'];
 
 /* ===== Настройки ИИ-ассистента (Этап 3) ===== */
 // OpenAI-совместимый шлюз и модель по умолчанию: после установки APK они уже
@@ -225,6 +232,8 @@ export function createDefaultState() {
     liveGlassEnabled: true,
     // Тактильный отклик: нативный performHapticFeedback или navigator.vibrate
     hapticsEnabled: true,
+    // Стиль прозрачности нативного виджета: glass | solid | floating
+    widgetStyle: 'glass',
     events: [
       // Тестовые события на сегодня — для проверки вёрстки на этапе 1
       {
@@ -411,6 +420,8 @@ function normalizeState(raw) {
     dayPhaseEnabled: raw.dayPhaseEnabled !== false,
     liveGlassEnabled: raw.liveGlassEnabled !== false,
     hapticsEnabled: raw.hapticsEnabled !== false,
+    // Миграция: неизвестный или отсутствующий стиль виджета — «лёгкое стекло»
+    widgetStyle: WIDGET_STYLES.includes(raw.widgetStyle) ? raw.widgetStyle : 'glass',
     events: Array.isArray(raw.events) ? raw.events.map(normalizeEvent) : [],
     alarms: Array.isArray(raw.alarms) ? raw.alarms.map(normalizeAlarm) : [],
   };
@@ -574,14 +585,21 @@ export function setClockSettings({ useSystemClock, systemClockSkipUi } = {}) {
 }
 
 /**
- * Внешний вид и ощущения: атмосфера времени суток, «живое стекло» от гироскопа
- * и тактильный отклик. Все три переключателя по умолчанию включены.
+ * Внешний вид и ощущения: атмосфера времени суток, «живое стекло» от гироскопа,
+ * тактильный отклик и стиль прозрачности нативного виджета.
+ * Все переключатели по умолчанию включены, стиль виджета — «лёгкое стекло».
  */
-export function setVisualSettings({ dayPhaseEnabled, liveGlassEnabled, hapticsEnabled } = {}) {
+export function setVisualSettings({
+  dayPhaseEnabled,
+  liveGlassEnabled,
+  hapticsEnabled,
+  widgetStyle,
+} = {}) {
   return commit((draft) => {
     if (typeof dayPhaseEnabled === 'boolean') draft.dayPhaseEnabled = dayPhaseEnabled;
     if (typeof liveGlassEnabled === 'boolean') draft.liveGlassEnabled = liveGlassEnabled;
     if (typeof hapticsEnabled === 'boolean') draft.hapticsEnabled = hapticsEnabled;
+    if (WIDGET_STYLES.includes(widgetStyle)) draft.widgetStyle = widgetStyle;
   }, { type: 'visual-settings' });
 }
 

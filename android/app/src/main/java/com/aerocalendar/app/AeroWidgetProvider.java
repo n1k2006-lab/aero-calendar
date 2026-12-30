@@ -82,6 +82,16 @@ public class AeroWidgetProvider extends AppWidgetProvider {
     private static final int MODE_MEDIUM = 1;
     private static final int MODE_LARGE = 2;
 
+    /**
+     * Стили прозрачности виджета (значения общие с WIDGET_STYLES в state.js):
+     *   glass    — лёгкое стекло с динамическим оттенком погоды (по умолчанию);
+     *   solid    — плотный глянцевый Aero для ярких и пёстрых обоев;
+     *   floating — без общей рамки: часы, погода и пилюли задач парят на обоях.
+     */
+    private static final String STYLE_GLASS = "glass";
+    private static final String STYLE_SOLID = "solid";
+    private static final String STYLE_FLOATING = "floating";
+
     private static final int COLOR_TITLE = 0xFFFFFFFF;
     private static final int COLOR_PAST = 0x8AFFFFFF;
 
@@ -241,9 +251,10 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         RemoteViews views = new RemoteViews(context.getPackageName(), layoutRes);
         Date now = new Date();
 
-        // Динамический Aero-оттенок стекла под текущую погоду
+        // Стиль прозрачности из настроек приложения: glass | solid | floating.
+        // Для «glass» остаётся прежний динамический Aero-оттенок под погоду.
         views.setInt(R.id.widget_root, "setBackgroundResource",
-            pickBackgroundRes(snapshot.weatherCode, snapshot.isDay));
+            pickRootBackgroundRes(snapshot.widgetStyle, snapshot.weatherCode, snapshot.isDay));
 
         // Три цветных кадра живой погоды внутри ViewFlipper
         int[] frames = pickWeatherFrames(snapshot.weatherCode, snapshot.isDay);
@@ -265,15 +276,17 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         }
 
         views.setTextViewText(R.id.widget_info_line, infoText(now, snapshot, mode));
-        bindTasks(views, context, tasks, mode);
+        bindTasks(views, context, tasks, mode, snapshot.widgetStyle);
         return views;
     }
 
-    private static void bindTasks(RemoteViews views, Context context, List<Task> tasks, int mode) {
+    private static void bindTasks(RemoteViews views, Context context, List<Task> tasks, int mode, String widgetStyle) {
+        int chipRes = pickTaskChipRes(widgetStyle);
+
         if (mode == MODE_LARGE) {
-            bindRows(views, context, tasks, LARGE_ROWS, LARGE_TIMES, LARGE_DAYS, LARGE_TITLES, LARGE_TASKS);
+            bindRows(views, context, tasks, LARGE_ROWS, LARGE_TIMES, LARGE_DAYS, LARGE_TITLES, LARGE_TASKS, chipRes);
         } else {
-            bindRows(views, context, tasks, MEDIUM_ROWS, MEDIUM_TIMES, MEDIUM_DAYS, MEDIUM_TITLES, MEDIUM_TASKS);
+            bindRows(views, context, tasks, MEDIUM_ROWS, MEDIUM_TIMES, MEDIUM_DAYS, MEDIUM_TITLES, MEDIUM_TASKS, chipRes);
         }
 
         boolean empty = tasks.isEmpty();
@@ -283,8 +296,11 @@ public class AeroWidgetProvider extends AppWidgetProvider {
 
     /** Заполняет фиксированные слоты строк и прячет всё, что не поместилось. */
     private static void bindRows(RemoteViews views, Context context, List<Task> tasks, int[] rows,
-                                 int[] times, int[] days, int[] titles, int limit) {
+                                 int[] times, int[] days, int[] titles, int limit, int chipRes) {
         for (int index = 0; index < rows.length; index += 1) {
+            // Подложка строки под выбранный стиль: лёгкая, плотная или парящая
+            views.setInt(rows[index], "setBackgroundResource", chipRes);
+
             boolean visible = index < limit && index < tasks.size();
 
             if (!visible) {
@@ -369,6 +385,9 @@ public class AeroWidgetProvider extends AppWidgetProvider {
             snapshot.city = shortenCity(json.optString("city", "").trim());
             snapshot.weatherCode = json.optInt("weatherCode", -1);
             snapshot.isDay = json.optBoolean("isDay", true);
+            // Стиль прозрачности из настроек приложения (по умолчанию «лёгкое стекло»)
+            String widgetStyle = json.optString("widgetStyle", "glass");
+            snapshot.widgetStyle = normalizeWidgetStyle(widgetStyle);
 
             JSONArray tasks = json.optJSONArray("tasks");
             if (tasks == null) return snapshot;
@@ -443,6 +462,36 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         }
 
         return R.drawable.widget_aero_bg;
+    }
+
+    /**
+     * Фон корня под выбранный стиль прозрачности:
+     *   floating → полностью прозрачный, без общей рамки;
+     *   solid    → плотный глянцевый Aero;
+     *   glass    → лёгкое стекло с динамическим оттенком погоды.
+     */
+    static int pickRootBackgroundRes(String widgetStyle, int code, boolean isDay) {
+        if (STYLE_FLOATING.equals(widgetStyle)) return R.drawable.widget_aero_bg_floating;
+        if (STYLE_SOLID.equals(widgetStyle)) return R.drawable.widget_aero_bg_solid;
+
+        return pickBackgroundRes(code, isDay);
+    }
+
+    /** Подложка строки задачи под выбранный стиль виджета. */
+    static int pickTaskChipRes(String widgetStyle) {
+        if (STYLE_FLOATING.equals(widgetStyle)) return R.drawable.widget_task_chip_floating;
+        if (STYLE_SOLID.equals(widgetStyle)) return R.drawable.widget_task_chip_solid;
+
+        return R.drawable.widget_task_chip;
+    }
+
+    /** Любое неизвестное значение widgetStyle из JS сводим к «лёгкому стеклу». */
+    static String normalizeWidgetStyle(String raw) {
+        String style = raw == null ? "" : raw.trim().toLowerCase(Locale.US);
+        if (STYLE_SOLID.equals(style)) return STYLE_SOLID;
+        if (STYLE_FLOATING.equals(style)) return STYLE_FLOATING;
+
+        return STYLE_GLASS;
     }
 
     /* ===== Выбор задач: сегодня по времени, затем ближайшее завтра ===== */
@@ -583,6 +632,7 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         String city = "";
         int weatherCode = -1;
         boolean isDay = true;
+        String widgetStyle = STYLE_GLASS;
         final List<Task> tasks = new ArrayList<>();
     }
 

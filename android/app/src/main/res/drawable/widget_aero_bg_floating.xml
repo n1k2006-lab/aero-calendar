@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  «Парящий» режим: общий фон виджета полностью прозрачный, без обводки.
+  Часы, погода и стеклянные пилюли задач рисуются прямо на обоях,
+  как родной верхний виджет часов Android.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#00000000" />
+</shape>

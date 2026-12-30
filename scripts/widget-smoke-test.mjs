@@ -6,6 +6,8 @@
  *    отсечение вчерашних и далёких событий, форматирование температуры;
  *  - дедупликацию updateSnapshot() и обработку consumePendingAction() → 'voice'
  *    через мок Capacitor.Plugins.AeroWidget;
+ *  - стиль прозрачности виджета (Часть 3): widgetStyle в снимке (glass/solid/floating),
+ *    force-синхронизацию, drawable-ресурсы стилей и обработку в AeroWidgetProvider;
  *  - наличие и базовую XML-валидность всех нативных Android-файлов виджета.
  *
  * Запуск: npm run test:widget (node scripts/widget-smoke-test.mjs)
@@ -874,6 +876,212 @@ check(
 check(
   'layout.css: док с минимальным отступом 10px от нижней кромки',
   layoutCss.includes('bottom: calc(10px + var(--safe-bottom))'),
+);
+
+/* ===== Тест 8: стиль прозрачности виджета (Часть 3) ===== */
+
+console.log('\nТест 8 — widgetStyle: снимок, нативные ресурсы и провайдер');
+
+check(
+  'state.js: WIDGET_STYLES = glass | solid | floating',
+  JSON.stringify(state.WIDGET_STYLES) === '["glass","solid","floating"]',
+  JSON.stringify(state.WIDGET_STYLES),
+);
+check('снимок: стиль по умолчанию — glass', snapshot.widgetStyle === 'glass', snapshot.widgetStyle);
+
+const styleSnapshot = (style) => bridge.buildWidgetSnapshot({ ...state.getState(), widgetStyle: style }, weather, NOW);
+check('снимок: widgetStyle = solid', styleSnapshot('solid').widgetStyle === 'solid');
+check('снимок: widgetStyle = floating', styleSnapshot('floating').widgetStyle === 'floating');
+check('снимок: неизвестный стиль → glass', styleSnapshot('neon').widgetStyle === 'glass', styleSnapshot('neon').widgetStyle);
+check('снимок: пустое состояние → glass', bridge.buildWidgetSnapshot({}, weather, NOW).widgetStyle === 'glass');
+check('resolveWidgetStyle(): fallback на glass', bridge.resolveWidgetStyle({ widgetStyle: 'neon' }) === 'glass');
+check('resolveWidgetStyle(): валидный стиль сохраняется', bridge.resolveWidgetStyle({ widgetStyle: 'floating' }) === 'floating');
+
+state.setVisualSettings({ widgetStyle: 'floating' });
+check('setVisualSettings сохраняет стиль в state.js', state.getState().widgetStyle === 'floating', state.getState().widgetStyle);
+check('снимок берёт стиль из state.js', bridge.buildWidgetSnapshot(state.getState(), weather, NOW).widgetStyle === 'floating');
+state.setVisualSettings({ widgetStyle: 'neon' });
+check('невалидный стиль игнорируется', state.getState().widgetStyle === 'floating', state.getState().widgetStyle);
+state.setVisualSettings({ widgetStyle: 'glass' });
+
+// force: смена стиля обновляет виджет сразу, минуя дедупликацию подписи
+const styleCalls = [];
+globalThis.Capacitor = {
+  isNativePlatform: () => true,
+  Plugins: {
+    AeroWidget: {
+      updateSnapshot: async ({ snapshot: payload }) => {
+        styleCalls.push(payload);
+        return { ok: true };
+      },
+    },
+  },
+};
+
+await bridge.syncWidgetSnapshot({ force: true });
+const callsAfterForce = styleCalls.length;
+await bridge.syncWidgetSnapshot({ force: true });
+check('syncWidgetSnapshot({ force: true }) обходит дедупликацию', styleCalls.length > callsAfterForce, String(styleCalls.length));
+
+let forcedPayload = {};
+try {
+  forcedPayload = JSON.parse(styleCalls.at(-1) ?? '{}');
+} catch (error) {
+  forcedPayload = {};
+}
+check('в JSON снимка есть widgetStyle', typeof forcedPayload.widgetStyle === 'string', String(forcedPayload.widgetStyle));
+delete globalThis.Capacitor;
+
+/* --- Новые drawable-ресурсы стилей --- */
+
+const bgSolid = readXml(join(resDir, 'drawable', 'widget_aero_bg_solid.xml'));
+const bgFloating = readXml(join(resDir, 'drawable', 'widget_aero_bg_floating.xml'));
+const chipFloating = readXml(join(resDir, 'drawable', 'widget_task_chip_floating.xml'));
+const chipSolid = readXml(join(resDir, 'drawable', 'widget_task_chip_solid.xml'));
+
+check('drawable bg_solid: файл есть и XML корректен', bgSolid.ok && bgSolid.text.includes('<layer-list'), bgSolid.error);
+check(
+  'drawable bg_solid: плотное стекло #D90C1E30 → #EB071320',
+  bgSolid.text.includes('#D90C1E30') && bgSolid.text.includes('#EB071320'),
+);
+check(
+  'drawable bg_solid: яркая рамка 1dp #66FFFFFF и скругление 24dp',
+  bgSolid.text.includes('#66FFFFFF') && /android:radius="24dp"/.test(bgSolid.text) && /android:color="#66FFFFFF"/.test(bgSolid.text),
+);
+check(
+  'drawable bg_solid: выраженный верхний блик #44FFFFFF → #00FFFFFF',
+  bgSolid.text.includes('#44FFFFFF') && bgSolid.text.includes('#00FFFFFF'),
+);
+check('drawable bg_floating: файл есть и XML корректен', bgFloating.ok, bgFloating.error);
+check('drawable bg_floating: полностью прозрачный #00000000', bgFloating.text.includes('#00000000'), bgFloating.error);
+check('drawable bg_floating: без обводки', !bgFloating.text.includes('<stroke'));
+check(
+  'drawable chip_floating: #66091624, радиус 14dp, кайма #3DFFFFFF',
+  chipFloating.ok && chipFloating.text.includes('#66091624') && /android:radius="14dp"/.test(chipFloating.text)
+    && chipFloating.text.includes('#3DFFFFFF'),
+  chipFloating.error,
+);
+check(
+  'drawable chip_solid: #24FFFFFF, радиус 12dp, кайма #2EFFFFFF',
+  chipSolid.ok && chipSolid.text.includes('#24FFFFFF') && /android:radius="12dp"/.test(chipSolid.text)
+    && chipSolid.text.includes('#2EFFFFFF'),
+  chipSolid.error,
+);
+
+/* --- Провайдер: обработка всех трёх стилей --- */
+
+check(
+  'provider: читает widgetStyle из снимка (дефолт glass)',
+  provider.includes('json.optString("widgetStyle", "glass")'),
+);
+check(
+  'provider: pickRootBackgroundRes(String widgetStyle, int code, boolean isDay)',
+  /static int pickRootBackgroundRes\(String widgetStyle, int code, boolean isDay\)/.test(provider),
+);
+check(
+  'provider: pickTaskChipRes(String widgetStyle)',
+  /static int pickTaskChipRes\(String widgetStyle\)/.test(provider),
+);
+check(
+  'provider: floating → widget_aero_bg_floating',
+  provider.includes('return R.drawable.widget_aero_bg_floating'),
+);
+check(
+  'provider: solid → widget_aero_bg_solid',
+  provider.includes('return R.drawable.widget_aero_bg_solid'),
+);
+check(
+  'provider: floating → widget_task_chip_floating',
+  provider.includes('return R.drawable.widget_task_chip_floating'),
+);
+check(
+  'provider: solid → widget_task_chip_solid',
+  provider.includes('return R.drawable.widget_task_chip_solid'),
+);
+check(
+  'provider: glass → динамический оттенок погоды',
+  provider.includes('return pickBackgroundRes(code, isDay);'),
+);
+check(
+  'provider: стиль применяется к фону корня',
+  provider.includes('pickRootBackgroundRes(snapshot.widgetStyle, snapshot.weatherCode, snapshot.isDay)'),
+);
+check(
+  'provider: пилюли строк перекрашиваются под стиль',
+  provider.includes('views.setInt(rows[index], "setBackgroundResource", chipRes)'),
+);
+check(
+  'provider: неизвестный стиль нормализуется в glass',
+  provider.includes('static String normalizeWidgetStyle(String raw)')
+    && provider.includes('return STYLE_GLASS;'),
+);
+check(
+  'provider: константы стилей совпадают с state.js',
+  provider.includes('STYLE_GLASS = "glass"')
+    && provider.includes('STYLE_SOLID = "solid"')
+    && provider.includes('STYLE_FLOATING = "floating"'),
+);
+
+/* --- Мягкая тень текста во всех трёх макетах --- */
+
+['compact', 'medium', 'large'].forEach((key) => {
+  const layout = layoutBody[key];
+  const shadows = (layout.match(/android:shadowColor="#B3000000"/g) || []).length;
+  check(
+    `${key}: мягкая тень #B3000000 не меньше чем у трёх текстов`,
+    shadows >= 3,
+    String(shadows),
+  );
+  check(
+    `${key}: shadowDy="2" и shadowRadius="6"`,
+    /android:shadowDy="2"/.test(layout) && /android:shadowRadius="6"/.test(layout),
+  );
+});
+
+check(
+  'medium: часы, температура и строка «дата · город · погода» с тенью',
+  /@\+id\/widget_info_line"[\s\S]{0,400}android:shadowRadius="6"/.test(medium),
+);
+check(
+  'large: часы, температура и строка «дата · город · погода» с тенью',
+  /@\+id\/widget_info_line"[\s\S]{0,400}android:shadowRadius="6"/.test(large),
+);
+check(
+  'compact: дата, температура и строка задачи с тенью',
+  /@\+id\/widget_task_line"[\s\S]{0,500}android:shadowColor="#B3000000"/.test(compact)
+    && /@\+id\/widget_temp"[\s\S]{0,400}android:shadowRadius="6"/.test(compact),
+);
+
+/* --- Настройки: чипсы выбора стиля --- */
+
+const mainJsSource = readFileSync(join(root, 'src', 'js', 'main.js'), 'utf8');
+const stateSource = readFileSync(join(root, 'src', 'js', 'state.js'), 'utf8');
+const bridgeSource = readFileSync(join(root, 'src', 'js', 'widget-bridge.js'), 'utf8');
+
+check(
+  'index.html: три чипса стиля виджета',
+  ['glass', 'solid', 'floating'].every((style) => indexHtml.includes(`data-widget-style="${style}"`)),
+);
+check(
+  'index.html: подписи «Лёгкое стекло», «Плотный Aero», «Парящий»',
+  indexHtml.includes('Лёгкое стекло') && indexHtml.includes('Плотный Aero') && indexHtml.includes('Парящий'),
+);
+check(
+  'main.js: сохранение стиля через setVisualSettings',
+  mainJsSource.includes('setVisualSettings({ widgetStyle: style })'),
+);
+check('main.js: подсветка активного чипса', mainJsSource.includes('button.dataset.widgetStyle === widgetStyle'));
+check(
+  'state.js: widgetStyle в миграции',
+  stateSource.includes("widgetStyle: WIDGET_STYLES.includes(raw.widgetStyle) ? raw.widgetStyle : 'glass'"),
+);
+check(
+  'widget-bridge: стиль попадает в снимок',
+  bridgeSource.includes('widgetStyle: resolveWidgetStyle(state)'),
+);
+check(
+  'widget-bridge: force-синхронизация при смене стиля',
+  bridgeSource.includes('syncWidgetSnapshot({ force: true })'),
 );
 
 /* ===== Итог ===== */
