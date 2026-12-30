@@ -64,6 +64,9 @@ const MAX_EVENTS_IN_PROMPT = 80;
 const MAX_ALARMS_IN_PROMPT = 40;
 const DEFAULT_NOTE = 'Enter — отправить, Shift+Enter — новая строка. История чата хранится только в браузере.';
 
+/** Временная подсказка для одного тихого повтора, если модель ответила не-JSON. */
+const JSON_RETRY_HINT = 'Ответ не является валидным JSON. Верни ТОЛЬКО JSON-объект {"reply":"...","actions":[...]} без пояснений и markdown.';
+
 const WEEKDAYS_FULL = [
   'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье',
 ];
@@ -317,6 +320,9 @@ function loadHistory() {
         undone: Boolean(item.undone),
         raw: Boolean(item.raw),
         error: Boolean(item.error),
+        appliedActions: Array.isArray(item.appliedActions)
+          ? item.appliedActions.filter((action) => action && typeof action === 'object').slice(0, MAX_ACTIONS)
+          : [],
         prompt: typeof item.prompt === 'string' ? String(item.prompt).slice(0, 1200) : '',
       }))
       .slice(-CHAT_LIMIT);
@@ -331,8 +337,8 @@ function saveHistory() {
     const payload = messages
       .filter((message) => message.role === 'user' || message.role === 'assistant')
       .slice(-CHAT_LIMIT)
-      .map(({ id, role, text, at, badges, hadChanges, undone, raw, error, prompt }) => ({
-        id, role, text, at, badges, hadChanges, undone, raw, error, prompt,
+      .map(({ id, role, text, at, badges, hadChanges, undone, raw, error, appliedActions, prompt }) => ({
+        id, role, text, at, badges, hadChanges, undone, raw, error, appliedActions, prompt,
       }));
     localStorage.setItem(CHAT_KEY, JSON.stringify(payload));
   } catch (error) {
@@ -353,6 +359,7 @@ function pushMessage(message) {
     undone: false,
     raw: false,
     error: false,
+    appliedActions: [],
     prompt: '',
     ...message,
   };
@@ -637,6 +644,8 @@ function buildSystemPrompt() {
     '',
     'ФОРМАТ ОТВЕТА — только JSON, без markdown и без текста вокруг:',
     '{ "reply": "естественный лаконичный ответ по-русски", "actions": [ ... ] }',
+    'СТРОГО: ответ начинается с "{" и заканчивается "}", без приветствий, пояснений и markdown-блоков до/после объекта.',
+    'Каждый ответ — ровно один JSON-объект, даже если модель ошиблась в прошлый раз.',
     '',
     'ПОЛЕ reply:',
     '- 1–3 коротких предложения, пригодных для озвучки голосом;',
@@ -670,6 +679,7 @@ function buildSystemPrompt() {
     '',
     'ПРАВИЛА ДАННЫХ:',
     '- Никогда не выдумывай id: для update, toggle и delete бери только id из списков ниже;',
+    '- НИКОГДА не пиши «Таймер запущен», «Будильник поставлен», «Удалил» и подобное, если в actions нет соответствующего действия;',
     '- Если подходящей записи нет, ничего не удаляй и не меняй — объясни это в reply, actions оставь пустым;',
     '- Для будильника либо дни повторения (days), либо конкретная дата (date): если заданы дни, date = null;',
     '- Мелодии: crystal (хрустальный звон), aero (утренний), soft (мягкий аккорд), chime (чёткий сигнал);',
@@ -677,6 +687,7 @@ function buildSystemPrompt() {
     '',
     'ПРАВИЛА ТАЙМЕРОВ (действие set_timer):',
     '- «поставь таймер на 15 минут», «засеки 15 минут», «таймер на 1 час 30 минут» → set_timer;',
+    '- если единицы не названы («поставь таймер на 15», «засеки 20»), для чисел 1–120 считай минуты и НЕ переспрашивай;',
     '- seconds — целое число секунд от 1 до 86400: 1 минута = 60, 1 час = 3600;',
     '- label — короткое описание из фразы пользователя («проверить духовку»), без кавычек и эмодзи;',
     '- таймер — это не будильник и не напоминание: не дублируй его через add_alarm или add_event.',
@@ -704,9 +715,25 @@ function buildSystemPrompt() {
 function buildApiHistory() {
   return messages
     .filter((message) => (message.role === 'user' || message.role === 'assistant')
-      && message.text && !message.error)
+      && message.text
+      && !message.error
+      && !message.raw)
     .slice(-API_HISTORY_LIMIT)
-    .map((message) => ({ role: message.role, content: message.text }));
+    .map((message) => {
+      if (message.role !== 'assistant') {
+        return { role: 'user', content: message.text };
+      }
+
+      // Прошлые ответы ассистента ВСЕГДА уходят как валидный JSON-контракт:
+      // голый текст в истории учит прокси отвечать обычным текстом со 2-го раза.
+      return {
+        role: 'assistant',
+        content: JSON.stringify({
+          reply: message.text,
+          actions: Array.isArray(message.appliedActions) ? message.appliedActions : [],
+        }),
+      };
+    });
 }
 
 /** Достаёт JSON из ответа модели: поддерживает JSON-обёртки и мусор вокруг объекта. */
@@ -1101,7 +1128,7 @@ function errorCodeForStatus(status) {
   return 'unknown';
 }
 
-async function requestCompletion(prompt, config, history) {
+async function requestCompletion(prompt, config, history, extraMessages = []) {
   const controller = new AbortController();
   const timeout = window.setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
 
@@ -1118,6 +1145,7 @@ async function requestCompletion(prompt, config, history) {
           { role: 'system', content: buildSystemPrompt() },
           ...history,
           { role: 'user', content: prompt },
+          ...extraMessages,
         ],
         response_format: { type: 'json_object' },
         temperature: 0.3,
@@ -1177,6 +1205,21 @@ export async function askAssistant(text, { fromVoice = false } = {}) {
     console.warn('[ai-assistant] Непредвиденная ошибка запроса:', error);
     response = { error: 'unknown' };
   }
+
+  let payload = response.error ? null : extractJson(response.content);
+
+  // Один тихий повтор: OpenAI-совместимые прокси иногда отвечают обычным текстом
+  if (!response.error && !payload) {
+    try {
+      const retry = await requestCompletion(prompt, config, history, [
+        { role: 'user', content: JSON_RETRY_HINT },
+      ]);
+      if (!retry.error) payload = extractJson(retry.content);
+    } catch (error) {
+      console.warn('[ai-assistant] Повторный запрос JSON не удался:', error);
+    }
+  }
+
   busy = false;
 
   if (response.error) {
@@ -1187,12 +1230,15 @@ export async function askAssistant(text, { fromVoice = false } = {}) {
     return { ok: false, reply: message, actions: [], changes: 0, badges: [], error: response.error };
   }
 
-  const payload = extractJson(response.content);
   if (!payload) {
     const rawText = String(response.content ?? '').trim() || 'Модель вернула пустой ответ.';
     pushMessage({ role: 'assistant', text: rawText, raw: true, error: true, prompt });
     saveHistory();
     render();
+
+    // Сбой формата не должен «глотать» озвучку ответа
+    if (getState().aiAutoSpeak || fromVoice) speak(rawText);
+
     return { ok: false, reply: rawText, actions: [], changes: 0, badges: [], error: 'parse' };
   }
 
@@ -1205,6 +1251,7 @@ export async function askAssistant(text, { fromVoice = false } = {}) {
     text: reply,
     badges: applied.badges,
     hadChanges: applied.changes > 0,
+    appliedActions: actions,
     prompt,
   });
 

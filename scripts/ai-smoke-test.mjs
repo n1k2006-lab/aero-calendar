@@ -450,6 +450,75 @@ check('миграция: systemClockSkipUi = false', migrated.getState().systemC
 
 state.resetState();
 
+/* ===== Тест 9: JSON-история и автоповтор при не-JSON ===== */
+
+console.log('\nТест 9 — история диалога в JSON и тихий повтор при не-JSON');
+
+state.resetState();
+state.setApiKey('sk-test-key');
+storage.delete('aero_ai_chat_v1');
+
+// 9.1 — второй запрос несёт прошлый ответ ассистента валидным JSON
+nextResponse = okResponse(JSON.stringify({ reply: 'Первый ответ.', actions: [] }));
+await assistant.askAssistant('первое сообщение');
+
+nextResponse = okResponse(JSON.stringify({ reply: 'Второй ответ.', actions: [] }));
+await assistant.askAssistant('второе сообщение');
+
+const secondBody = JSON.parse(lastRequest.options.body);
+const assistantHistory = secondBody.messages.filter((message) => message.role === 'assistant');
+check('в history есть ответ ассистента', assistantHistory.length >= 1, JSON.stringify(secondBody.messages.map((m) => m.role)));
+
+let parsedHistory = null;
+try {
+  parsedHistory = JSON.parse(assistantHistory.at(-1).content);
+} catch (error) {
+  parsedHistory = null;
+}
+check('прошлый ответ уходит валидным JSON, а не текстом', Boolean(parsedHistory), String(assistantHistory.at(-1)?.content));
+check('в JSON-истории есть reply', parsedHistory?.reply === 'Первый ответ.', JSON.stringify(parsedHistory));
+check('в JSON-истории есть массив actions', Array.isArray(parsedHistory?.actions), JSON.stringify(parsedHistory));
+
+// 9.2 — голый текст → один автоповтор → JSON с set_timer
+let retryCalls = 0;
+const retryRequests = [];
+
+nextResponse = (url, options = {}) => {
+  retryCalls += 1;
+  try {
+    retryRequests.push(JSON.parse(options.body));
+  } catch (error) {
+    retryRequests.push(null);
+  }
+
+  if (retryCalls === 1) return okResponse('Сейчас поставлю таймер, секунду.');
+
+  return okResponse(JSON.stringify({
+    reply: 'Таймер на 15 минут запущен.',
+    actions: [{ type: 'set_timer', data: { seconds: 900, label: 'Проверить духовку' } }],
+  }));
+};
+
+const retried = await assistant.askAssistant('поставь таймер на 15');
+
+check('сделан ровно один автоповтор', retryCalls === 2, String(retryCalls));
+check(
+  'автоповтор содержит подсказку про JSON',
+  String(retryRequests[1]?.messages?.at(-1)?.content ?? '').includes('валидным JSON'),
+  JSON.stringify(retryRequests[1]?.messages?.at(-1)),
+);
+check('после повтора ответ ok', retried.ok === true, JSON.stringify(retried));
+check(
+  'после повтора action set_timer выполнен',
+  retried.actions.some((action) => action.type === 'set_timer' && action.data.seconds === 900),
+  JSON.stringify(retried.actions),
+);
+check(
+  'бейдж таймера в ответе',
+  retried.badges.some((badge) => badge.includes('⏱ Таймер 15 мин')),
+  JSON.stringify(retried.badges),
+);
+
 /* ===== Итог ===== */
 
 console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);

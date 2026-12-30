@@ -939,6 +939,15 @@ svg {
 /* =========================================================
    ИИ-ассистент и голос
    ========================================================= */
+
+/*
+ * Вкладка ИИ: поле ввода и кнопки «Отправить»/микрофон должны полностью
+ * прокручиваться выше плавающего Aero-дока на мобильных экранах.
+ */
+#view-ai {
+  padding-bottom: calc(116px + var(--safe-bottom));
+}
+
 .ai-block {
   display: flex;
   flex-direction: column;
@@ -2399,6 +2408,10 @@ select.aero-input option {
 }
 
 @media (max-width: 560px) {
+  #view-ai {
+    padding-bottom: calc(128px + var(--safe-bottom));
+  }
+
   .ai-panel .panel-block__head {
     flex-wrap: wrap;
   }
