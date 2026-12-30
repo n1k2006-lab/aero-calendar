@@ -19,7 +19,9 @@ import {
   normalizeCustomRssUrls,
 } from './state.js';
 
-export const NEWS_CACHE_KEY = 'aero_news_cache_v1';
+export const NEWS_CACHE_KEY = 'aero_news_cache_v2';
+/** Старый ключ: чистим вместе с новым, чтобы кэш без картинок не скрывал фото. */
+export const NEWS_CACHE_KEY_LEGACY = 'aero_news_cache_v1';
 export const NEWS_CACHE_TTL = 30 * 60 * 1000;
 export const NEWS_USER_AGENT = 'Mozilla/5.0 (Linux; Android 14) AeroCalendar/1.0';
 export const NEWS_SUMMARY_LIMIT = 240;
@@ -173,6 +175,170 @@ function parseDate(value) {
   return Number.isNaN(date.getTime()) ? '' : date.toISOString();
 }
 
+/* ===== Изображения новостей: извлекаем ДО вычистки HTML-тегов ===== */
+
+/** Трекеры, счётчики и служебные пиксели — такие «картинки» не показываем. */
+const TRACKING_IMAGE_RE = /(mc\.yandex|top-fwz1|counter|pixel|feedburner|doubleclick|1x1)/i;
+/** Расширения настоящих картинок. */
+const IMAGE_EXT_RE = /\.(jpe?g|png|webp|gif|avif|bmp)(?:[?#]|$)/i;
+/** Видео и аудио в enclosure/media:content — не обложки. */
+const MEDIA_STREAM_RE = /\.(mp4|m4v|mov|webm|avi|mkv|mp3|m4a|aac|oga|ogg|opus|wav|flac)(?:[?#]|$)/i;
+
+/**
+ * Приводит URL картинки к безопасному виду:
+ *  - декодирует HTML-сущности (&amp; → &);
+ *  - протокол-относительные //cdn… → https://cdn…;
+ *  - принимает только http(s), отбрасывает data:, пустые строки и трекеры.
+ */
+export function sanitizeNewsImage(value) {
+  let url = decodeHtmlEntities(unwrapCdata(value)).trim();
+  if (!url) return '';
+  if (url.startsWith('//')) url = `https:${url}`;
+  if (!/^https?:\/\//i.test(url)) return '';
+  if (TRACKING_IMAGE_RE.test(url)) return '';
+
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.toString();
+  } catch (error) {
+    return '';
+  }
+}
+
+/** Открывающие теги вида <media:content …> в порядке появления. */
+function openingTags(block, tagName) {
+  const re = new RegExp(`<${tagName}\\b[^>]*>`, 'gi');
+  return String(block ?? '').match(re) ?? [];
+}
+
+/** Похоже ли на файл картинки или на путь к изображению в CDN. */
+function isImageLikeUrl(url) {
+  return IMAGE_EXT_RE.test(url) || /\/(image|images|img|photo|photos|media|uploads?)\//i.test(url);
+}
+
+/** <media:content url="…"> — обложки большинства лент. */
+function mediaContentImage(block) {
+  for (const tag of openingTags(block, 'media:content')) {
+    const url = sanitizeNewsImage(attributeValue(tag, 'url'));
+    if (!url) continue;
+
+    const medium = attributeValue(tag, 'medium').toLowerCase();
+    const type = attributeValue(tag, 'type').toLowerCase();
+    const isStream = MEDIA_STREAM_RE.test(url)
+      || /^(video|audio)\//.test(type)
+      || medium === 'video'
+      || medium === 'audio';
+    if (isStream && medium !== 'image' && !type.startsWith('image/')) continue;
+
+    if (medium === 'image' || type.startsWith('image/')) return url;
+    if (isImageLikeUrl(url) || !isStream) return url;
+  }
+
+  return '';
+}
+
+/** <media:thumbnail url="…"> — миниатюра ленты. */
+function mediaThumbnailImage(block) {
+  for (const tag of openingTags(block, 'media:thumbnail')) {
+    const url = sanitizeNewsImage(attributeValue(tag, 'url'));
+    if (url) return url;
+  }
+
+  return '';
+}
+
+/** <enclosure url="…" type="image/jpeg"> — вложение-картинка. */
+function enclosureImage(block) {
+  for (const tag of openingTags(block, 'enclosure')) {
+    const url = sanitizeNewsImage(attributeValue(tag, 'url'));
+    if (!url) continue;
+
+    const type = attributeValue(tag, 'type').toLowerCase();
+    if (type.startsWith('image/') || IMAGE_EXT_RE.test(url)) return url;
+  }
+
+  return '';
+}
+
+/** <itunes:image href="…"> и <image><url>…</url></image>. */
+function feedImageTag(block) {
+  for (const tag of openingTags(block, 'itunes:image')) {
+    const url = sanitizeNewsImage(attributeValue(tag, 'href') || attributeValue(tag, 'url'));
+    if (url) return url;
+  }
+
+  const imageBlock = tagContent(block, 'image');
+  if (imageBlock) {
+    const url = sanitizeNewsImage(tagContent(imageBlock, 'url'));
+    if (url) return url;
+  }
+
+  return '';
+}
+
+/** Первый живой <img> внутри сырого HTML (content:encoded / description / summary). */
+function inlineImage(...rawBodies) {
+  for (const body of rawBodies) {
+    const html = decodeHtmlEntities(unwrapCdata(String(body ?? '')));
+    if (!html) continue;
+
+    for (const tag of html.match(/<img\b[^>]*>/gi) ?? []) {
+      const width = attributeValue(tag, 'width');
+      const height = attributeValue(tag, 'height');
+      const tinyWidth = width === '1' || Number(width) === 1;
+      const tinyHeight = height === '1' || Number(height) === 1;
+      if (tinyWidth || tinyHeight) continue;
+
+      const url = sanitizeNewsImage(
+        attributeValue(tag, 'src')
+        || attributeValue(tag, 'data-src')
+        || attributeValue(tag, 'data-original'),
+      );
+      if (url) return url;
+    }
+  }
+
+  return '';
+}
+
+/**
+ * Лучший URL картинки новости — до вычистки HTML-тегов.
+ *
+ * Приоритет: media:content → media:thumbnail → enclosure (image/*) →
+ * itunes:image / <image><url> → первый валидный <img> в сыром теле записи.
+ *
+ * @param {string} rawBlock — целиком <item> / <entry>
+ * @param {string} rawBody — сырое тело (content:encoded, description, summary)
+ * @returns {string} нормализованный URL или ''
+ */
+export function extractItemImage(rawBlock, rawBody = '') {
+  const block = String(rawBlock ?? '');
+  const body = String(rawBody ?? '');
+
+  const candidates = [
+    () => mediaContentImage(block),
+    () => mediaThumbnailImage(block),
+    () => enclosureImage(block),
+    () => feedImageTag(block),
+    () => inlineImage(
+      tagContent(block, 'content:encoded'),
+      tagContent(block, 'encoded'),
+      tagContent(block, 'description'),
+      tagContent(block, 'summary'),
+      tagContent(block, 'content'),
+      body,
+    ),
+  ];
+
+  for (const candidate of candidates) {
+    const url = candidate();
+    if (url) return url;
+  }
+
+  return '';
+}
+
 /** Содержимое тега: <title>…</title>. */
 function tagContent(block, tag) {
   const re = new RegExp(`<${tag}(?:\\s[^>]*)?>([\\s\\S]*?)<\\/${tag}>`, 'i');
@@ -236,7 +402,7 @@ function extractBlocks(xml) {
 
 /**
  * Парсит RSS 2.0 / Atom без DOMParser.
- * @returns {Array<{ title: string, summary: string, link: string, publishedAt: string, source: string, category: string }>}
+ * @returns {Array<{ title: string, summary: string, link: string, image: string, publishedAt: string, source: string, category: string }>}
  */
 export function parseRssXml(xmlText, sourceLabel, categoryId) {
   const source = String(sourceLabel ?? '').trim() || 'RSS';
@@ -255,6 +421,8 @@ export function parseRssXml(xmlText, sourceLabel, categoryId) {
       title,
       summary: truncateSummary(compactText(summarySource)),
       link: extractLink(block),
+      // Картинку ищем до вычистки HTML: внутри content:encoded / description
+      image: extractItemImage(block, summarySource),
       publishedAt: extractPublishedAt(block),
       source,
       category,
@@ -422,6 +590,8 @@ export async function fetchFeedXml(url, fetchImpl) {
         title: compactText(item.title),
         summary: truncateSummary(compactText(item.description)),
         link: sanitizeNewsLink(item.link),
+        // Обложка из веб-шлюза rss2json
+        image: sanitizeNewsImage(item.enclosure?.link || item.thumbnail || ''),
         publishedAt: parseDate(item.pubDate),
       })),
   };
@@ -485,6 +655,8 @@ export function clearNewsCache() {
 
   try {
     storage.removeItem(NEWS_CACHE_KEY);
+    // Старый кэш без картинок тоже удаляем — иначе фото не появятся после обновления
+    storage.removeItem(NEWS_CACHE_KEY_LEGACY);
   } catch (error) {
     console.warn('[news] Не удалось очистить кэш:', error);
   }
@@ -582,6 +754,7 @@ export function mergeNewsItems(items) {
       title: String(item.title).trim(),
       summary: String(item.summary ?? '').trim(),
       link: sanitizeNewsLink(item.link),
+      image: sanitizeNewsImage(item.image),
       publishedAt: String(item.publishedAt ?? ''),
       source: String(item.source ?? '').trim() || 'RSS',
       category: String(item.category ?? '').trim(),

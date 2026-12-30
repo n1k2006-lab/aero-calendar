@@ -243,6 +243,39 @@ body[data-view='news'] .app-main {
   padding-bottom: calc(8px + var(--safe-bottom));
 }
 
+/* =========================================================
+   Полноэкранные плитки новостей (Часть 4)
+   Магнитный доводчик включается только атрибутом
+   html[data-news-snap='true']: news-ui.js ставит его лишь на открытой
+   вкладке новостей в режиме «Экран» и снимает при уходе на другие
+   вкладки или переключении в «Список» — прокрутка Календаря, ИИ и
+   Настроек остаётся прежней.
+   ========================================================= */
+
+html[data-news-snap='true'] {
+  scroll-snap-type: y proximity;
+  scroll-padding-block: 12px;
+}
+
+html[data-news-snap='true'] .news-card--immersive {
+  scroll-snap-align: center;
+  scroll-snap-stop: normal;
+}
+
+/* На телефоне плитка раскрывается практически от края до края */
+@media (max-width: 760px) {
+  .news-feed--immersive {
+    margin-inline: -16px;
+    padding-inline: 6px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html[data-news-snap='true'] {
+    scroll-snap-type: none;
+  }
+}
+
 .view.is-active .calendar-panel {
   min-width: 0;
 }

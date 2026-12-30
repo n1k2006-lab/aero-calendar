@@ -217,6 +217,90 @@ check('Atom: link href без rel', atomItems[1].link === 'https://atom.example/
 check('Atom: экранированный HTML очищен', atomItems[1].summary === 'Текст жирный', atomItems[1].summary);
 check('Atom: published → ISO', atomItems[1].publishedAt === '2025-12-28T10:00:00.000Z', atomItems[1].publishedAt);
 
+/* ===== Тест 2.1: изображения новостей из RSS и Atom ===== */
+
+console.log('\nТест 2.1 — extractItemImage(): media, enclosure, itunes и <img> в CDATA');
+
+check(
+  'enclosure type="image/jpeg" → URL картинки',
+  news.extractItemImage('<item><enclosure url="https://cdn.example.com/a.jpg" type="image/jpeg"/></item>') === 'https://cdn.example.com/a.jpg',
+);
+check(
+  'enclosure video/mp4 → пусто',
+  news.extractItemImage('<item><enclosure url="https://cdn.example.com/a.mp4" type="video/mp4"/></item>') === '',
+);
+check(
+  'media:content medium="image" → URL',
+  news.extractItemImage('<item><media:content medium="image" url="https://cdn.example.com/b.jpg"/></item>') === 'https://cdn.example.com/b.jpg',
+);
+check(
+  'media:thumbnail → URL',
+  news.extractItemImage('<item><media:thumbnail url="https://cdn.example.com/c.jpg"/></item>') === 'https://cdn.example.com/c.jpg',
+);
+check(
+  'itunes:image href → URL',
+  news.extractItemImage('<item><itunes:image href="https://cdn.example.com/d.jpg"/></item>') === 'https://cdn.example.com/d.jpg',
+);
+check(
+  '<image><url> → URL',
+  news.extractItemImage('<item><image><url>https://cdn.example.com/e.png</url></image></item>') === 'https://cdn.example.com/e.png',
+);
+
+const imgInCdata = '<item><description><![CDATA[<p><img src="https://cdn.example.com/pic.jpg?a=1&amp;b=2" width="640" height="480"></p>]]></description></item>';
+check(
+  '<img> в CDATA description: &amp; декодирован',
+  news.extractItemImage(imgInCdata) === 'https://cdn.example.com/pic.jpg?a=1&b=2',
+  news.extractItemImage(imgInCdata),
+);
+check(
+  'трекинговый пиксель (mc.yandex + width=1) игнорируется, берётся настоящее фото',
+  news.extractItemImage(
+    '<item><description><![CDATA[<img src="https://mc.yandex.ru/watch/123" width="1" height="1">'
+      + '<img src="https://cdn.example.com/real.jpg">]]></description></item>',
+  ) === 'https://cdn.example.com/real.jpg',
+);
+check(
+  'только трекер → пустая строка',
+  news.extractItemImage('<item><media:thumbnail url="https://top-fwz1.mail.ru/counter?id=1"/></item>') === '',
+);
+check(
+  '//cdn.example.com/img.webp → https://cdn.example.com/img.webp',
+  news.extractItemImage('<item><media:thumbnail url="//cdn.example.com/img.webp"/></item>') === 'https://cdn.example.com/img.webp',
+);
+check(
+  'data: URL отбрасывается',
+  news.extractItemImage('<item><media:thumbnail url="data:image/png;base64,AAAA"/></item>') === '',
+);
+check('sanitizeNewsImage: javascript: → пусто', news.sanitizeNewsImage('javascript:alert(1)') === '');
+
+const imageXml = `<rss><channel>
+  <item><title>С фото</title><link>https://e.com/1</link>
+    <media:content medium="image" url="https://cdn.example.com/big.jpg"/>
+    <description><![CDATA[<img src="https://cdn.example.com/small.jpg">]]></description>
+  </item>
+  <item><title>Без фото</title><link>https://e.com/2</link></item>
+</channel></rss>`;
+
+const imageItems = news.parseRssXml(imageXml, 'Фото-лента', 'world');
+check('parseRssXml: поле image заполнено', imageItems[0].image === 'https://cdn.example.com/big.jpg', imageItems[0].image);
+check('parseRssXml: media:content приоритетнее <img>', imageItems[0].image.endsWith('big.jpg'), imageItems[0].image);
+check('parseRssXml: без картинки → пустая строка', imageItems[1].image === '', imageItems[1].image);
+check(
+  'mergeNewsItems сохраняет image',
+  news.mergeNewsItems(imageItems).some((item) => item.image === 'https://cdn.example.com/big.jpg'),
+  JSON.stringify(news.mergeNewsItems(imageItems).map((item) => item.image)),
+);
+
+check('кэш новостей переехал на v2', news.NEWS_CACHE_KEY === 'aero_news_cache_v2', news.NEWS_CACHE_KEY);
+check('старый ключ v1 известен для очистки', news.NEWS_CACHE_KEY_LEGACY === 'aero_news_cache_v1');
+storage.set('aero_news_cache_v1', '{"items":[]}');
+storage.set(news.NEWS_CACHE_KEY, '{"items":[]}');
+news.clearNewsCache();
+check(
+  'clearNewsCache() чистит и v1, и v2',
+  !storage.has('aero_news_cache_v1') && !storage.has(news.NEWS_CACHE_KEY),
+);
+
 /* ===== Тест 3: настройки RSS в state.js ===== */
 
 console.log('\nТест 3 — настройки RSS в state.js');
@@ -700,6 +784,11 @@ check(
   newsUi.formatNewsTime(fifteenMinutesAgo),
 );
 check('news-ui: пустая дата → «Без даты»', newsUi.formatNewsTime('') === 'Без даты', newsUi.formatNewsTime(''));
+check(
+  'news-ui: updateImmersiveCards() без DOM безопасен',
+  newsUi.updateImmersiveCards() === 0,
+  String(newsUi.updateImmersiveCards()),
+);
 
 /* ===== Итог ===== */
 

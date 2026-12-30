@@ -24,6 +24,28 @@ const MAX_CARDS = 40;
 const SUMMARY_TIMEOUT = 25000;
 const SUMMARY_LIMIT = 5;
 
+/* ===== Полноэкранные плитки (Часть 4) ===== */
+
+/** Ключ localStorage с выбранным видом ленты. */
+const VIEW_MODE_KEY = 'aero_news_view_mode';
+/** immersive — полноэкранные плитки, compact — компактный список. */
+const VIEW_MODES = ['immersive', 'compact'];
+/** Радиус «магнита» фокуса: доля высоты окна. */
+const FOCUS_RADIUS = 0.62;
+/** Порог, с которого карточка считается центральной. */
+const CENTERED_FOCUS = 0.65;
+/** Предел параллакса фото в пикселях. */
+const PARALLAX_LIMIT = 18;
+
+/** Крупные полупрозрачные символы тем для градиентной подложки. */
+const CATEGORY_GLYPHS = {
+  world: '🌍',
+  tech: '💻',
+  auto: '🚗',
+  finance: '📈',
+  custom: '📰',
+};
+
 const MONTHS_GENITIVE = [
   'января', 'февраля', 'марта', 'апреля', 'мая', 'июня',
   'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
@@ -49,6 +71,12 @@ let lastError = '';
 let settingsKey = '';
 let stale = false;
 let initialised = false;
+/** Вид ленты: immersive (плитки) или compact (список). */
+let viewMode = 'immersive';
+/** Движок увеличения активен только на открытой вкладке новостей. */
+let immersiveActive = false;
+let immersiveFrame = 0;
+let scrollBound = false;
 
 /* ===== Инициализация ===== */
 
@@ -75,12 +103,16 @@ export function initNewsFeed() {
     briefMeta: document.querySelector('#news-brief-meta'),
     briefStop: document.querySelector('#news-brief-stop'),
     briefClose: document.querySelector('#news-brief-close'),
+    modeButtons: Array.from(document.querySelectorAll('[data-news-mode]')),
   };
+
+  viewMode = readViewMode();
 
   bindEvents();
   settingsKey = buildSettingsKey();
   renderFilters();
   renderStatus();
+  syncViewMode({ rerender: false });
   renderFeed();
 
   document.addEventListener('aero:view-change', (event) => {
@@ -90,6 +122,25 @@ export function initNewsFeed() {
     stale = false;
     void load({ force });
   });
+
+  // Полноэкранный движок и scroll-snap живут только на вкладке новостей
+  document.addEventListener('aero:view-change', (event) => {
+    const view = String(event?.detail?.view ?? '');
+    if (view === 'news') {
+      syncSnapAttribute();
+      syncImmersiveEngine();
+      return;
+    }
+
+    stopImmersiveLoop();
+    syncSnapAttribute();
+  });
+
+  if (typeof document.addEventListener === 'function') {
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) syncImmersiveEngine();
+    });
+  }
 
   // Настройки RSS изменились (категории/свои ленты) — лента устарела
   subscribe(() => {
@@ -138,6 +189,14 @@ function bindEvents() {
     // Фильтрация мгновенная: сеть не трогаем
     renderFeed();
   });
+
+  // Переключатель вида: «Экран» (плитки) ↔ «Список» (компактные карточки)
+  (refs.modeButtons ?? []).forEach((button) => {
+    button.addEventListener('click', () => setViewMode(button.dataset.newsMode));
+  });
+
+  // Битые картинки плавно прячем: остаётся красивый градиент темы
+  refs.feed?.addEventListener('error', handleImageError, true);
 
   refs.feed?.addEventListener('click', (event) => {
     const retry = event.target.closest('[data-news-retry]');
@@ -315,15 +374,24 @@ function renderFeed() {
   }
 
   refs.feed.innerHTML = list.slice(0, MAX_CARDS).map(cardMarkup).join('');
+
+  // Свежие узлы: сразу расставляем фокус, чтобы плитки не «прыгали» при входе
+  if (viewMode === 'immersive') scheduleImmersiveUpdate();
 }
 
 function cardMarkup(item) {
+  return viewMode === 'immersive' ? immersiveCardMarkup(item) : compactCardMarkup(item);
+}
+
+/** Компактная карточка списка: прежний вид + миниатюра 72×72 при наличии фото. */
+function compactCardMarkup(item) {
   const title = escapeHtml(String(item?.title ?? 'Без заголовка'));
   const summary = String(item?.summary ?? '').trim();
   const source = escapeHtml(String(item?.source ?? '').trim() || 'RSS');
   const category = escapeHtml(categoryLabel(item?.category));
   const time = escapeHtml(formatNewsTime(item?.publishedAt));
   const link = /^https?:\/\//i.test(String(item?.link ?? '')) ? String(item.link) : '';
+  const image = newsImage(item);
 
   const body = `
     <div class="news-card__meta">
@@ -335,11 +403,63 @@ function cardMarkup(item) {
     </div>
     <p class="news-card__title">${title}</p>
     ${summary ? `<p class="news-card__summary">${escapeHtml(summary)}</p>` : ''}
+    ${image ? `<img class="news-card__thumb" src="${escapeHtml(image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer">` : ''}
     <span class="news-card__cta">Читать <span aria-hidden="true">→</span></span>`;
 
-  if (!link) return `<article class="news-card aero-panel">${body}</article>`;
+  const classes = `news-card aero-panel${image ? ' news-card--thumb' : ''}`;
+  if (!link) return `<article class="${classes}">${body}</article>`;
 
-  return `<a class="news-card aero-panel" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${body}</a>`;
+  return `<a class="${classes}" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${body}</a>`;
+}
+
+/** Полноэкранная плитка: фото во весь фон, Aero-шторка и крупный заголовок. */
+function immersiveCardMarkup(item) {
+  const title = escapeHtml(String(item?.title ?? 'Без заголовка'));
+  const summary = String(item?.summary ?? '').trim();
+  const source = escapeHtml(String(item?.source ?? '').trim() || 'RSS');
+  const category = escapeHtml(categoryLabel(item?.category));
+  const theme = categoryTheme(item?.category);
+  const time = escapeHtml(formatNewsTime(item?.publishedAt));
+  const link = /^https?:\/\//i.test(String(item?.link ?? '')) ? String(item.link) : '';
+  const image = newsImage(item);
+
+  const media = `
+    <div class="news-card__media" aria-hidden="true">
+      <div class="news-card__fallback" data-category="${theme}">
+        <span class="news-card__glyph">${CATEGORY_GLYPHS[theme] ?? CATEGORY_GLYPHS.custom}</span>
+      </div>
+      ${image ? `<img class="news-card__img" src="${escapeHtml(image)}" alt="" loading="lazy" decoding="async" referrerpolicy="no-referrer" data-news-image>` : ''}
+    </div>`;
+
+  const body = `
+    ${media}
+    <div class="news-card__topline">
+      <span class="news-card__pill">${source}</span>
+      <span class="news-card__pill news-card__pill--category">${category}</span>
+      <span class="news-card__pill news-card__pill--time">${time}</span>
+    </div>
+    <div class="news-card__scrim">
+      <p class="news-card__headline">${title}</p>
+      ${summary ? `<p class="news-card__lead">${escapeHtml(summary)}</p>` : ''}
+      <span class="news-card__more">Читать полностью <span aria-hidden="true">→</span></span>
+    </div>`;
+
+  const classes = `news-card news-card--immersive ${image ? 'news-card--photo' : 'news-card--gradient'}`;
+  if (!link) return `<article class="${classes}">${body}</article>`;
+
+  return `<a class="${classes}" href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer">${body}</a>`;
+}
+
+/** Тема градиентной подложки: world | tech | auto | finance | custom. */
+function categoryTheme(id) {
+  const key = String(id ?? '').trim();
+  return Object.prototype.hasOwnProperty.call(CATEGORY_GLYPHS, key) ? key : 'world';
+}
+
+/** Только http(s)-картинки: защита от data: и мусора из лент. */
+function newsImage(item) {
+  const value = String(item?.image ?? '').trim();
+  return /^https?:\/\//i.test(value) ? value : '';
 }
 
 function emptyMarkup() {
@@ -355,6 +475,203 @@ function emptyMarkup() {
       <p class="news-empty__text">${text}</p>
       <button type="button" class="aero-btn aero-btn--accent" data-news-retry>Повторить</button>
     </div>`;
+}
+
+/* ===== Полноэкранные плитки: вид ленты и rAF-движок скролла ===== */
+
+function readViewMode() {
+  try {
+    const raw = localStorage.getItem(VIEW_MODE_KEY);
+    return VIEW_MODES.includes(raw) ? raw : 'immersive';
+  } catch (error) {
+    return 'immersive';
+  }
+}
+
+function saveViewMode(mode) {
+  try {
+    localStorage.setItem(VIEW_MODE_KEY, mode);
+  } catch (error) {
+    // приватный режим — просто не сохраняем
+  }
+}
+
+function prefersReducedMotion() {
+  if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
+  try {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  } catch (error) {
+    return false;
+  }
+}
+
+/** «Экран» ↔ «Список»: сохраняем выбор и перерисовываем ленту. */
+function setViewMode(mode) {
+  const next = VIEW_MODES.includes(mode) ? mode : 'immersive';
+  if (next === viewMode) return;
+
+  triggerHaptic('light');
+  viewMode = next;
+  saveViewMode(viewMode);
+  syncViewMode();
+}
+
+/**
+ * Синхронизирует кнопки-чипсы, класс ленты, scroll-snap и движок.
+ * @param {{ rerender?: boolean }} options
+ */
+function syncViewMode({ rerender = true } = {}) {
+  if (!refs) return;
+
+  const immersive = viewMode === 'immersive';
+  refs.feed?.classList.toggle('news-feed--immersive', immersive);
+
+  (refs.modeButtons ?? []).forEach((button) => {
+    const active = button.dataset.newsMode === viewMode;
+    button.classList.toggle('is-active', active);
+    button.setAttribute('aria-pressed', String(active));
+  });
+
+  if (rerender) renderFeed();
+
+  // Магнитный доводчик: включён только для «Экрана» на открытой вкладке новостей
+  syncSnapAttribute();
+  syncImmersiveEngine();
+}
+
+/** Движок работает только на открытой вкладке новостей в режиме плиток. */
+function syncImmersiveEngine() {
+  const shouldRun = viewMode === 'immersive'
+    && isNewsViewActive()
+    && !prefersReducedMotion()
+    && typeof document !== 'undefined'
+    && document.hidden !== true;
+
+  if (shouldRun) {
+    startImmersiveLoop();
+    return;
+  }
+
+  stopImmersiveLoop();
+}
+
+/**
+ * Магнитный доводчик: scroll-snap только на открытом экране новостей,
+ * чтобы не влиять на прокрутку Календаря, ИИ и Настроек.
+ */
+function syncSnapAttribute() {
+  if (typeof document === 'undefined' || !document.documentElement) return;
+
+  const active = viewMode === 'immersive' && isNewsViewActive() && !prefersReducedMotion();
+  const root = document.documentElement;
+
+  if (active) root.setAttribute('data-news-snap', 'true');
+  else root.removeAttribute('data-news-snap');
+}
+
+function bindScrollListeners() {
+  if (scrollBound || typeof window === 'undefined') return;
+
+  window.addEventListener('scroll', scheduleImmersiveUpdate, { passive: true });
+  window.addEventListener('resize', scheduleImmersiveUpdate, { passive: true });
+  scrollBound = true;
+}
+
+function startImmersiveLoop() {
+  if (typeof window === 'undefined') return;
+  bindScrollListeners();
+  immersiveActive = true;
+  scheduleImmersiveUpdate();
+}
+
+function stopImmersiveLoop() {
+  immersiveActive = false;
+
+  if (immersiveFrame && typeof window !== 'undefined' && typeof window.cancelAnimationFrame === 'function') {
+    window.cancelAnimationFrame(immersiveFrame);
+  }
+  immersiveFrame = 0;
+  resetCardsFocus();
+}
+
+/** Не чаще одного обновления за кадр. */
+function scheduleImmersiveUpdate() {
+  if (!immersiveActive) return;
+  if (typeof window === 'undefined' || typeof window.requestAnimationFrame !== 'function') {
+    updateImmersiveCards();
+    return;
+  }
+  if (immersiveFrame) return;
+
+  immersiveFrame = window.requestAnimationFrame(() => {
+    immersiveFrame = 0;
+    updateImmersiveCards();
+  });
+}
+
+/** Сбрасывает инлайн-переменные: карточки остаются полноразмерными (--focus: 1). */
+function resetCardsFocus() {
+  if (!refs?.feed) return;
+
+  refs.feed.querySelectorAll('.news-card--immersive').forEach((card) => {
+    card.style.removeProperty('--focus');
+    card.style.removeProperty('--parallax');
+    card.classList.remove('is-centered');
+  });
+}
+
+/**
+ * Лёгкий 60 FPS контроллер: близость центра карточки к центру окна.
+ * Пишет --focus (0..1), --parallax (−18..18px) и класс .is-centered.
+ * @returns {number} сколько плиток обработано
+ */
+export function updateImmersiveCards() {
+  if (!refs?.feed || typeof window === 'undefined') return 0;
+  if (!immersiveActive || viewMode !== 'immersive' || prefersReducedMotion()) return 0;
+
+  const cards = Array.from(refs.feed.querySelectorAll('.news-card--immersive'));
+  if (!cards.length) return 0;
+
+  const viewportHeight = window.innerHeight || 1;
+  const viewportCenter = viewportHeight / 2;
+  let best = null;
+
+  cards.forEach((card) => {
+    const rect = card.getBoundingClientRect();
+    const height = rect.height || 1;
+
+    // Далеко за пределами экрана — не трогаем стили и не считаем фокус
+    if (rect.bottom < -height * 0.3 || rect.top > viewportHeight + height * 0.3) {
+      card.classList.remove('is-centered');
+      return;
+    }
+
+    const center = rect.top + height / 2;
+    const distance = Math.abs(center - viewportCenter);
+    const focus = Math.max(0, Math.min(1, 1 - distance / (viewportHeight * FOCUS_RADIUS)));
+    const rawParallax = ((center - viewportCenter) / (viewportHeight / 2)) * PARALLAX_LIMIT;
+    const parallax = Math.max(-PARALLAX_LIMIT, Math.min(PARALLAX_LIMIT, rawParallax));
+
+    card.style.setProperty('--focus', focus.toFixed(3));
+    card.style.setProperty('--parallax', `${parallax.toFixed(1)}px`);
+
+    if (!best || focus > best.focus) best = { card, focus };
+  });
+
+  cards.forEach((card) => card.classList.remove('is-centered'));
+  if (best && best.focus >= CENTERED_FOCUS) best.card.classList.add('is-centered');
+
+  return cards.length;
+}
+
+/** Битое фото плавно скрываем — остаётся градиентная подложка категории. */
+function handleImageError(event) {
+  const target = event?.target;
+  if (!target || typeof target.classList?.add !== 'function') return;
+  if (typeof target.matches === 'function' && !target.matches('.news-card__img, .news-card__thumb')) return;
+
+  target.classList.add('is-broken');
+  if (typeof target.setAttribute === 'function') target.setAttribute('aria-hidden', 'true');
 }
 
 /* ===== Сводка вслух ===== */
