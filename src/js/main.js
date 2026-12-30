@@ -246,6 +246,7 @@ function initSettingsForm() {
   const rateSelect = form.querySelector('#ai-speech-rate');
   const voiceSelect = form.querySelector('#ai-voice');
   const nativePopupSwitch = form.querySelector('#ai-native-popup');
+  const offlineParserSwitch = form.querySelector('#ai-offline-parser');
   const testButton = form.querySelector('#ai-test-connection');
   const useSystemClockSwitch = form.querySelector('#use-system-clock');
   const skipUiSwitch = form.querySelector('#system-clock-skip-ui');
@@ -284,6 +285,12 @@ function initSettingsForm() {
     nativePopupSwitch.setAttribute('aria-checked', String(getState().aiNativePopup !== false));
   };
 
+  // Офлайн-парсер быстрых команд: таймеры, будильники, события и погода без сети
+  const syncOfflineParserSwitch = () => {
+    if (!offlineParserSwitch) return;
+    offlineParserSwitch.setAttribute('aria-checked', String(getState().aiOfflineParser !== false));
+  };
+
   // Поля, которые пользователь уже правил, не перезаписываем из state.js:
   // иначе введённые Base URL и модель затираются старыми значениями.
   const canFill = (input) => Boolean(
@@ -316,6 +323,7 @@ function initSettingsForm() {
     syncAutoSpeak();
     syncClockSwitches();
     syncNativePopupSwitch();
+    syncOfflineParserSwitch();
   };
 
   /** Считывает ВСЕ поля формы в локальные переменные — источник истины при сохранении. */
@@ -432,6 +440,16 @@ function initSettingsForm() {
     showStatus(next
       ? 'Микрофон откроет системное окно Android — слова не обрываются'
       : 'Микрофон работает в фоновом Aero-оверлее поверх календаря');
+  });
+
+  // Офлайн-парсер: быстрые команды работают даже без ключа и интернета
+  offlineParserSwitch?.addEventListener('click', () => {
+    const next = getState().aiOfflineParser === false;
+    setAiSettings({ offlineParser: next });
+    syncOfflineParserSwitch();
+    showStatus(next
+      ? 'Офлайн-парсер включён — таймеры и будильники срабатывают мгновенно'
+      : 'Офлайн-парсер выключен — все команды уходят в ИИ');
   });
 
   rateSelect?.addEventListener('change', () => {

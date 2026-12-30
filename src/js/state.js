@@ -67,6 +67,9 @@ export function createDefaultState() {
     // Режим микрофона Android: системное окно распознавания (стабильнее)
     // либо собственный Aero-оверлей поверх приложения
     aiNativePopup: true,
+    // Офлайн-парсер быстрых команд: таймеры, будильники, простые события и
+    // погода выполняются мгновенно, без интернета и без ключа API
+    aiOfflineParser: true,
     // Системные «Часы» Android: будильники и таймеры уходят в нативное приложение
     useSystemClock: true,
     // Тихая установка по умолчанию выключена: «Часы» открываются, чтобы было видно результат
@@ -187,6 +190,8 @@ function normalizeState(raw) {
     // Миграция: в старых сохранениях поля нет — включаем системное окно
     // микрофона Android (popup: true), оно не обрывает слова на полуслове.
     aiNativePopup: raw.aiNativePopup !== false,
+    // Миграция: в старых сохранениях поля нет — офлайн-парсер включён
+    aiOfflineParser: raw.aiOfflineParser !== false,
     // Миграция: в старых сохранениях полей нет — системные «Часы» включены,
     // а тихая установка выключена (экран «Часов» открывается как подтверждение)
     useSystemClock: raw.useSystemClock !== false,
@@ -292,7 +297,7 @@ export function setApiKey(key) {
  * скорость речи и выбранный голос. Пустые значения возвращают дефолты.
  * Любой корректный http(s)-Base URL и любое допустимое имя модели сохраняются.
  */
-export function setAiSettings({ baseUrl, model, autoSpeak, speechRate, voiceUri, nativePopup } = {}) {
+export function setAiSettings({ baseUrl, model, autoSpeak, speechRate, voiceUri, nativePopup, offlineParser } = {}) {
   return commit((draft) => {
     if (typeof baseUrl === 'string') draft.aiBaseUrl = normalizeAiBaseUrl(baseUrl);
     if (typeof model === 'string') draft.aiModel = normalizeAiModel(model);
@@ -301,6 +306,8 @@ export function setAiSettings({ baseUrl, model, autoSpeak, speechRate, voiceUri,
     if (typeof voiceUri === 'string') draft.aiVoiceUri = voiceUri.trim();
     // true — системное окно микрофона Android, false — фоновый Aero-оверлей
     if (typeof nativePopup === 'boolean') draft.aiNativePopup = nativePopup;
+    // true — быстрые команды разбираются офлайн, false — всегда запрос к ИИ
+    if (typeof offlineParser === 'boolean') draft.aiOfflineParser = offlineParser;
   }, { type: 'ai-settings' });
 }
 

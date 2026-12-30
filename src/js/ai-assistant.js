@@ -13,6 +13,8 @@
  *  - все изменения применяются только через методы state.js;
  *  - снимок events/alarms до применения даёт кнопку «Отменить изменения»;
  *  - история чата в localStorage (aero_ai_chat_v1, последние 40 сообщений);
+ *  - офлайн-слой (Часть 1): local-parser.js перехватывает таймеры, будильники,
+ *    простые события, расписание и погоду до проверки ключа и до сети;
  *  - export askAssistant(text, { fromVoice }) — точка входа для голосового модуля Этапа 4.
  */
 
@@ -41,6 +43,8 @@ import { describeWeather, getWeather } from './weather.js';
 import { SEASON_TITLES } from './seasons.js';
 import { isSpeaking, speak, stopSpeaking } from './voice.js';
 import { formatTimerDuration, startTimer } from './alarms.js';
+import { parseLocalCommand } from './local-parser.js';
+import { openSystemAlarms } from './system-alarm.js';
 
 /** Краткая схема контракта — используется в подсказках интерфейса. */
 export const ASSISTANT_CONTRACT = `{
@@ -268,9 +272,15 @@ function syncComposer() {
 
   if (refs.status) {
     const override = statusOverride;
+    const configured = isAssistantConfigured();
+    const offlineReady = getState().aiOfflineParser !== false;
     const defaultText = busy
       ? 'Думаю…'
-      : (isAssistantConfigured() ? 'DeepSeek · готов' : 'Ключ не задан');
+      : configured
+        ? 'DeepSeek · готов'
+        : offlineReady
+          ? 'Офлайн-режим готов (добавьте ключ для ИИ)'
+          : 'Ключ не задан';
 
     refs.status.textContent = override?.text ?? defaultText;
     refs.status.classList.toggle('is-error', Boolean(override?.error));
@@ -320,6 +330,7 @@ function loadHistory() {
         undone: Boolean(item.undone),
         raw: Boolean(item.raw),
         error: Boolean(item.error),
+        offline: Boolean(item.offline),
         appliedActions: Array.isArray(item.appliedActions)
           ? item.appliedActions.filter((action) => action && typeof action === 'object').slice(0, MAX_ACTIONS)
           : [],
@@ -337,8 +348,8 @@ function saveHistory() {
     const payload = messages
       .filter((message) => message.role === 'user' || message.role === 'assistant')
       .slice(-CHAT_LIMIT)
-      .map(({ id, role, text, at, badges, hadChanges, undone, raw, error, appliedActions, prompt }) => ({
-        id, role, text, at, badges, hadChanges, undone, raw, error, appliedActions, prompt,
+      .map(({ id, role, text, at, badges, hadChanges, undone, raw, error, offline, appliedActions, prompt }) => ({
+        id, role, text, at, badges, hadChanges, undone, raw, error, offline, appliedActions, prompt,
       }));
     localStorage.setItem(CHAT_KEY, JSON.stringify(payload));
   } catch (error) {
@@ -359,6 +370,7 @@ function pushMessage(message) {
     undone: false,
     raw: false,
     error: false,
+    offline: false,
     appliedActions: [],
     prompt: '',
     ...message,
@@ -408,7 +420,7 @@ function render() {
 
   if (!messages.length) parts.push(emptyStateMarkup());
   messages.forEach((message) => parts.push(messageMarkup(message)));
-  if (!isAssistantConfigured()) parts.push(setupCardMarkup());
+  if (!isAssistantConfigured()) parts.push(setupCardMarkup(getState().aiOfflineParser !== false));
   if (busy) parts.push(typingMarkup());
 
   refs.chat.innerHTML = parts.join('');
@@ -417,7 +429,7 @@ function render() {
 }
 
 function messageMarkup(message) {
-  if (message.role === 'notice') return setupCardMarkup();
+  if (message.role === 'notice') return setupCardMarkup(getState().aiOfflineParser !== false);
   if (message.role === 'user') return userMarkup(message);
   return assistantMarkup(message);
 }
@@ -438,8 +450,11 @@ function assistantMarkup(message) {
     ? `<pre class="ai-raw">${escapeHtml(message.text)}</pre>`
     : `<p class="ai-bubble__text">${escapeHtml(message.text)}</p>`;
 
-  const badges = message.badges.length
-    ? `<div class="ai-tags">${message.badges.map((badge) => `<span class="ai-tag">${escapeHtml(badge)}</span>`).join('')}</div>`
+  const badges = (message.offline || message.badges.length)
+    ? `<div class="ai-tags">${[
+      message.offline ? '<span class="ai-tag ai-tag--offline">⚡ Офлайн</span>' : '',
+      ...message.badges.map((badge) => `<span class="ai-tag">${escapeHtml(badge)}</span>`),
+    ].join('')}</div>`
     : '';
 
   const undoneTag = message.undone
@@ -492,7 +507,21 @@ function emptyStateMarkup() {
     </div>`;
 }
 
-function setupCardMarkup() {
+function setupCardMarkup(offlineReady = false) {
+  if (offlineReady) {
+    return `
+    <div class="ai-setup">
+      <span class="ai-setup__icon" aria-hidden="true">${ICONS.key}</span>
+      <p class="ai-setup__title">Быстрые команды работают без ключа</p>
+      <p class="ai-setup__text">
+        ⚡ Офлайн-парсер уже включён: таймеры, будильники, простые события, расписание и погода
+        выполняются мгновенно, без интернета. Добавьте ключ DeepSeek, чтобы ассистент отвечал
+        и на сложные вопросы — переносы, советы и разбор планов.
+      </p>
+      <button type="button" class="aero-btn aero-btn--accent" data-ai-action="settings">Указать API-ключ в настройках</button>
+    </div>`;
+  }
+
   return `
     <div class="ai-setup">
       <span class="ai-setup__icon" aria-hidden="true">${ICONS.key}</span>
@@ -1117,6 +1146,109 @@ export function undoAssistantChanges(messageId) {
   return true;
 }
 
+/* ===== Офлайн-слой: быстрые команды без сети и ключа ===== */
+
+/** Контекст для локального парсера: время, события, будильники и кэш погоды. */
+function buildLocalContext() {
+  const state = getState();
+  return {
+    now: new Date(),
+    events: state.events,
+    alarms: state.alarms,
+    weather: readWeatherCache(),
+    cityName: state.city?.name ?? '',
+  };
+}
+
+/**
+ * Действия локального парсера приводим к внутреннему контракту приложения:
+ * add_event получает eventType из флага reminder, остальное уже совпадает.
+ */
+function prepareLocalActions(actions) {
+  if (!Array.isArray(actions)) return [];
+  return actions.map((action) => {
+    if (!action || typeof action !== 'object') return action;
+    if (action.type !== 'add_event') return action;
+
+    const data = action.data && typeof action.data === 'object' ? action.data : {};
+    return {
+      type: 'add_event',
+      data: { ...data, eventType: data.reminder ? 'reminder' : 'event' },
+    };
+  });
+}
+
+/** Системные команды: «Часы» Android, переход в календарь, смена сезона. */
+async function runUiAction(uiAction) {
+  if (!uiAction || typeof uiAction !== 'object') return '';
+
+  if (uiAction.type === 'open_system_alarms') {
+    try {
+      await openSystemAlarms();
+    } catch (error) {
+      console.warn('[ai-assistant] Не удалось открыть системные «Часы»:', error);
+    }
+    return '🕒 Открыты системные «Часы»';
+  }
+
+  if (uiAction.type === 'navigate') {
+    const hash = typeof uiAction.payload?.hash === 'string' ? uiAction.payload.hash : '#calendar';
+    if (typeof window !== 'undefined' && window.location) window.location.hash = hash;
+    return '🗓 Открыт календарь';
+  }
+
+  if (uiAction.type === 'set_season') {
+    const mode = SEASON_MODES.includes(uiAction.payload?.mode) ? uiAction.payload.mode : 'auto';
+    setSeasonMode(mode);
+    return `🎨 Сезон: ${SEASON_TITLES[mode] ?? mode}`;
+  }
+
+  return '';
+}
+
+/**
+ * Применяет разобранную офлайн-команду: те же исполнители, что у ИИ,
+ * поэтому таймеры и будильники уходят в alarms.js → SystemAlarmPlugin,
+ * события — в state.js, а «Отменить изменения» работает так же.
+ */
+async function applyLocalResult(result, prompt, { fromVoice = false } = {}) {
+  const snapshot = captureSnapshot();
+  const actions = validateActions(prepareLocalActions(result.actions));
+  const applied = actions.length ? await applyActions(actions) : { badges: [], changes: 0 };
+  const uiBadge = await runUiAction(result.uiAction);
+
+  const badges = [...(uiBadge ? [uiBadge] : []), ...applied.badges];
+  const reply = sanitizeReply(result.reply) || 'Готово.';
+
+  const entry = pushMessage({
+    role: 'assistant',
+    text: reply,
+    badges,
+    hadChanges: applied.changes > 0,
+    appliedActions: actions,
+    prompt,
+    offline: true,
+  });
+
+  if (applied.changes > 0) undoSnapshots.set(entry.id, snapshot);
+
+  saveHistory();
+  render();
+
+  if (getState().aiAutoSpeak || fromVoice) speak(reply);
+
+  return {
+    ok: true,
+    offline: true,
+    intent: result.intent ?? '',
+    reply,
+    actions,
+    changes: applied.changes,
+    badges,
+    messageId: entry.id,
+  };
+}
+
 /* ===== Запрос к DeepSeek и главная функция ассистента ===== */
 
 function errorCodeForStatus(status) {
@@ -1176,10 +1308,28 @@ async function requestCompletion(prompt, config, history, extraMessages = []) {
  *   const { reply } = await askAssistant(text, { fromVoice: true });
  * Возвращает текст ответа, применённые действия и их бейджи.
  */
-export async function askAssistant(text, { fromVoice = false } = {}) {
+export async function askAssistant(text, { fromVoice = false, forceAi = false } = {}) {
   const prompt = String(text ?? '').replace(/\s+/g, ' ').trim();
   if (!prompt) {
     return { ok: false, reply: '', actions: [], changes: 0, badges: [], error: 'empty' };
+  }
+
+  // Офлайн-слой: до проверки ключа и до сети. Работает без интернета и без API.
+  if (getState().aiOfflineParser !== false && !forceAi) {
+    let local = null;
+    try {
+      local = parseLocalCommand(prompt, buildLocalContext());
+    } catch (error) {
+      console.warn('[ai-assistant] Офлайн-парсер не смог разобрать фразу:', error);
+      local = null;
+    }
+
+    if (local?.matched) {
+      pushMessage({ role: 'user', text: prompt, fromVoice });
+      saveHistory();
+      render();
+      return await applyLocalResult(local, prompt, { fromVoice });
+    }
   }
 
   const history = buildApiHistory();

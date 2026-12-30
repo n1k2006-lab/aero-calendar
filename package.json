@@ -9,7 +9,8 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:ai": "node scripts/ai-smoke-test.mjs",
-    "test:voice": "node scripts/voice-smoke-test.mjs"
+    "test:voice": "node scripts/voice-smoke-test.mjs",
+    "test:local": "node scripts/local-parser-test.mjs"
   },
   "devDependencies": {
     "@capacitor/android": "^8.7.2",

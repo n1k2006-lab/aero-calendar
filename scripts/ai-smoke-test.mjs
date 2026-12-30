@@ -36,8 +36,10 @@ globalThis.window = globalThis;
 
 let lastRequest = null;
 let nextResponse = null;
+let fetchCalls = 0;
 
 globalThis.fetch = async (url, options = {}) => {
+  fetchCalls += 1;
   lastRequest = { url, options };
   return typeof nextResponse === 'function' ? nextResponse(url, options) : nextResponse;
 };
@@ -58,6 +60,13 @@ const failResponse = (status) => ({
 
 const state = await import('../src/js/state.js');
 const assistant = await import('../src/js/ai-assistant.js');
+
+/**
+ * Офлайн-парсер включён по умолчанию и перехватывает быстрые команды.
+ * Тесты ИИ-слоя проверяют сетевой путь, поэтому просят forceAi: true.
+ * Офлайн-слой проверяется отдельно в тесте 10 обычным askAssistant().
+ */
+const askAssistant = (text, options = {}) => assistant.askAssistant(text, { forceAi: true, ...options });
 
 /* ===== Мини-фреймворк ===== */
 
@@ -112,7 +121,7 @@ const mainPayload = {
 
 nextResponse = okResponse('```json\n' + JSON.stringify(mainPayload) + '\n```');
 
-const result = await assistant.askAssistant('Поставь будильник на 06:45 по будням и напомни завтра в 14:00 проверить почту');
+const result = await askAssistant('Поставь будильник на 06:45 по будням и напомни завтра в 14:00 проверить почту');
 
 check('ответ получен', result.ok === true, JSON.stringify(result));
 check('URL содержит /chat/completions', String(lastRequest?.url).endsWith('/v1/chat/completions'), String(lastRequest?.url));
@@ -185,7 +194,7 @@ nextResponse = okResponse(JSON.stringify({
   ],
 }));
 
-const invalid = await assistant.askAssistant('добавь запись');
+const invalid = await askAssistant('добавь запись');
 
 check('невалидные id/сезон/формат отброшены (2 изменения)', invalid.changes === 2, JSON.stringify(invalid.badges));
 check('кривая дата не создана', !state.getState().events.some((event) => event.title === 'Кривая дата'));
@@ -219,7 +228,7 @@ storage.set('aero_weather_cache_v1', JSON.stringify({
 const eventsBefore = JSON.stringify(state.getState().events);
 nextResponse = okResponse(JSON.stringify({ reply: 'Сегодня в Москве минус четыре, снегопад.', actions: [] }));
 
-const question = await assistant.askAssistant('Мой день и погода');
+const question = await askAssistant('Мой день и погода');
 const weatherPrompt = systemPromptOf(lastRequest);
 check('вопрос не изменил события', JSON.stringify(state.getState().events) === eventsBefore);
 check('нет бейджей и изменений', question.changes === 0 && question.badges.length === 0);
@@ -237,26 +246,26 @@ state.resetState();
 state.setApiKey('sk-test-key');
 
 nextResponse = failResponse(401);
-const unauthorized = await assistant.askAssistant('привет');
+const unauthorized = await askAssistant('привет');
 check('401 распознан', unauthorized.error === 'unauthorized', unauthorized.error);
 check('401 сообщение по-русски', unauthorized.reply.includes('401') && unauthorized.reply.includes('ключ'));
 
 nextResponse = failResponse(402);
-const payment = await assistant.askAssistant('привет');
+const payment = await askAssistant('привет');
 check('402 распознан', payment.error === 'payment', payment.error);
 check('402 сообщение про баланс', payment.reply.toLowerCase().includes('баланс'));
 
 nextResponse = failResponse(429);
-const limited = await assistant.askAssistant('привет');
+const limited = await askAssistant('привет');
 check('429 распознан', limited.error === 'rate-limit', limited.error);
 check('429 сообщение про лимит', limited.reply.includes('Слишком много'));
 
 nextResponse = () => { throw new TypeError('Failed to fetch'); };
-const offline = await assistant.askAssistant('привет');
+const offline = await askAssistant('привет');
 check('сеть: понятное сообщение', offline.error === 'network' && offline.reply.includes('интернет'));
 
 nextResponse = okResponse('Извините, я не могу ответить в JSON.');
-const broken = await assistant.askAssistant('привет');
+const broken = await askAssistant('привет');
 check('не-JSON не падает (parse)', broken.error === 'parse', broken.error);
 check('сырой текст показан как есть', broken.reply.includes('Извините'));
 const rawChat = JSON.parse(storage.get('aero_ai_chat_v1'));
@@ -264,7 +273,7 @@ check('сырой пузырь помечен raw', rawChat[rawChat.length - 1].
 
 nextResponse = okResponse(JSON.stringify({ reply: 'Всё готово.', actions: [] }));
 state.setApiKey('');
-const noKey = await assistant.askAssistant('поставь будильник');
+const noKey = await askAssistant('поставь будильник');
 check('без ключа — no-key', noKey.error === 'no-key', noKey.error);
 
 /* ===== Тест 6: лимит истории и контекст из 10 сообщений ===== */
@@ -277,7 +286,7 @@ storage.delete('aero_ai_chat_v1');
 nextResponse = okResponse(JSON.stringify({ reply: 'Понял.', actions: [] }));
 
 for (let index = 0; index < 23; index += 1) {
-  await assistant.askAssistant(`сообщение ${index}`);
+  await askAssistant(`сообщение ${index}`);
 }
 
 const trimmed = JSON.parse(storage.get('aero_ai_chat_v1'));
@@ -328,7 +337,7 @@ check(
 );
 
 nextResponse = okResponse(JSON.stringify({ reply: 'Готово.', actions: [] }));
-await assistant.askAssistant('привет');
+await askAssistant('привет');
 check('запрос идёт на /v1/chat/completions', lastRequest?.url === `${CUSTOM_BASE_URL}/chat/completions`, lastRequest?.url);
 const customBody = JSON.parse(lastRequest.options.body);
 check('в запросе кастомная модель', customBody.model === CUSTOM_MODEL, customBody.model);
@@ -381,7 +390,7 @@ nextResponse = okResponse(JSON.stringify({
   actions: [{ type: 'set_timer', data: { seconds: 900, label: 'Проверить духовку' } }],
 }));
 
-const timerResult = await assistant.askAssistant('поставь таймер на 15 минут — проверить духовку');
+const timerResult = await askAssistant('поставь таймер на 15 минут — проверить духовку');
 
 check('set_timer: ответ ok', timerResult.ok === true, JSON.stringify(timerResult));
 check(
@@ -408,7 +417,7 @@ nextResponse = okResponse(JSON.stringify({
   ],
 }));
 
-const invalidTimers = await assistant.askAssistant('поставь таймер');
+const invalidTimers = await askAssistant('поставь таймер');
 check('seconds <= 0 и > 86400 отброшены', invalidTimers.actions.length === 1, JSON.stringify(invalidTimers.actions));
 check('minutes 5 → 300 секунд', invalidTimers.actions[0]?.data?.seconds === 300, JSON.stringify(invalidTimers.actions[0]));
 
@@ -460,10 +469,10 @@ storage.delete('aero_ai_chat_v1');
 
 // 9.1 — второй запрос несёт прошлый ответ ассистента валидным JSON
 nextResponse = okResponse(JSON.stringify({ reply: 'Первый ответ.', actions: [] }));
-await assistant.askAssistant('первое сообщение');
+await askAssistant('первое сообщение');
 
 nextResponse = okResponse(JSON.stringify({ reply: 'Второй ответ.', actions: [] }));
-await assistant.askAssistant('второе сообщение');
+await askAssistant('второе сообщение');
 
 const secondBody = JSON.parse(lastRequest.options.body);
 const assistantHistory = secondBody.messages.filter((message) => message.role === 'assistant');
@@ -499,7 +508,7 @@ nextResponse = (url, options = {}) => {
   }));
 };
 
-const retried = await assistant.askAssistant('поставь таймер на 15');
+const retried = await askAssistant('поставь таймер на 15');
 
 check('сделан ровно один автоповтор', retryCalls === 2, String(retryCalls));
 check(
@@ -517,6 +526,73 @@ check(
   'бейдж таймера в ответе',
   retried.badges.some((badge) => badge.includes('⏱ Таймер 15 мин')),
   JSON.stringify(retried.badges),
+);
+
+/* ===== Тест 10: офлайн-парсер без API-ключа ===== */
+
+console.log('\nТест 10 — офлайн-парсер команд без ключа и без fetch');
+
+state.resetState();
+state.setApiKey('');
+state.setAiSettings({ offlineParser: true });
+storage.delete('aero_ai_chat_v1');
+
+const fetchBefore = fetchCalls;
+const offlineTimer = await assistant.askAssistant('поставь таймер на 5 минут кофе');
+
+check('офлайн: fetch не вызывался', fetchCalls === fetchBefore, `${fetchBefore} → ${fetchCalls}`);
+check('офлайн: ответ ok и offline', offlineTimer.ok === true && offlineTimer.offline === true, JSON.stringify(offlineTimer));
+check('офлайн: intent set_timer', offlineTimer.intent === 'set_timer', String(offlineTimer.intent));
+check('офлайн: таймер 300 секунд', offlineTimer.actions?.[0]?.data?.seconds === 300, JSON.stringify(offlineTimer.actions));
+check('офлайн: подпись «Кофе»', offlineTimer.actions?.[0]?.data?.label === 'Кофе', JSON.stringify(offlineTimer.actions));
+check(
+  'офлайн: бейдж таймера в ответе',
+  offlineTimer.badges.some((badge) => badge.includes('⏱ Таймер 5 мин')),
+  JSON.stringify(offlineTimer.badges),
+);
+
+const offlineChat = JSON.parse(storage.get('aero_ai_chat_v1') ?? '[]');
+check('офлайн: история чата сохранена', offlineChat.length >= 2 && offlineChat.at(-2)?.role === 'user', JSON.stringify(offlineChat.slice(-2)));
+check('офлайн: флаг offline в истории', offlineChat.at(-1)?.offline === true, JSON.stringify(offlineChat.at(-1)));
+check(
+  'офлайн: appliedActions сохранены для истории',
+  Array.isArray(offlineChat.at(-1)?.appliedActions) && offlineChat.at(-1).appliedActions[0]?.type === 'set_timer',
+  JSON.stringify(offlineChat.at(-1)?.appliedActions),
+);
+
+const alarmsBefore = state.getState().alarms.length;
+const offlineAlarm = await assistant.askAssistant('поставь будильник на 7 30');
+check('офлайн: будильник добавлен в state.js', state.getState().alarms.length === alarmsBefore + 1, String(state.getState().alarms.length));
+check('офлайн: время будильника 07:30', state.getState().alarms.at(-1)?.time === '07:30', JSON.stringify(state.getState().alarms.at(-1)));
+check('офлайн: fetch по-прежнему не вызывался', fetchCalls === fetchBefore, String(fetchCalls));
+check(
+  'офлайн: будильник прошёл через applyActions',
+  offlineAlarm.badges.some((badge) => badge.includes('⏰ Будильник 07:30')),
+  JSON.stringify(offlineAlarm.badges),
+);
+
+const eventsBeforeCount = state.getState().events.length;
+const offlineEvent = await assistant.askAssistant('добавь завтра в 9:15 зарядка');
+const createdEvent = state.getState().events.find((event) => event.title === 'Зарядка');
+check('офлайн: событие добавлено', Boolean(createdEvent), JSON.stringify(offlineEvent));
+check('офлайн: время события 09:15', createdEvent?.time === '09:15', JSON.stringify(createdEvent));
+check('офлайн: событий стало больше', state.getState().events.length === eventsBeforeCount + 1);
+check('офлайн: напоминание (есть время)', createdEvent?.type === 'reminder', String(createdEvent?.type));
+
+const complex = await assistant.askAssistant('расскажи новости');
+check('офлайн: сложная фраза не перехвачена (no-key)', complex.error === 'no-key', String(complex.error));
+
+state.setAiSettings({ offlineParser: false });
+const disabled = await assistant.askAssistant('поставь таймер на 5 минут');
+check('офлайн: выключенный парсер → no-key', disabled.error === 'no-key', String(disabled.error));
+state.setAiSettings({ offlineParser: true });
+check('офлайн: настройка aiOfflineParser в state', state.getState().aiOfflineParser === true);
+
+const undoOk = assistant.undoAssistantChanges(offlineAlarm.messageId);
+check(
+  'офлайн: «Отменить изменения» работает',
+  undoOk === true && !state.getState().alarms.some((alarm) => alarm.time === '07:30'),
+  JSON.stringify(state.getState().alarms),
 );
 
 /* ===== Итог ===== */
