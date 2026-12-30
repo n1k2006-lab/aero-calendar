@@ -2935,6 +2935,88 @@ body.has-voice {
   touch-action: manipulation;
 }
 
+/* ===== Центральная Aero-сфера «Новости»: круглая стеклянная кнопка дока ===== */
+.dock__orb-glass {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 56px;
+  height: 56px;
+  /* Сфера приподнята над верхней гранью дока и не путается с вкладками */
+  margin-top: -18px;
+  border-radius: 50%;
+  overflow: hidden;
+  color: var(--aero-accent);
+  background:
+    radial-gradient(122% 122% at 50% 6%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.28) 36%, rgba(255, 255, 255, 0.08) 64%, rgba(255, 255, 255, 0.18) 100%),
+    rgba(255, 255, 255, 0.16);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  box-shadow:
+    0 12px 32px rgba(0, 0, 0, 0.25),
+    0 3px 12px rgba(0, 0, 0, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.78),
+    inset 0 -10px 18px -12px rgba(0, 0, 0, 0.5);
+  transition: transform var(--aero-transition), box-shadow var(--aero-transition), color var(--aero-transition), background var(--aero-transition);
+}
+
+/* Верхний глянцевый стеклянный блик сферы */
+.dock__orb-glass::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 8px;
+  right: 8px;
+  height: 44%;
+  border-radius: 50% 50% 44% 44% / 60% 60% 40% 40%;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.18) 66%, rgba(255, 255, 255, 0));
+  opacity: 0.8;
+  pointer-events: none;
+}
+
+.dock__orb-glass > svg {
+  position: relative;
+  z-index: 1;
+  width: 24px;
+  height: 24px;
+}
+
+.dock__orb:hover .dock__orb-glass {
+  transform: translateY(-2px);
+  box-shadow:
+    0 18px 40px rgba(0, 0, 0, 0.3),
+    0 0 22px rgba(150, 220, 255, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    inset 0 -10px 18px -12px rgba(0, 0, 0, 0.5);
+}
+
+.dock__orb:active .dock__orb-glass {
+  transform: translateY(0) scale(0.96);
+}
+
+/* Активная вкладка: выраженное ледяное/бирюзовое свечение сферы */
+.dock__orb.is-active .dock__orb-glass,
+.dock__orb[aria-current='page'] .dock__orb-glass {
+  color: #04202e;
+  background:
+    radial-gradient(122% 122% at 50% 8%, #ffffff 0%, rgba(219, 247, 255, 0.94) 34%, rgba(150, 220, 255, 0.76) 68%, rgba(120, 198, 240, 0.7) 100%),
+    rgba(159, 226, 255, 0.5);
+  border-color: rgba(255, 255, 255, 0.82);
+  box-shadow:
+    0 0 0 3px rgba(159, 226, 255, 0.22),
+    0 14px 34px rgba(0, 0, 0, 0.3),
+    0 0 28px rgba(150, 220, 255, 0.7),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    inset 0 -10px 18px -12px rgba(4, 32, 46, 0.55);
+}
+
+.dock__orb.is-active .dock__orb-label,
+.dock__orb[aria-current='page'] .dock__orb-label {
+  color: var(--aero-text);
+  text-shadow: 0 0 12px rgba(150, 220, 255, 0.75), var(--aero-text-shadow);
+}
+
 /* Ошибки голоса в бейдже статуса чата */
 #ai-status {
   max-width: 100%;
@@ -3380,6 +3462,403 @@ body.has-voice {
 
   .timer-item__left {
     font-size: 1rem;
+  }
+}
+
+/* =========================================================
+   Экран «Лента новостей» (src/js/news-ui.js)
+   ========================================================= */
+
+.news-screen {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.news-screen__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.news-screen__titles {
+  min-width: 0;
+}
+
+.news-screen__status {
+  margin-top: 4px;
+  font-size: 0.76rem;
+  color: var(--aero-text-dim);
+}
+
+.news-screen__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.news-screen__btn {
+  min-height: 36px;
+  padding: 7px 14px;
+  font-size: 0.78rem;
+}
+
+.news-screen__btn:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.news-screen__settings {
+  min-width: 36px;
+  min-height: 36px;
+  padding: 0 10px;
+}
+
+/* ===== Сворачиваемая стеклянная плашка сводки ===== */
+.news-brief {
+  padding: 10px 14px;
+  border-radius: var(--aero-radius-sm);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.3), rgba(255, 255, 255, 0.12));
+  border-top: 1px solid rgba(255, 255, 255, 0.55);
+  border-left: 1px solid rgba(255, 255, 255, 0.25);
+  border-right: 1px solid rgba(255, 255, 255, 0.25);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.16);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.42);
+}
+
+.news-brief[hidden] {
+  display: none;
+}
+
+.news-brief__summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  cursor: pointer;
+  list-style: none;
+}
+
+.news-brief__summary::-webkit-details-marker {
+  display: none;
+}
+
+.news-brief__summary::after {
+  content: '⌄';
+  margin-left: auto;
+  font-size: 0.9rem;
+  opacity: 0.7;
+  transition: transform var(--aero-transition);
+}
+
+.news-brief[open] .news-brief__summary::after {
+  transform: rotate(180deg);
+}
+
+.news-brief__meta {
+  font-size: 0.72rem;
+  font-weight: 500;
+  color: var(--aero-text-soft);
+}
+
+.news-brief__text {
+  margin-top: 8px;
+  font-size: 0.86rem;
+  line-height: 1.5;
+  color: var(--aero-text);
+  white-space: pre-line;
+}
+
+.news-brief__actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.news-brief__stop {
+  min-height: 32px;
+  padding: 6px 14px;
+  font-size: 0.76rem;
+}
+
+.news-brief__stop[hidden] {
+  display: none;
+}
+
+.news-brief__close {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+  font-size: 1rem;
+  line-height: 1;
+}
+
+/* ===== Чипсы-фильтры: горизонтальный скролл без полосы ===== */
+.news-chips {
+  display: flex;
+  gap: 8px;
+  padding-bottom: 2px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  scroll-snap-type: x proximity;
+}
+
+.news-chips::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+.news-chip {
+  flex: none;
+  padding: 8px 14px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(255, 255, 255, 0.12);
+  border-top: 1px solid rgba(255, 255, 255, 0.4);
+  border-left: 1px solid rgba(255, 255, 255, 0.2);
+  border-right: 1px solid rgba(255, 255, 255, 0.2);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.24);
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--aero-text-dim);
+  white-space: nowrap;
+  scroll-snap-align: start;
+  transition: background var(--aero-transition), color var(--aero-transition), box-shadow var(--aero-transition);
+}
+
+.news-chip:hover {
+  color: var(--aero-text);
+  background: rgba(255, 255, 255, 0.2);
+}
+
+.news-chip:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+.news-chip.is-active {
+  color: #06131f;
+  background: linear-gradient(180deg, #ffffff, var(--aero-glow));
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  text-shadow: none;
+}
+
+/* ===== Компактная строка недоступных лент ===== */
+.news-warning {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: baseline;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: rgba(255, 196, 120, 0.14);
+  border-top: 1px solid rgba(255, 214, 160, 0.4);
+  font-size: 0.74rem;
+  color: rgba(255, 232, 200, 0.94);
+  overflow-wrap: anywhere;
+}
+
+.news-warning[hidden] {
+  display: none;
+}
+
+.news-warning__label {
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+/* ===== Лента карточек ===== */
+.news-feed {
+  display: grid;
+  gap: 10px;
+}
+
+.news-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 14px;
+  padding: 13px 16px;
+  border-radius: var(--aero-radius);
+  color: inherit;
+  text-decoration: none;
+  transition: transform var(--aero-transition), box-shadow var(--aero-transition), background var(--aero-transition);
+}
+
+a.news-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--aero-shadow-hover), inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+
+a.news-card:focus-visible {
+  outline: 2px solid var(--aero-accent);
+  outline-offset: 2px;
+}
+
+.news-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  grid-column: 1 / -1;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.68rem;
+  color: var(--aero-text-soft);
+}
+
+.news-card__source {
+  padding: 2px 9px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(255, 255, 255, 0.16);
+  border-top: 1px solid rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--aero-text-dim);
+  white-space: nowrap;
+}
+
+.news-card__category {
+  font-weight: 600;
+  color: var(--aero-accent);
+  white-space: nowrap;
+}
+
+.news-card__dot {
+  opacity: 0.55;
+}
+
+.news-card__time {
+  white-space: nowrap;
+}
+
+.news-card__title {
+  display: -webkit-box;
+  grid-column: 1;
+  overflow: hidden;
+  font-size: 0.95rem;
+  font-weight: 700;
+  line-height: 1.32;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.news-card__summary {
+  display: -webkit-box;
+  grid-column: 1;
+  overflow: hidden;
+  font-size: 0.8rem;
+  line-height: 1.45;
+  color: var(--aero-text-dim);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.news-card__cta {
+  display: inline-flex;
+  grid-column: 2;
+  grid-row: 2 / span 2;
+  align-self: center;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: var(--aero-accent);
+  white-space: nowrap;
+}
+
+/* ===== Скелетоны первой загрузки ===== */
+.news-skeleton {
+  position: relative;
+  overflow: hidden;
+  height: 92px;
+  border-radius: var(--aero-radius);
+  background: rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+}
+
+.news-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, rgba(255, 255, 255, 0) 20%, rgba(255, 255, 255, 0.22) 50%, rgba(255, 255, 255, 0) 80%);
+  animation: aeroShimmer 1.6s linear infinite;
+}
+
+/* ===== Пустое состояние и ошибки ===== */
+.news-empty {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  padding: 26px 20px;
+  border-radius: var(--aero-radius);
+  background: rgba(255, 255, 255, 0.1);
+  border-top: 1px solid rgba(255, 255, 255, 0.34);
+  text-align: center;
+}
+
+.news-empty__icon {
+  font-size: 1.7rem;
+  line-height: 1;
+}
+
+.news-empty__title {
+  font-size: 0.95rem;
+  font-weight: 700;
+}
+
+.news-empty__text {
+  max-width: 46ch;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--aero-text-dim);
+}
+
+.news-empty .aero-btn {
+  margin-top: 4px;
+}
+
+@media (max-width: 560px) {
+  .news-screen__tools {
+    width: 100%;
+  }
+
+  .news-screen__btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .news-card {
+    padding: 12px 13px;
+    gap: 3px 10px;
+  }
+
+  .news-card__cta {
+    grid-row: auto;
+    grid-column: 1 / -1;
+    justify-self: end;
+    margin-top: 2px;
+  }
+}
+
+@media (max-width: 380px) {
+  .news-screen {
+    gap: 12px;
+  }
+
+  .news-card__title {
+    font-size: 0.9rem;
   }
 }
 

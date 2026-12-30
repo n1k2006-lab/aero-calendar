@@ -28,8 +28,9 @@ import { initCalendar } from './calendar.js';
 import { initWeather, clearWeatherCache } from './weather.js';
 import { initAlarms } from './alarms.js';
 import { initAssistant, checkConnection } from './ai-assistant.js';
-import { detectVoiceBackend, initVoice, getRussianVoices, onVoicesChanged, refreshTtsStatus } from './voice.js';
+import { detectVoiceBackend, getRussianVoices, initVoice, onVoicesChanged, refreshTtsStatus } from './voice.js';
 import { clearNewsCache, getFreshNews } from './news.js';
+import { initNewsFeed } from './news-ui.js';
 
 const WEEKDAYS_FULL = [
   'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье',
@@ -40,7 +41,7 @@ const MONTHS_GENITIVE = [
   'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря',
 ];
 
-const VIEWS = ['calendar', 'alarms', 'ai', 'settings'];
+const VIEWS = ['calendar', 'alarms', 'news', 'ai', 'settings'];
 
 /* ===== Запуск ===== */
 
@@ -54,6 +55,8 @@ function init() {
   initVoice();
   initClock();
   initHero();
+  // Экран ленты новостей слушает aero:view-change, поэтому инициализируем до дока
+  initNewsFeed();
   initDock();
   initSettingsForm();
 }
@@ -140,23 +143,38 @@ function initDock() {
 
   const panels = Array.from(document.querySelectorAll('[data-view-panel]'));
   const buttons = Array.from(dock.querySelectorAll('[data-view]'));
+  let currentView = '';
 
   const setView = (view, { updateHash = true } = {}) => {
     const target = VIEWS.includes(view) ? view : 'calendar';
 
     panels.forEach((panel) => {
-      panel.classList.toggle('is-active', panel.dataset.viewPanel === target);
+      const active = panel.dataset.viewPanel === target;
+      panel.classList.toggle('is-active', active);
+      // Активная панель всегда видима, остальные убираем из потока и из a11y-дерева
+      panel.hidden = !active;
     });
 
     buttons.forEach((button) => {
       const active = button.dataset.view === target;
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-pressed', String(active));
+      if (active) button.setAttribute('aria-current', 'page');
+      else button.removeAttribute('aria-current');
     });
 
     if (updateHash) {
       window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}#${target}`);
     }
+
+    if (currentView === target) return;
+    currentView = target;
+
+    // CSS знает активную вкладку: у ленты новостей свой отступ под док
+    document.body.dataset.view = target;
+
+    // Модули вкладок (например, лента новостей) узнают о переключении экрана
+    document.dispatchEvent(new CustomEvent('aero:view-change', { detail: { view: target } }));
   };
 
   dock.addEventListener('click', (event) => {

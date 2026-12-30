@@ -684,6 +684,23 @@ check(
   news.newsFailureReason(timeoutError),
 );
 
+/* ===== Тест 11: экран ленты не ломает Node-окружение ===== */
+
+console.log('\nТест 11 — news-ui.js: экран ленты безопасен в Node');
+
+const newsUi = await import('../src/js/news-ui.js');
+
+check('news-ui: модуль импортируется без DOM', typeof newsUi.initNewsFeed === 'function');
+check('news-ui: initNewsFeed() без #view-news не падает', newsUi.initNewsFeed() === undefined);
+
+const fifteenMinutesAgo = new Date(Date.now() - 15 * 60 * 1000).toISOString();
+check(
+  'news-ui: относительное время «15 мин назад»',
+  newsUi.formatNewsTime(fifteenMinutesAgo) === '15 мин назад',
+  newsUi.formatNewsTime(fifteenMinutesAgo),
+);
+check('news-ui: пустая дата → «Без даты»', newsUi.formatNewsTime('') === 'Без даты', newsUi.formatNewsTime(''));
+
 /* ===== Итог ===== */
 
 console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);
