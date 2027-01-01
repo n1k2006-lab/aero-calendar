@@ -8,12 +8,15 @@
  *    через мок Capacitor.Plugins.AeroWidget;
  *  - стиль прозрачности виджета (Часть 3): widgetStyle в снимке (glass/solid/floating),
  *    force-синхронизацию, drawable-ресурсы стилей и обработку в AeroWidgetProvider;
- *  - наличие и базовую XML-валидность всех нативных Android-файлов виджета.
+ *  - наличие и базовую XML-валидность всех нативных Android-файлов виджета;
+ *  - статический валидатор RemoteViews (Тест 11): белый список тегов @RemoteView,
+ *    отсутствие ?attr/ и AppCompat-стилей, соответствие типов View вызовам
+ *    setImageViewResource / setTextViewText в AeroWidgetProvider.
  *
  * Запуск: npm run test:widget (node scripts/widget-smoke-test.mjs)
  */
 
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -1531,6 +1534,468 @@ check(
 check(
   'strings: aero_widget_tasks_empty на месте',
   strings.includes('aero_widget_tasks_empty'),
+);
+
+/* ===== Тест 11: статический валидатор RemoteViews ===== */
+
+console.log('\nТест 11 — RemoteViews: белый список тегов, типы View и отсутствие ?attr/');
+
+/**
+ * Белый список классов, которые Android разрешает инфлейтить в RemoteViews
+ * (все помечены @RemoteView). Всё остальное лаунчер инфлейтить не умеет и
+ * падает с InflateException «Class not allowed to be inflated …».
+ */
+const REMOTEVIEWS_WHITELIST = new Set([
+  'LinearLayout', 'FrameLayout', 'RelativeLayout', 'GridLayout',
+  'TextView', 'ImageView', 'Button', 'ImageButton',
+  'ProgressBar', 'AnalogClock', 'Chronometer', 'TextClock',
+  'ViewFlipper', 'ListView', 'GridView', 'StackView', 'ViewStub',
+]);
+
+/** Теги, которых в RemoteViews быть не может: android.view.View / android.widget.Space. */
+const REMOTEVIEWS_FORBIDDEN_TAGS = new Set(['View', 'Space']);
+
+/** Методы без @RemotableViewMethod: через setInt/setBoolean их вызывать нельзя. */
+const NON_REMOTE_METHODS = new Set([
+  'setEllipsize', 'setMaxLines', 'setMinLines', 'setMaxEms', 'setMinEms',
+  'setMaxWidth', 'setMaxHeight', 'setMinWidth', 'setMinHeight',
+  'setSingleLine', 'setIncludeFontPadding', 'setLineSpacing', 'setLetterSpacing',
+  'setTextAppearance', 'setTextSize', 'setTypeface', 'setPaintFlags',
+  'setShadowLayer', 'setHighlightColor', 'setFilters', 'setMovementMethod',
+  'setTransformationMethod', 'setInputType', 'setImeOptions',
+  'setPrivateImeOptions', 'setAutoLinkMask', 'setLayoutParams', 'setTag',
+  'setFreezesText', 'setBreakStrategy', 'setHyphenationFrequency',
+  'setFontFeatureSettings', 'setAllCaps', 'setJustificationMode',
+  'setElegantTextHeight', 'setFallbackLineSpacing', 'setHorizontallyScrolling',
+]);
+
+/** Методы RemoteViews, которым нужен строго ImageView (или его наследник). */
+const IMAGE_RESOURCE_METHODS = new Set([
+  'setImageViewResource', 'setImageViewBitmap', 'setImageViewIcon', 'setImageViewUri',
+]);
+
+/** Методы RemoteViews, которым нужен строго TextView (или наследник). */
+const TEXT_RESOURCE_METHODS = new Set([
+  'setTextViewText', 'setTextViewTextSize', 'setTextColor', 'setTextColorStateList',
+]);
+
+const IMAGE_TARGETS = new Set(['ImageView', 'ImageButton']);
+const TEXT_TARGETS = new Set(['TextView', 'Button', 'TextClock']);
+
+const stripXmlComments = (text) => text.replace(/<!--[\s\S]*?-->/g, '');
+
+/** Все открывающие теги файла с номерами строк (комментарии вырезаны заранее). */
+function collectTags(raw) {
+  const clean = stripXmlComments(raw);
+  const tagRe = /<\s*([A-Za-z0-9_.:-]+)((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/?)\s*>/g;
+  const tags = [];
+  let match = tagRe.exec(clean);
+
+  while (match !== null) {
+    tags.push({
+      name: match[1],
+      attrs: match[2],
+      selfClosing: match[3] === '/',
+      line: clean.slice(0, match.index).split('\n').length,
+    });
+    match = tagRe.exec(clean);
+  }
+
+  return tags;
+}
+
+/** id → набор классов View, в которых он встречается внутри одного макета. */
+function layoutIdTypes(raw) {
+  const types = new Map();
+
+  collectTags(raw).forEach((tag) => {
+    const idMatch = /android:id\s*=\s*"@\+?id\/([A-Za-z0-9_]+)"/.exec(tag.attrs);
+    if (!idMatch) return;
+
+    const id = idMatch[1];
+    if (!types.has(id)) types.set(id, new Set());
+    types.get(id).add(tag.name);
+  });
+
+  return types;
+}
+
+/** Вызовы views.setXxx(...) из Java-исходника с разобранными аргументами. */
+function extractRemoteViewCalls(source) {
+  const calls = [];
+  const startRe = /views\.(set[A-Za-z0-9]+)\s*\(/g;
+  let match = startRe.exec(source);
+
+  while (match !== null) {
+    let index = startRe.lastIndex;
+    let depth = 1;
+    let currentArgs = '';
+    const args = [];
+
+    while (index < source.length && depth > 0) {
+      const char = source[index];
+      if (char === '(') {
+        depth += 1;
+        currentArgs += char;
+      } else if (char === ')') {
+        depth -= 1;
+        if (depth === 0) break;
+        currentArgs += char;
+      } else if (char === ',' && depth === 1) {
+        args.push(currentArgs.trim());
+        currentArgs = '';
+      } else {
+        currentArgs += char;
+      }
+      index += 1;
+    }
+
+    if (currentArgs.trim()) args.push(currentArgs.trim());
+    calls.push({ method: match[1], args, index: match.index });
+    match = startRe.exec(source);
+  }
+
+  return calls;
+}
+
+/** Массивы R.id.* из провайдера: FRAME_IDS, TASK_ROWS, SHIFT_TILES… */
+function collectIdArrays(source) {
+  const arrays = new Map();
+  const arrayRe = /static\s+final\s+int\[\]\s+([A-Z][A-Z0-9_]*)\s*=\s*\{([\s\S]*?)\}/g;
+  let match = arrayRe.exec(source);
+
+  while (match !== null) {
+    arrays.set(match[1], [...match[2].matchAll(/R\.id\.([A-Za-z0-9_]+)/g)].map((item) => item[1]));
+    match = arrayRe.exec(source);
+  }
+
+  return arrays;
+}
+
+/* --- Все макеты и drawable виджета --- */
+
+const layoutDir = join(resDir, 'layout');
+const drawableDir = join(resDir, 'drawable');
+
+const widgetLayoutFiles = readdirSync(layoutDir)
+  .filter((name) => /^widget_.*\.xml$/.test(name))
+  .sort();
+
+const widgetDrawableFiles = readdirSync(drawableDir)
+  .filter((name) => /^widget_.*\.xml$/.test(name))
+  .sort();
+
+check(
+  'валидатор: найдены макеты виджета (compact / medium / large)',
+  ['widget_aero_compact.xml', 'widget_aero_medium.xml', 'widget_aero_large.xml']
+    .every((name) => widgetLayoutFiles.includes(name)),
+  widgetLayoutFiles.join(', '),
+);
+check('валидатор: найдены drawable виджета', widgetDrawableFiles.length >= 10, String(widgetDrawableFiles.length));
+
+/** id → { layoutName → Set(классы) } — общая матрица типов для всех макетов. */
+const idTypeMatrix = new Map();
+const layoutTypesById = new Map();
+
+widgetLayoutFiles.forEach((layoutName) => {
+  const raw = readFileSync(join(layoutDir, layoutName), 'utf8');
+  const types = layoutIdTypes(raw);
+  layoutTypesById.set(layoutName, types);
+
+  types.forEach((tagSet, id) => {
+    if (!idTypeMatrix.has(id)) idTypeMatrix.set(id, new Map());
+    idTypeMatrix.get(id).set(layoutName, tagSet);
+  });
+});
+
+/**
+ * Проверяет, что id объявлен в макетах строго разрешёнными классами.
+ * Возвращает массив человекочитаемых проблем.
+ */
+function checkTargetType(id, allowed, snippet) {
+  const problems = [];
+  const layouts = idTypeMatrix.get(id);
+  if (!layouts) return problems;
+
+  layouts.forEach((tagSet, layoutName) => {
+    const ok = [...tagSet].some((tag) => allowed.has(tag));
+    if (!ok) {
+      problems.push(
+        `${snippet}: R.id.${id} в ${layoutName} — <${[...tagSet].join('|')}>, а нужен ${[...allowed].join('/')}`,
+      );
+    }
+  });
+
+  return problems;
+}
+
+
+
+/* --- 11.1 Аудит макетов: белый список тегов RemoteViews --- */
+
+/** Полный аудит одного макета виджета: список нарушений правил RemoteViews. */
+function auditLayoutProblems(raw) {
+  const problems = [];
+
+  if (!stripXmlComments(raw).includes('xmlns:android="http://schemas.android.com/apk/res/android"')) {
+    problems.push('нет объявления xmlns:android');
+  }
+
+  collectTags(raw).forEach((tag) => {
+    const aliased = /^(androidx|com\.google|android\.support)\./.test(tag.name);
+
+    if (REMOTEVIEWS_FORBIDDEN_TAGS.has(tag.name) || aliased) {
+      problems.push(
+        `строка ${tag.line}: <${tag.name}> не @RemoteView — замените на ImageView / FrameLayout / LinearLayout`,
+      );
+    } else if (!REMOTEVIEWS_WHITELIST.has(tag.name)) {
+      problems.push(`строка ${tag.line}: тег <${tag.name}> вне белого списка RemoteViews`);
+    }
+
+    if (/\?\s*(?:android:)?attr\//.test(tag.attrs)) {
+      problems.push(`строка ${tag.line}: <${tag.name}> ссылается на атрибут темы (?attr/…) — лаунчер его не разрешит`);
+    }
+    if (/android:theme\s*=/.test(tag.attrs)) {
+      problems.push(`строка ${tag.line}: <${tag.name}> задаёт android:theme — тема приложения лаунчеру недоступна`);
+    }
+    if (/\sstyle\s*=\s*"@(?:android:)?style\//.test(tag.attrs)) {
+      problems.push(`строка ${tag.line}: <${tag.name}> использует @style — RemoteViews не поддерживает стили`);
+    }
+  });
+
+  return problems;
+}
+
+widgetLayoutFiles.forEach((layoutName) => {
+  const raw = readFileSync(join(layoutDir, layoutName), 'utf8');
+  const problems = auditLayoutProblems(raw);
+
+  check(`RemoteViews ${layoutName}: только разрешённые теги и атрибуты`, problems.length === 0, problems.join('; '));
+  check(
+    `RemoteViews ${layoutName}: нет <View>, <Space>, androidx.* и CardView`,
+    !/<(View|Space|androidx\.[A-Za-z.]+|com\.google\.[A-Za-z.]+|CardView)\s/.test(stripXmlComments(raw)),
+  );
+});
+
+check(
+  'RemoteViews: точки категорий widget_task_dot_1..3 — строго <ImageView>',
+  [1, 2, 3]
+    .flatMap((number) => [...(idTypeMatrix.get(`widget_task_dot_${number}`)?.values() ?? [])])
+    .flatMap((tagSet) => [...tagSet])
+    .every((tag) => tag === 'ImageView'),
+  JSON.stringify([...idTypeMatrix.keys()].filter((id) => id.startsWith('widget_task_dot'))),
+);
+
+/* Самопроверка валидатора: он обязан ловить именно те нарушения, из-за которых
+   лаунчер выдаёт «Не удалось добавить виджет.». */
+
+const PROBE_XMLNS = 'xmlns:android="http://schemas.android.com/apk/res/android"';
+const probeLayout = (body) => `<?xml version="1.0" encoding="utf-8"?><FrameLayout ${PROBE_XMLNS}>${body}</FrameLayout>`;
+
+check(
+  'валидатор: ловит <View> (причина краша 71d43d7)',
+  auditLayoutProblems(probeLayout('<View android:id="@+id/bad" android:layout_width="6dp" android:layout_height="6dp" />')).length > 0,
+);
+check(
+  'валидатор: ловит <Space>',
+  auditLayoutProblems(probeLayout('<Space android:layout_width="6dp" android:layout_height="6dp" />')).length > 0,
+);
+check(
+  'валидатор: ловит <androidx.*>',
+  auditLayoutProblems(probeLayout('<androidx.cardview.widget.CardView android:layout_width="1dp" android:layout_height="1dp" />')).length > 0,
+);
+check(
+  'валидатор: ловит ?attr/ и @style',
+  auditLayoutProblems(probeLayout('<TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:textColor="?attr/colorPrimary" />')).length > 0
+    && auditLayoutProblems(probeLayout('<TextView style="@style/AppTheme" android:layout_width="wrap_content" android:layout_height="wrap_content" />')).length > 0,
+);
+check(
+  'валидатор: корректный макет проблем не даёт',
+  auditLayoutProblems(probeLayout('<ImageView android:id="@+id/ok" android:layout_width="6dp" android:layout_height="6dp" android:src="@drawable/widget_event_dot_work" />')).length === 0,
+);
+
+/* --- 11.2 Аудит drawable виджета: без ?attr/ и с валидными цветами --- */
+
+const DRAWABLE_ROOTS = new Set(['shape', 'layer-list', 'vector', 'selector', 'inset']);
+const SHAPE_KINDS = new Set(['rectangle', 'oval', 'line', 'ring']);
+const COLOR_VALUE = /^(#[0-9A-Fa-f]{3,8}|@(?:android:)?color\/[A-Za-z0-9_]+)$/;
+
+widgetDrawableFiles.forEach((drawableName) => {
+  const status = readXml(join(drawableDir, drawableName));
+  const problems = [];
+
+  if (!status.ok) {
+    problems.push(status.error);
+  } else {
+    const tags = collectTags(status.text);
+    const rootName = tags[0]?.name ?? '';
+
+    if (!DRAWABLE_ROOTS.has(rootName)) {
+      problems.push(`корневой тег <${rootName}> не подходит для RemoteViews`);
+    }
+    if (/\?\s*(?:android:)?attr\//.test(status.text)) {
+      problems.push('ссылка на атрибут темы (?attr/…)');
+    }
+
+    tags.forEach((tag) => {
+      if (tag.name === 'shape') {
+        const shapeKind = /android:shape\s*=\s*"([a-zA-Z]+)"/.exec(tag.attrs)?.[1];
+        if (shapeKind && !SHAPE_KINDS.has(shapeKind)) {
+          problems.push(`строка ${tag.line}: <shape android:shape="${shapeKind}"> — неизвестная форма`);
+        }
+      }
+
+      [...tag.attrs.matchAll(/android:(?:color|startColor|endColor|centerColor)\s*=\s*"([^"]*)"/g)]
+        .forEach((colorMatch) => {
+          if (!COLOR_VALUE.test(colorMatch[1])) {
+            problems.push(`строка ${tag.line}: некорректный цвет «${colorMatch[1]}»`);
+          }
+        });
+    });
+  }
+
+  check(`drawable ${drawableName}: валиден и RemoteViews-совместим`, problems.length === 0, problems.join('; '));
+});
+
+check(
+  'drawable: все точки категорий — <shape android:shape="oval"> 6dp',
+  widgetDrawableFiles
+    .filter((name) => name.startsWith('widget_event_dot'))
+    .every((name) => {
+      const text = readFileSync(join(drawableDir, name), 'utf8');
+      return /android:shape="oval"/.test(text) && /android:width="6dp"/.test(text);
+    }),
+);
+
+/* --- 11.3 Аудит вызовов RemoteViews в AeroWidgetProvider --- */
+
+const providerCalls = extractRemoteViewCalls(provider);
+const providerIdArrays = collectIdArrays(provider);
+
+/** R.id.x | ARRAY[index] → массив имён id, к которым применяется действие. */
+function resolveCallIds(argument) {
+  const direct = /^R\.id\.([A-Za-z0-9_]+)$/.exec(argument);
+  if (direct) return [direct[1]];
+
+  const fromArray = /^([A-Z][A-Z0-9_]*)\s*\[/.exec(argument);
+  if (fromArray) return providerIdArrays.get(fromArray[1]) ?? [];
+
+  return [];
+}
+
+const unknownIdProblems = [];
+const imageTypeProblems = [];
+const textTypeProblems = [];
+const backgroundProblems = [];
+const nonRemoteProblems = [];
+
+providerCalls.forEach((call) => {
+  const ids = resolveCallIds(call.args[0] ?? '');
+  const snippet = `views.${call.method}(${call.args.join(', ')})`;
+
+  ids.forEach((id) => {
+    if (!idTypeMatrix.has(id)) {
+      unknownIdProblems.push(`${snippet}: R.id.${id} нет ни в одном макете виджета`);
+    }
+  });
+
+  if (IMAGE_RESOURCE_METHODS.has(call.method)) {
+    ids.forEach((id) => imageTypeProblems.push(...checkTargetType(id, IMAGE_TARGETS, snippet)));
+    if (/^0+$/.test((call.args[1] ?? '').trim())) imageTypeProblems.push(`${snippet}: ресурс 0`);
+  }
+
+  if (TEXT_RESOURCE_METHODS.has(call.method)) {
+    ids.forEach((id) => textTypeProblems.push(...checkTargetType(id, TEXT_TARGETS, snippet)));
+  }
+
+  if (call.method !== 'setInt' && call.method !== 'setBoolean') return;
+
+  const remoteMethod = /^"([A-Za-z0-9_]+)"$/.exec((call.args[1] ?? '').trim())?.[1] ?? '';
+
+  if (NON_REMOTE_METHODS.has(remoteMethod)) {
+    nonRemoteProblems.push(`${snippet}: ${remoteMethod} не помечен @RemotableViewMethod`);
+  }
+
+  if (remoteMethod === 'setBackgroundResource') {
+    if (/^0+$/.test((call.args[2] ?? '').trim())) backgroundProblems.push(`${snippet}: setBackgroundResource(0)`);
+    ids.forEach((id) => {
+      if (!idTypeMatrix.has(id)) backgroundProblems.push(`${snippet}: R.id.${id} нет в макетах`);
+    });
+  }
+});
+
+check(
+  'provider: все R.id.* из RemoteViews есть в макетах виджета',
+  providerCalls.length > 0 && unknownIdProblems.length === 0,
+  unknownIdProblems.join('; '),
+);
+check(
+  'provider: setImageViewResource только на <ImageView>, ресурс не 0',
+  imageTypeProblems.length === 0,
+  imageTypeProblems.join('; '),
+);
+check(
+  'provider: setTextViewText / setTextColor только на <TextView>',
+  textTypeProblems.length === 0,
+  textTypeProblems.join('; '),
+);
+check(
+  'provider: setBackgroundResource получает валидный ненулевой drawable',
+  backgroundProblems.length === 0,
+  backgroundProblems.join('; '),
+);
+check(
+  'provider: нет неремотабельных методов через setInt/setBoolean',
+  nonRemoteProblems.length === 0,
+  nonRemoteProblems.join('; '),
+);
+check(
+  'provider: точки задач красятся через setImageViewResource',
+  provider.includes('views.setImageViewResource(TASK_DOTS[index], pickEventDotRes(task.categoryColor))'),
+);
+check(
+  'provider: bindTodayTasks и applyLegacyTodayTasks защищены try/catch + Log.e',
+  /private static void bindTodayTasks[\s\S]{0,2600}?catch \(Exception error\)[\s\S]{0,240}?Log\.e\(TAG, "Не удалось нарисовать блок задач на сегодня"/
+    .test(provider)
+    && /private static void applyLegacyTodayTasks[\s\S]{0,900}?catch \(Exception error\)[\s\S]{0,240}?Log\.e\(TAG, "Не удалось собрать задачи на сегодня из старого снимка"/
+    .test(provider),
+);
+check(
+  'provider: onUpdate и onAppWidgetOptionsChanged не падают целиком',
+  /int\[\] appWidgetIds\)[\s\S]{0,600}?catch \(Exception error\)/.test(provider)
+    && /onAppWidgetOptionsChanged\([\s\S]{0,500}?catch \(Exception error\)/.test(provider),
+);
+check(
+  'provider: воскресенье в WEEKDAY_TITLES — строго «ВС»',
+  /WEEKDAY_TITLES\s*=\s*\{\s*"ПН",\s*"ВТ",\s*"СР",\s*"ЧТ",\s*"ПТ",\s*"СБ",\s*"ВС",?\s*\}/.test(provider),
+);
+check(
+  'state.js: WEEKDAY_SHORT_UPPER — ПН…ВС без «ВН»',
+  JSON.stringify(state.WEEKDAY_SHORT_UPPER) === '["ПН","ВТ","СР","ЧТ","ПТ","СБ","ВС"]'
+    && !stateSource.includes('"ВН"'),
+  JSON.stringify(state.WEEKDAY_SHORT_UPPER),
+);
+
+/* --- 11.4 info: initialLayout и размеры --- */
+
+const initialLayoutName = /android:initialLayout="@layout\/([A-Za-z0-9_]+)"/.exec(info)?.[1] ?? '';
+check(
+  'info: initialLayout указывает на существующий макет виджета',
+  initialLayoutName !== '' && widgetLayoutFiles.includes(`${initialLayoutName}.xml`),
+  initialLayoutName,
+);
+
+const widgetInfoRoot = collectTags(info)[0] ?? { name: '', attrs: '' };
+check('info: корневой тег <appwidget-provider>', widgetInfoRoot.name === 'appwidget-provider', widgetInfoRoot.name);
+check(
+  'info: размеры и ячейки — корректные положительные dp',
+  /android:minWidth="\d+dp"/.test(widgetInfoRoot.attrs)
+    && /android:minHeight="\d+dp"/.test(widgetInfoRoot.attrs)
+    && /android:minResizeWidth="\d+dp"/.test(widgetInfoRoot.attrs)
+    && /android:minResizeHeight="\d+dp"/.test(widgetInfoRoot.attrs)
+    && Number(/android:targetCellWidth="(\d+)"/.exec(widgetInfoRoot.attrs)?.[1] ?? 0) >= 1
+    && Number(/android:targetCellHeight="(\d+)"/.exec(widgetInfoRoot.attrs)?.[1] ?? 0) >= 1,
+  widgetInfoRoot.attrs.replace(/\s+/g, ' '),
 );
 
 /* ===== Итог ===== */

@@ -298,11 +298,13 @@
                 android:paddingTop="2dp"
                 android:paddingBottom="2dp">
 
-                <View
+                <!-- Точка категории — только ImageView: <View> не входит в белый список RemoteViews -->
+                <ImageView
                     android:id="@+id/widget_task_dot_1"
                     android:layout_width="6dp"
                     android:layout_height="6dp"
-                    android:background="@drawable/widget_event_dot_work" />
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/widget_event_dot_work" />
 
                 <TextView
                     android:id="@+id/widget_task_time_1"
@@ -339,11 +341,12 @@
                 android:paddingTop="2dp"
                 android:paddingBottom="2dp">
 
-                <View
+                <ImageView
                     android:id="@+id/widget_task_dot_2"
                     android:layout_width="6dp"
                     android:layout_height="6dp"
-                    android:background="@drawable/widget_event_dot_work" />
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/widget_event_dot_work" />
 
                 <TextView
                     android:id="@+id/widget_task_time_2"
@@ -380,11 +383,12 @@
                 android:paddingTop="2dp"
                 android:paddingBottom="2dp">
 
-                <View
+                <ImageView
                     android:id="@+id/widget_task_dot_3"
                     android:layout_width="6dp"
                     android:layout_height="6dp"
-                    android:background="@drawable/widget_event_dot_work" />
+                    android:scaleType="fitCenter"
+                    android:src="@drawable/widget_event_dot_work" />
 
                 <TextView
                     android:id="@+id/widget_task_time_3"

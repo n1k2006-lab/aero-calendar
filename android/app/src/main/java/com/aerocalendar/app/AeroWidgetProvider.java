@@ -15,7 +15,6 @@ import android.view.View;
 import android.widget.RemoteViews;
 
 import org.json.JSONArray;
-import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.text.SimpleDateFormat;
@@ -38,8 +37,13 @@ import java.util.Locale;
  *   110..215  → widget_aero_medium  (4×2, основной режим)
  *   &gt;= 216dp → widget_aero_large   (4×3+)
  *
- * В RemoteViews используются только @RemoteView-классы: LinearLayout,
- * FrameLayout, TextView, ImageView, TextClock, ViewFlipper и View. Кадры погоды
+ * В RemoteViews используются только @RemoteView-классы из белого списка Android:
+ * LinearLayout, FrameLayout, TextView, ImageView, TextClock и ViewFlipper.
+ * Обычный &lt;View&gt; (например, для точек категорий) запрещён: RemoteViews-инфлейтер
+ * работает с фильтром ONLY_ALLOWED и падает с InflateException
+ * «Class not allowed to be inflated android.view.View», из-за чего лаунчер
+ * показывает «Не удалось добавить виджет.». Поэтому точки задач — ImageView.
+ * Кадры погоды
  * переключаются штатным автопереключением (autoStart + flipInterval) — без
  * android:inAnimation / android:outAnimation, чтобы гарантированно избежать
  * InflateException на лаунчерах Honor MagicOS и Android.
@@ -193,14 +197,23 @@ public class AeroWidgetProvider extends AppWidgetProvider {
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         if (appWidgetIds == null) return;
         for (int appWidgetId : appWidgetIds) {
-            updateWidget(context, appWidgetManager, appWidgetId);
+            // Один «битый» экземпляр не должен ломать обновление остальных
+            try {
+                updateWidget(context, appWidgetManager, appWidgetId);
+            } catch (Exception error) {
+                Log.e(TAG, "Не удалось обновить виджет " + appWidgetId, error);
+            }
         }
     }
 
     @Override
     public void onAppWidgetOptionsChanged(Context context, AppWidgetManager appWidgetManager,
                                           int appWidgetId, Bundle newOptions) {
-        updateWidget(context, appWidgetManager, appWidgetId);
+        try {
+            updateWidget(context, appWidgetManager, appWidgetId);
+        } catch (Exception error) {
+            Log.e(TAG, "Не удалось применить новые размеры виджета " + appWidgetId, error);
+        }
     }
 
     /**
@@ -263,13 +276,45 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         Snapshot snapshot = readSnapshot(context);
         List<Task> tasks = selectTasks(snapshot.tasks, limit);
 
-        RemoteViews views = buildViews(context, mode, snapshot, tasks);
-        attachClicks(context, views);
+        RemoteViews views;
+        try {
+            views = buildViews(context, mode, snapshot, tasks);
+            attachClicks(context, views);
+        } catch (Exception error) {
+            // Любая ошибка привязки данных (в т.ч. старый JSON в SharedPreferences)
+            // не должна ронять onUpdate — показываем безопасный макет без данных.
+            Log.e(TAG, "Не удалось собрать RemoteViews, показываем безопасный макет", error);
+            views = buildFallbackViews(context, mode);
+        }
+
+        if (views == null) return;
 
         try {
             manager.updateAppWidget(appWidgetId, views);
         } catch (Exception error) {
             Log.w(TAG, "Не удалось обновить виджет", error);
+        }
+    }
+
+    /**
+     * Минимальный RemoteViews без привязки данных: корректный макет, Aero-фон и
+     * клики. Используется как страховка, чтобы виджет никогда не превращался в
+     * «Проблема с загрузкой виджета» из-за исключения в bindTodayTasks().
+     */
+    private static RemoteViews buildFallbackViews(Context context, int mode) {
+        int layoutRes;
+        if (mode == MODE_COMPACT) layoutRes = R.layout.widget_aero_compact;
+        else if (mode == MODE_LARGE) layoutRes = R.layout.widget_aero_large;
+        else layoutRes = R.layout.widget_aero_medium;
+
+        try {
+            RemoteViews views = new RemoteViews(context.getPackageName(), layoutRes);
+            views.setInt(R.id.widget_root, "setBackgroundResource", R.drawable.widget_aero_bg);
+            attachClicks(context, views);
+            return views;
+        } catch (Exception error) {
+            Log.e(TAG, "Не удалось собрать страховочный макет виджета", error);
+            return null;
         }
     }
 
@@ -364,31 +409,40 @@ public class AeroWidgetProvider extends AppWidgetProvider {
      * строка «На сегодня задач нет» либо подсказка о следующей смене.
      */
     private static void bindTodayTasks(RemoteViews views, Context context, Snapshot snapshot) {
-        List<Task> tasks = snapshot.todayTasks;
-        int visible = Math.min(TODAY_TASK_ROWS, tasks.size());
+        try {
+            List<Task> tasks = snapshot.todayTasks == null ? new ArrayList<Task>() : snapshot.todayTasks;
+            int visible = Math.min(TODAY_TASK_ROWS, tasks.size());
 
-        for (int index = 0; index < TASK_ROWS.length; index += 1) {
-            boolean show = index < visible;
-            views.setViewVisibility(TASK_ROWS[index], show ? View.VISIBLE : View.GONE);
+            for (int index = 0; index < TASK_ROWS.length; index += 1) {
+                boolean show = index < visible;
+                views.setViewVisibility(TASK_ROWS[index], show ? View.VISIBLE : View.GONE);
 
-            if (!show) continue;
+                if (!show) continue;
 
-            Task task = tasks.get(index);
-            views.setInt(TASK_DOTS[index], "setBackgroundResource", pickEventDotRes(task.categoryColor));
-            views.setTextViewText(TASK_TIMES[index], task.timeText(context));
-            views.setTextViewText(TASK_TITLES[index], task.title);
-            views.setTextColor(TASK_TITLES[index], task.done || task.past ? COLOR_PAST : COLOR_TITLE);
+                Task task = tasks.get(index);
+                // Точка категории — ImageView, поэтому только setImageViewResource
+                views.setImageViewResource(TASK_DOTS[index], pickEventDotRes(task.categoryColor));
+                views.setTextViewText(TASK_TIMES[index], task.timeText(context));
+                views.setTextViewText(
+                    TASK_TITLES[index],
+                    TextUtils.isEmpty(task.title) ? "" : task.title
+                );
+                views.setTextColor(TASK_TITLES[index], task.done || task.past ? COLOR_PAST : COLOR_TITLE);
+            }
+
+            // Пилюля «+N» живёт на третьей строке: там же, где заканчивается список
+            int more = Math.max(0, snapshot.moreEventsCount);
+            boolean showMore = more > 0 && visible >= TODAY_TASK_ROWS;
+            views.setTextViewText(R.id.widget_task_more, "+" + more);
+            views.setViewVisibility(R.id.widget_task_more, showMore ? View.VISIBLE : View.GONE);
+
+            boolean empty = visible == 0;
+            views.setViewVisibility(R.id.widget_tasks_empty, empty ? View.VISIBLE : View.GONE);
+            views.setTextViewText(R.id.widget_tasks_empty, emptyTasksText(context, snapshot));
+        } catch (Exception error) {
+            // Битый снимок не должен ронять onUpdate / onAppWidgetOptionsChanged
+            Log.e(TAG, "Не удалось нарисовать блок задач на сегодня", error);
         }
-
-        // Пилюля «+N» живёт на третьей строке: там же, где заканчивается список
-        int more = Math.max(0, snapshot.moreEventsCount);
-        boolean showMore = more > 0 && visible >= TODAY_TASK_ROWS;
-        views.setTextViewText(R.id.widget_task_more, "+" + more);
-        views.setViewVisibility(R.id.widget_task_more, showMore ? View.VISIBLE : View.GONE);
-
-        boolean empty = visible == 0;
-        views.setViewVisibility(R.id.widget_tasks_empty, empty ? View.VISIBLE : View.GONE);
-        views.setTextViewText(R.id.widget_tasks_empty, emptyTasksText(context, snapshot));
     }
 
     /** Текст пустого блока задач: подсказка о смене важнее сухого «задач нет». */
@@ -506,8 +560,9 @@ public class AeroWidgetProvider extends AppWidgetProvider {
                 // Старый JSON без todayTasks: собираем сегодняшние задачи сами
                 applyLegacyTodayTasks(snapshot);
             }
-        } catch (JSONException error) {
-            Log.w(TAG, "Некорректный снимок виджета", error);
+        } catch (Exception error) {
+            // Любые проблемы со старым/битым снимком в SharedPreferences — только лог
+            Log.e(TAG, "Некорректный снимок виджета", error);
         }
 
         return snapshot;
@@ -550,19 +605,27 @@ public class AeroWidgetProvider extends AppWidgetProvider {
      * задачи из общего списка и считаем, сколько ещё не влезло в три строки.
      */
     private static void applyLegacyTodayTasks(Snapshot snapshot) {
-        String today = todayIso();
-        List<Task> rows = new ArrayList<>();
-        int total = 0;
+        try {
+            String today = todayIso();
+            List<Task> rows = new ArrayList<>();
+            int total = 0;
 
-        for (Task task : snapshot.tasks) {
-            if (!today.equals(task.date)) continue;
-            total += 1;
-            if (rows.size() < TODAY_TASK_ROWS) rows.add(task);
+            for (Task task : snapshot.tasks) {
+                if (task == null || !today.equals(task.date)) continue;
+                total += 1;
+                if (rows.size() < TODAY_TASK_ROWS) rows.add(task);
+            }
+
+            snapshot.todayTasks = rows;
+            snapshot.todayTotalCount = total;
+            snapshot.moreEventsCount = Math.max(0, total - rows.size());
+        } catch (Exception error) {
+            // Старый/битый JSON: оставляем пустой блок задач вместо падения виджета
+            Log.e(TAG, "Не удалось собрать задачи на сегодня из старого снимка", error);
+            snapshot.todayTasks = new ArrayList<>();
+            snapshot.todayTotalCount = 0;
+            snapshot.moreEventsCount = 0;
         }
-
-        snapshot.todayTasks = rows;
-        snapshot.todayTotalCount = total;
-        snapshot.moreEventsCount = Math.max(0, total - rows.size());
     }
 
     /**
