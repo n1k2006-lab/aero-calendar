@@ -128,6 +128,128 @@
             android:textColor="#DCECF8"
             android:textSize="13sp" />
 
+        <!-- Недельная полоска смен ПН–ВС: семь компактных стеклянных плиток.
+             Метка Р/Д/Н/В и цвет плитки приходят из снимка JS (weekDays). -->
+        <LinearLayout
+            android:id="@+id/widget_shift_strip"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:baselineAligned="false"
+            android:orientation="horizontal">
+
+            <LinearLayout android:id="@+id/widget_shift_tile_1"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:background="@drawable/widget_shift_tile" android:gravity="center_horizontal"
+                android:orientation="vertical" android:paddingTop="4dp" android:paddingBottom="4dp">
+                <TextView android:id="@+id/widget_shift_weekday_1" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="ПН" />
+                <TextView android:id="@+id/widget_shift_day_1" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="13sp"
+                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="1" />
+                <TextView android:id="@+id/widget_shift_mark_1" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="10sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/widget_shift_tile_2"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="3dp" android:background="@drawable/widget_shift_tile"
+                android:gravity="center_horizontal" android:orientation="vertical"
+                android:paddingTop="4dp" android:paddingBottom="4dp">
+                <TextView android:id="@+id/widget_shift_weekday_2" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="ВТ" />
+                <TextView android:id="@+id/widget_shift_day_2" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="13sp"
+                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="2" />
+                <TextView android:id="@+id/widget_shift_mark_2" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="10sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/widget_shift_tile_3"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="3dp" android:background="@drawable/widget_shift_tile"
+                android:gravity="center_horizontal" android:orientation="vertical"
+                android:paddingTop="4dp" android:paddingBottom="4dp">
+                <TextView android:id="@+id/widget_shift_weekday_3" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="СР" />
+                <TextView android:id="@+id/widget_shift_day_3" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="13sp"
+                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="3" />
+                <TextView android:id="@+id/widget_shift_mark_3" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="10sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/widget_shift_tile_4"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="3dp" android:background="@drawable/widget_shift_tile"
+                android:gravity="center_horizontal" android:orientation="vertical"
+                android:paddingTop="4dp" android:paddingBottom="4dp">
+                <TextView android:id="@+id/widget_shift_weekday_4" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="ЧТ" />
+                <TextView android:id="@+id/widget_shift_day_4" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="13sp"
+                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="4" />
+                <TextView android:id="@+id/widget_shift_mark_4" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="10sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/widget_shift_tile_5"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="3dp" android:background="@drawable/widget_shift_tile"
+                android:gravity="center_horizontal" android:orientation="vertical"
+                android:paddingTop="4dp" android:paddingBottom="4dp">
+                <TextView android:id="@+id/widget_shift_weekday_5" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="ПТ" />
+                <TextView android:id="@+id/widget_shift_day_5" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="13sp"
+                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="5" />
+                <TextView android:id="@+id/widget_shift_mark_5" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="10sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/widget_shift_tile_6"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="3dp" android:background="@drawable/widget_shift_tile"
+                android:gravity="center_horizontal" android:orientation="vertical"
+                android:paddingTop="4dp" android:paddingBottom="4dp">
+                <TextView android:id="@+id/widget_shift_weekday_6" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="СБ" />
+                <TextView android:id="@+id/widget_shift_day_6" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="13sp"
+                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="6" />
+                <TextView android:id="@+id/widget_shift_mark_6" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="10sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+            </LinearLayout>
+
+            <LinearLayout android:id="@+id/widget_shift_tile_7"
+                android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                android:layout_marginStart="3dp" android:background="@drawable/widget_shift_tile"
+                android:gravity="center_horizontal" android:orientation="vertical"
+                android:paddingTop="4dp" android:paddingBottom="4dp">
+                <TextView android:id="@+id/widget_shift_weekday_7" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="ВС" />
+                <TextView android:id="@+id/widget_shift_day_7" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="13sp"
+                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="7" />
+                <TextView android:id="@+id/widget_shift_mark_7" android:layout_width="wrap_content"
+                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="10sp"
+                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+            </LinearLayout>
+        </LinearLayout>
+
         <!-- Задачи: сегодняшние и «Завтра» -->
         <LinearLayout
             android:id="@+id/widget_tasks_container"

@@ -578,6 +578,34 @@ html[data-news-snap='true'] .news-card--immersive {
     font-size: 0.76rem;
   }
 
+  /* Кнопки «График» и «Сегодня» держим в один ряд и не даём им распухнуть */
+  .calendar-actions {
+    gap: 4px;
+  }
+
+  .calendar-actions .aero-btn {
+    padding: 7px 10px;
+  }
+
+  /* Панель-кисть на телефоне: плотнее отступы, кисти в две строки */
+  .shift-brush {
+    margin: 0 10px 8px;
+    padding: 9px 10px;
+  }
+
+  .shift-tool {
+    padding: 6px 9px;
+    font-size: 0.7rem;
+  }
+
+  .shift-tool b {
+    font-size: 0.82rem;
+  }
+
+  .shift-cycle__field {
+    flex: 1 1 100%;
+  }
+
   .calendar-grid,
   .calendar-weekdays {
     gap: 4px;
@@ -587,6 +615,15 @@ html[data-news-snap='true'] .news-card--immersive {
     min-height: 44px;
     padding: 6px 2px 5px;
     border-radius: 10px;
+  }
+
+  /* Бейдж смены на телефоне — чуть компактнее, чтобы не задевать число */
+  .cal-day__shift {
+    top: 2px;
+    right: 2px;
+    min-width: 14px;
+    height: 14px;
+    font-size: 0.5rem;
   }
 
   .dock {

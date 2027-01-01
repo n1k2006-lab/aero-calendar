@@ -114,8 +114,73 @@
                 <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6" /></svg>
               </button>
             </div>
-            <button type="button" class="aero-btn aero-btn--ghost" id="cal-today">Сегодня</button>
+            <div class="calendar-actions">
+              <!-- Режим разметки смен: кисть прямо над сеткой месяца -->
+              <button type="button" class="aero-btn aero-btn--ghost calendar-shift-toggle" id="calendar-shift-mode-btn"
+                aria-pressed="false" title="Разметить смены прямо на сетке месяца">График</button>
+              <button type="button" class="aero-btn aero-btn--ghost" id="cal-today">Сегодня</button>
+            </div>
           </div>
+
+          <!-- Панель-кисть режима «График»: Р · Д · Н · В · Ластик · Цикл…
+               Скрыта по умолчанию, раскрывается кнопкой #calendar-shift-mode-btn. -->
+          <div class="shift-brush" id="shift-brush" hidden aria-label="Разметка графика смен">
+            <div class="shift-brush__head">
+              <p class="shift-brush__title">График</p>
+              <p class="shift-brush__hint" id="shift-brush-hint" role="status">Тапните по дню — выбранная смена поставится сразу</p>
+            </div>
+            <div class="shift-brush__tools" id="shift-brush-tools" role="group" aria-label="Смена для разметки">
+              <button type="button" class="shift-tool is-active" data-shift-tool="work" aria-pressed="true"
+                style="--shift-accent: #f59e0b; --shift-bg: rgba(245, 158, 11, 0.22)">
+                <b>Р</b><span>Рабочий</span>
+              </button>
+              <button type="button" class="shift-tool" data-shift-tool="day" aria-pressed="false"
+                style="--shift-accent: #38bdf8; --shift-bg: rgba(56, 189, 248, 0.22)">
+                <b>Д</b><span>День</span>
+              </button>
+              <button type="button" class="shift-tool" data-shift-tool="night" aria-pressed="false"
+                style="--shift-accent: #818cf8; --shift-bg: rgba(129, 140, 248, 0.26)">
+                <b>Н</b><span>Ночь</span>
+              </button>
+              <button type="button" class="shift-tool" data-shift-tool="off" aria-pressed="false"
+                style="--shift-accent: #4ade80; --shift-bg: rgba(74, 222, 128, 0.16)">
+                <b>В</b><span>Выходной</span>
+              </button>
+              <button type="button" class="shift-tool shift-tool--eraser" data-shift-tool="eraser" aria-pressed="false">
+                <b>⌫</b><span>Ластик</span>
+              </button>
+              <button type="button" class="shift-tool shift-tool--cycle" id="shift-cycle-toggle" aria-pressed="false">
+                <b>↻</b><span>Цикл…</span>
+              </button>
+            </div>
+
+            <!-- Мини-панель автозаполнения: пресеты подменной смены, дата старта, очистка месяца -->
+            <div class="shift-cycle" id="shift-cycle-panel" hidden>
+              <div class="shift-cycle__presets" id="shift-cycle-presets" role="group" aria-label="Пресеты цикла">
+                <button type="button" class="shift-preset is-active" data-shift-preset="day-night" aria-pressed="true">Д-Н-В-В</button>
+                <button type="button" class="shift-preset" data-shift-preset="two-two" aria-pressed="false">2/2 (Р-Р-В-В)</button>
+                <button type="button" class="shift-preset" data-shift-preset="five-two" aria-pressed="false">5/2</button>
+              </div>
+              <div class="shift-cycle__row">
+                <label class="shift-cycle__field">
+                  <span class="shift-cycle__label">Старт цикла</span>
+                  <input class="aero-input shift-cycle__date" id="shift-cycle-start" type="date" />
+                </label>
+                <label class="shift-cycle__field">
+                  <span class="shift-cycle__label">Дней вперёд</span>
+                  <input class="aero-input shift-cycle__days" id="shift-cycle-days" type="number"
+                    min="7" max="366" step="1" value="60" />
+                </label>
+              </div>
+              <div class="shift-cycle__actions">
+                <button type="button" class="aero-btn aero-btn--ghost shift-cycle__overwrite is-active"
+                  id="shift-cycle-overwrite" aria-pressed="true">Перезаписать</button>
+                <button type="button" class="aero-btn aero-btn--ghost" id="shift-clear-month">Очистить месяц</button>
+                <button type="button" class="aero-btn aero-btn--accent" id="shift-cycle-apply">Заполнить</button>
+              </div>
+            </div>
+          </div>
+
           <div class="calendar-weekdays" id="calendar-weekdays" aria-hidden="true"></div>
           <div class="calendar-grid" id="calendar-grid" aria-label="Дни месяца"></div>
         </div>

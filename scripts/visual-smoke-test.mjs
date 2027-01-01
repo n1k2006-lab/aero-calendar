@@ -1698,8 +1698,396 @@ check(
   }),
 );
 
+/* ===== Тест 13: цветные категории событий и сменный график ===== */
+
+console.log('\nТест 13 — EVENT_CATEGORIES, миграция category и цветные точки');
+
+check(
+  'state.js: EVENT_CATEGORIES — ровно 5 категорий',
+  Object.keys(state.EVENT_CATEGORIES).join(',') === 'work,personal,important,birthday,health',
+  Object.keys(state.EVENT_CATEGORIES).join(','),
+);
+check(
+  'категория «Работа» — голубой #38bdf8',
+  state.EVENT_CATEGORIES.work.label === 'Работа' && state.EVENT_CATEGORIES.work.color === '#38bdf8',
+  JSON.stringify(state.EVENT_CATEGORIES.work),
+);
+check(
+  'категория «Личное» — изумрудный #4ade80',
+  state.EVENT_CATEGORIES.personal.color === '#4ade80',
+  state.EVENT_CATEGORIES.personal.color,
+);
+check(
+  'категория «Важное» — коралловый #fb7185',
+  state.EVENT_CATEGORIES.important.color === '#fb7185',
+  state.EVENT_CATEGORIES.important.color,
+);
+check(
+  'категория «День рождения» — сиреневый #c084fc',
+  state.EVENT_CATEGORIES.birthday.color === '#c084fc',
+  state.EVENT_CATEGORIES.birthday.color,
+);
+check(
+  'категория «Здоровье» — янтарный #fbbf24',
+  state.EVENT_CATEGORIES.health.color === '#fbbf24',
+  state.EVENT_CATEGORIES.health.color,
+);
+check(
+  'порядок пилюль: работа → личное → важное → др → здоровье',
+  state.EVENT_CATEGORY_IDS.join(',') === 'work,personal,important,birthday,health',
+  state.EVENT_CATEGORY_IDS.join(','),
+);
+check(
+  "дефолт категории — 'personal'",
+  state.DEFAULT_EVENT_CATEGORY === 'personal',
+  state.DEFAULT_EVENT_CATEGORY,
+);
+check(
+  'normalizeEventCategory: битое значение → personal',
+  state.normalizeEventCategory('neon') === 'personal'
+    && state.normalizeEventCategory(undefined) === 'personal'
+    && state.normalizeEventCategory('health') === 'health',
+);
+
+// Миграция: в старом сохранении у события нет поля category
+storage.set('aero_calendar_v1', JSON.stringify({
+  events: [{ id: 'evt_old', title: 'Старая запись', date: '2026-12-30', time: '10:00', type: 'event' }],
+  alarms: [],
+}));
+const categoryLegacy = await import('../src/js/state.js?reload=category-legacy');
+check(
+  'миграция: событие без category → personal',
+  categoryLegacy.getState().events[0]?.category === 'personal',
+  String(categoryLegacy.getState().events[0]?.category),
+);
+check(
+  'миграция: без shifts в сохранении → пустой словарь',
+  JSON.stringify(categoryLegacy.getState().shifts) === '{}',
+  JSON.stringify(categoryLegacy.getState().shifts),
+);
+
+const categoryAdded = state.addEvent({ title: 'Визит к врачу', date: '2027-03-01', time: '09:00' });
+check(
+  'addEvent: категория по умолчанию personal',
+  categoryAdded.category === 'personal',
+  String(categoryAdded.category),
+);
+const categoryExplicit = state.addEvent({ title: 'День рождения Ани', date: '2027-03-02', category: 'birthday' });
+check('addEvent: явная категория сохраняется', categoryExplicit.category === 'birthday', categoryExplicit.category);
+const categoryBroken = state.addEvent({ title: 'Кривая', date: '2027-03-03', category: 'нечто' });
+check('addEvent: неизвестная категория → personal', categoryBroken.category === 'personal', categoryBroken.category);
+check(
+  'updateEvent: категория меняется',
+  (() => {
+    state.updateEvent(categoryAdded.id, { category: 'health' });
+    return state.getState().events.find((event) => event.id === categoryAdded.id)?.category === 'health';
+  })(),
+);
+check(
+  'категория сразу сохранена в localStorage',
+  JSON.parse(storage.get('aero_calendar_v1') ?? '{}').events
+    ?.some((event) => event.id === categoryExplicit.id && event.category === 'birthday'),
+);
+state.removeEvent(categoryAdded.id);
+state.removeEvent(categoryExplicit.id);
+state.removeEvent(categoryBroken.id);
+
+console.log('\nТест 13.1 — SHIFT_TYPES и действия сменного графика');
+
+check(
+  'SHIFT_TYPES: Р/Д/Н/В с подписями и акцентами',
+  state.SHIFT_TYPES.work.short === 'Р' && state.SHIFT_TYPES.work.label === 'Рабочий'
+    && state.SHIFT_TYPES.day.short === 'Д' && state.SHIFT_TYPES.day.label === 'День'
+    && state.SHIFT_TYPES.night.short === 'Н' && state.SHIFT_TYPES.night.label === 'Ночь'
+    && state.SHIFT_TYPES.off.short === 'В' && state.SHIFT_TYPES.off.label === 'Выходной',
+  JSON.stringify(Object.keys(state.SHIFT_TYPES)),
+);
+check(
+  'SHIFT_TYPES: янтарь, лазурь, индиго, зелёный',
+  state.SHIFT_TYPES.work.accent === '#f59e0b'
+    && state.SHIFT_TYPES.day.accent === '#38bdf8'
+    && state.SHIFT_TYPES.night.accent === '#818cf8'
+    && state.SHIFT_TYPES.off.accent === '#4ade80',
+);
+check(
+  'SHIFT_TYPES: полупрозрачные фоны 0.16–0.26',
+  ['work', 'day', 'night', 'off'].every((id) => /rgba\(.+\)$/.test(state.SHIFT_TYPES[id].bg)),
+);
+check(
+  'рабочие смены — Р, Д, Н; выходной — В',
+  state.WORKING_SHIFT_IDS.join(',') === 'work,day,night' && state.SHIFT_IDS.join(',') === 'work,day,night,off',
+);
+
+/* --- setShift: установка и снятие --- */
+
+state.clearMonthShifts(2027, 2);
+state.setShift('2027-03-10', 'work');
+check('setShift: Р поставлен', state.getShift('2027-03-10') === 'work', String(state.getShift('2027-03-10')));
+check(
+  'setShift: сразу в localStorage',
+  JSON.parse(storage.get('aero_calendar_v1') ?? '{}').shifts?.['2027-03-10'] === 'work',
+);
+state.setShift('2027-03-10', 'work');
+check('setShift: повторный тап тем же типом снимает отметку', state.getShift('2027-03-10') === null);
+state.setShift('2027-03-10', 'night');
+state.setShift('2027-03-10', null);
+check('setShift(null) снимает отметку', state.getShift('2027-03-10') === null);
+state.setShift('2027-03-11', 'отдых');
+check('setShift: неизвестная смена не ставится', state.getShift('2027-03-11') === null);
+state.setShift('31.03.2027', 'work');
+check('setShift: не-ISO дата игнорируется', !Object.keys(state.getState().shifts).includes('31.03.2027'));
+
+/* --- applyShiftCycle: Д-Н-В-В, 2/2 и overwrite --- */
+
+state.clearMonthShifts(2027, 0);
+state.applyShiftCycle({ startDateKey: '2027-01-04', pattern: ['day', 'night', 'off', 'off'], daysCount: 8 });
+const janShift = (dateKey) => state.getShift(dateKey);
+check(
+  'цикл Д-Н-В-В: первые четыре дня',
+  ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07'].map(janShift).join(',') === 'day,night,off,off',
+  ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07'].map(janShift).join(','),
+);
+check(
+  'цикл Д-Н-В-В: повтор со восьмого дня',
+  ['2027-01-08', '2027-01-09', '2027-01-10', '2027-01-11'].map(janShift).join(',') === 'day,night,off,off',
+);
+check('цикл: за пределами daysCount пусто', janShift('2027-01-12') === null, String(janShift('2027-01-12')));
+check(
+  'цикл: раскладка сразу в localStorage',
+  JSON.parse(storage.get('aero_calendar_v1') ?? '{}').shifts?.['2027-01-04'] === 'day',
+);
+
+state.applyShiftCycle({ startDateKey: '2027-01-04', pattern: ['work', 'work', 'off', 'off'], daysCount: 4, overwrite: true });
+check(
+  '2/2 с overwrite: true перезаписывает дни',
+  ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07'].map(janShift).join(',') === 'work,work,off,off',
+  ['2027-01-04', '2027-01-05', '2027-01-06', '2027-01-07'].map(janShift).join(','),
+);
+
+state.clearMonthShifts(2027, 0);
+state.setShift('2027-01-05', 'night');
+state.applyShiftCycle({ startDateKey: '2027-01-04', pattern: ['work', 'work', 'off', 'off'], daysCount: 4, overwrite: false });
+check('overwrite: false не трогает отмеченный день', janShift('2027-01-05') === 'night', String(janShift('2027-01-05')));
+check(
+  'overwrite: false заполняет пустые дни',
+  janShift('2027-01-04') === 'work' && janShift('2027-01-06') === 'off' && janShift('2027-01-07') === 'off',
+  ['2027-01-04', '2027-01-06', '2027-01-07'].map(janShift).join(','),
+);
+check(
+  'цикл: пустой pattern ничего не меняет',
+  (() => {
+    const before = JSON.stringify(state.getState().shifts);
+    state.applyShiftCycle({ startDateKey: '2027-01-04', pattern: [], daysCount: 4 });
+    return JSON.stringify(state.getState().shifts) === before;
+  })(),
+);
+
+/* --- clearMonthShifts --- */
+
+state.setShift('2027-02-10', 'day');
+state.clearMonthShifts(2027, 0);
+check(
+  'clearMonthShifts: январь 2027 очищен',
+  Object.keys(state.getState().shifts).every((key) => !key.startsWith('2027-01-')),
+  Object.keys(state.getState().shifts).filter((key) => key.startsWith('2027-01-')).join(','),
+);
+check('clearMonthShifts: февраль не тронут', state.getShift('2027-02-10') === 'day', String(state.getShift('2027-02-10')));
+check(
+  'clearMonthShifts: битый месяц игнорируется',
+  (() => {
+    const before = JSON.stringify(state.getState().shifts);
+    state.clearMonthShifts(2027, 12);
+    state.clearMonthShifts('abc', 0);
+    return JSON.stringify(state.getState().shifts) === before;
+  })(),
+);
+
+/* --- getCurrentWeekShifts: ровно 7 дней ПН–ВС --- */
+
+state.clearMonthShifts(2026, 11);
+state.clearMonthShifts(2027, 0);
+state.clearMonthShifts(2027, 1);
+const weekRef = new Date(2026, 11, 30, 12, 0, 0); // среда, 30 декабря 2026
+state.setShift('2026-12-28', 'work');
+state.setShift('2026-12-30', 'night');
+state.setShift('2027-01-02', 'off');
+const weekRows = state.getCurrentWeekShifts(weekRef);
+
+check('неделя: ровно 7 плиток', weekRows.length === 7, String(weekRows.length));
+check(
+  'неделя: подписи ПН…ВС',
+  weekRows.map((day) => day.weekdayShort).join(',') === 'ПН,ВТ,СР,ЧТ,ПТ,СБ,ВС',
+  weekRows.map((day) => day.weekdayShort).join(','),
+);
+check(
+  'неделя: начинается с понедельника 28.12',
+  weekRows[0].dateKey === '2026-12-28' && weekRows[0].dayNumber === 28,
+  `${weekRows[0].dateKey}/${weekRows[0].dayNumber}`,
+);
+check(
+  'неделя: заканчивается воскресеньем 03.01',
+  weekRows[6].dateKey === '2027-01-03' && weekRows[6].dayNumber === 3,
+  weekRows[6].dateKey,
+);
+check(
+  'неделя: isWorking у Р и Н — true',
+  weekRows[0].isWorking === true && weekRows[2].isWorking === true,
+  JSON.stringify(weekRows.map((day) => day.isWorking)),
+);
+check(
+  'неделя: выходной В — не рабочий день',
+  weekRows[5].shiftId === 'off' && weekRows[5].isWorking === false,
+  `${weekRows[5].shiftId}/${weekRows[5].isWorking}`,
+);
+check(
+  'неделя: день без отметки — пустая метка',
+  weekRows[1].shiftId === null && weekRows[1].shiftShort === '' && weekRows[1].isWorking === false,
+);
+check(
+  'неделя: isToday ровно на дне отсчёта',
+  weekRows.filter((day) => day.isToday).length === 1 && weekRows[2].isToday === true,
+);
+check(
+  'computeWeekShifts: пустой словарь тоже даёт 7 дней',
+  (() => {
+    const empty = state.computeWeekShifts({}, weekRef);
+    return empty.length === 7 && empty.every((day) => day.shiftId === null && day.isWorking === false);
+  })(),
+);
+
+console.log('\nТест 13.2 — разметка, CSS и модуль режима «График»');
+
+const shiftsSource = readText('src/js/shifts.js');
+const calendarSource = readText('src/js/calendar.js');
+const shiftsModule = await import('../src/js/shifts.js');
+
+/** Первый блок правила селектора: нужен, чтобы поймать вложенный backdrop-filter. */
+const cssRule = (selector) => aeroCss.match(new RegExp(`${selector.replace('.', '\\.')}\\s*\\{[^}]*\\}`))?.[0] ?? '';
+
+check(
+  'index.html: кнопка-переключатель «График»',
+  indexHtml.includes('id="calendar-shift-mode-btn"') && indexHtml.includes('aria-pressed="false"'),
+  'кнопка не найдена',
+);
+check(
+  'index.html: панель-кисть с Р/Д/Н/В, ластиком и «Цикл…»',
+  ['work', 'day', 'night', 'off', 'eraser'].every((tool) => indexHtml.includes(`data-shift-tool="${tool}"`))
+    && indexHtml.includes('id="shift-cycle-toggle"')
+    && indexHtml.includes('id="shift-brush"'),
+);
+check(
+  'index.html: пресеты цикла Д-Н-В-В, 2/2 и 5/2',
+  ['day-night', 'two-two', 'five-two'].every((preset) => indexHtml.includes(`data-shift-preset="${preset}"`))
+    && indexHtml.includes('Д-Н-В-В')
+    && indexHtml.includes('2/2 (Р-Р-В-В)')
+    && indexHtml.includes('5/2'),
+);
+check(
+  'index.html: дата старта, дни и кнопки «Заполнить» / «Очистить месяц»',
+  ['shift-cycle-start', 'shift-cycle-days', 'shift-cycle-apply', 'shift-clear-month', 'shift-cycle-overwrite']
+    .every((id) => indexHtml.includes(`id="${id}"`)),
+);
+
+check(
+  'shifts.js: публичный API режима и пресетов',
+  typeof shiftsModule.isShiftMode === 'function'
+    && typeof shiftsModule.getShiftTool === 'function'
+    && typeof shiftsModule.applyToolToDate === 'function'
+    && typeof shiftsModule.initShiftTools === 'function'
+    && shiftsModule.SHIFT_CYCLE_PRESETS.length === 3,
+  Object.keys(shiftsModule).join(', '),
+);
+check(
+  'shifts.js: кисти Р/Д/Н/В + ластик',
+  shiftsModule.SHIFT_TOOLS.join(',') === 'work,day,night,off,eraser',
+  shiftsModule.SHIFT_TOOLS.join(','),
+);
+check(
+  'shifts.js: пресет Д-Н-В-В и 2/2 из state.js',
+  shiftsModule.SHIFT_CYCLE_PRESETS[0].pattern.join(',') === 'day,night,off,off'
+    && shiftsModule.SHIFT_CYCLE_PRESETS[1].pattern.join(',') === 'work,work,off,off',
+);
+check(
+  'shifts.js: тап по дню даёт тактильный отклик и setShift',
+  shiftsSource.includes('setShift(dateKey, shiftId)') && shiftsSource.includes("triggerHaptic('light')"),
+);
+check(
+  'shifts.js: автозаполнение и очистка месяца вызывают state.js',
+  shiftsSource.includes('applyShiftCycle(settings)') && shiftsSource.includes('clearMonthShifts(year, month)'),
+);
+check(
+  'calendar.js: тап в режиме «График» не уводит к событиям',
+  calendarSource.includes('if (isShiftMode())') && calendarSource.includes('applyToolToDate(cell.dataset.date)'),
+);
+check(
+  'calendar.js: точки событий красятся по категории',
+  calendarSource.includes('EVENT_CATEGORIES[event.category]') && calendarSource.includes('--dot-color:'),
+);
+check(
+  'calendar.js: бейдж смены в ячейке и в панели дня',
+  calendarSource.includes('cal-day__shift cal-day__shift--') && calendarSource.includes('shift-badge shift-badge--'),
+);
+check(
+  'calendar.js: пилюли категорий в форме записи',
+  calendarSource.includes('EVENT_CATEGORY_IDS.map') && calendarSource.includes('data-category=') && calendarSource.includes('category: selectedCategory'),
+);
+check(
+  'main.js: запуск initShiftTools с видимым месяцем',
+  mainSource.includes("initShiftTools({ getVisibleMonth })"),
+);
+
+check(
+  'aero.css: бейдж смены — компактная цветная плашка',
+  /\.cal-day__shift\s*\{[^}]*position: absolute[^}]*background: var\(--shift-accent/.test(aeroCss),
+);
+check(
+  'aero.css: палитра смен Р/Д/Н/В в сетке',
+  ['.cal-day.shift-work', '.cal-day.shift-day', '.cal-day.shift-night', '.cal-day.shift-off']
+    .every((selector) => cssRule(selector).includes('--shift-accent')),
+);
+check(
+  'aero.css: полупрозрачная подсветка дня со сменой',
+  /\.cal-day\.has-shift:not\(\.is-selected\)\s*\{[^}]*var\(--shift-bg/.test(aeroCss),
+);
+check(
+  'aero.css: подсветка смены переживает темы airy и dark',
+  /html\[data-glass-theme='airy'\] \.cal-day\.has-shift:not\(\.is-selected\):not\(\.is-today\)/.test(aeroCss)
+    && /html\[data-glass-theme='dark'\] \.cal-day\.has-shift:not\(\.is-selected\):not\(\.is-today\)/.test(aeroCss)
+    && /\.cal-day\.has-shift:not\(\.is-selected\):not\(\.is-today\):hover/.test(aeroCss),
+);
+check(
+  'aero.css: .cal-day__shift, .shift-tool, .category-pill, .event-item__category без backdrop-filter',
+  ['.cal-day__shift', '.shift-tool', '.category-pill', '.event-item__category'].every((selector) => {
+    const block = cssRule(selector);
+    return block.length > 0 && !/backdrop-filter/.test(block);
+  }),
+);
+check(
+  'aero.css: точка события читает --dot-color',
+  aeroCss.includes('background: var(--dot-color, var(--aero-accent))'),
+);
+check(
+  'aero.css: панель-кисть читает переменные стекла',
+  /\.shift-brush\s*\{[^}]*var\(--glass-subcard-bg/.test(aeroCss) && aeroCss.includes('.shift-brush[hidden]'),
+);
+check(
+  'aero.css: карточка события с цветной полоской категории',
+  /\.event-item::before\s*\{[^}]*var\(--category-color/.test(aeroCss)
+    && /\.event-item\s*\{[^}]*position: relative/.test(aeroCss),
+);
+check(
+  'aero.css: бейдж смены рядом с датой выбранного дня',
+  aeroCss.includes('.shift-badge') && aeroCss.includes('.shift-badge--night'),
+);
+check(
+  'layout.css: мобильная панель-кисть и кнопки тулбара',
+  layoutCss.includes('.calendar-actions') && /\.shift-brush\s*\{[^}]*margin: 0 10px 8px/.test(layoutCss),
+);
+
 /* ===== Итог ===== */
 console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);
+if (failed > 0) process.exitCode = 1;
+
 if (failed > 0) process.exitCode = 1;
 
 

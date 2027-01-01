@@ -695,13 +695,14 @@ html[data-live-glass='off'] .aero-subcard::before {
   width: 5px;
   height: 5px;
   border-radius: 50%;
-  background: var(--aero-accent);
-  box-shadow: 0 0 6px var(--aero-glow);
+  /* Цвет точки задаёт категория записи: --dot-color ставится из state.js */
+  background: var(--dot-color, var(--aero-accent));
+  box-shadow: 0 0 6px var(--dot-color, var(--aero-glow));
 }
 
 .cal-day__dot--reminder {
-  background: #ffcf6e;
-  box-shadow: 0 0 6px rgba(255, 207, 110, 0.75);
+  /* Совместимость со старыми разметками: без цвета категории — янтарный */
+  background: var(--dot-color, #ffcf6e);
 }
 
 .cal-day__dot.is-done {
@@ -722,6 +723,403 @@ html[data-live-glass='off'] .aero-subcard::before {
 
 .cal-day.is-selected .cal-day__more {
   color: #06202e;
+}
+
+/* =========================================================
+   Сменный график: бейдж смены и цветная подсветка дня
+   Вложенного backdrop-filter здесь нет — ячейка остаётся
+   честно прозрачной, как и весь календарь.
+   ========================================================= */
+.cal-day__shift {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 3px;
+  border-radius: 6px;
+  background: var(--shift-accent, var(--aero-accent));
+  border: 1px solid rgba(255, 255, 255, 0.5);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.5);
+  color: #08131f;
+  font-size: 0.56rem;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: 0;
+  text-shadow: none;
+}
+
+/* Палитра смен: акцент бейджа и мягкая заливка ячейки */
+.cal-day.shift-work {
+  --shift-accent: #f59e0b;
+  --shift-bg: rgba(245, 158, 11, 0.22);
+}
+
+.cal-day.shift-day {
+  --shift-accent: #38bdf8;
+  --shift-bg: rgba(56, 189, 248, 0.22);
+}
+
+.cal-day.shift-night {
+  --shift-accent: #818cf8;
+  --shift-bg: rgba(129, 140, 248, 0.26);
+}
+
+.cal-day.shift-off {
+  --shift-accent: #4ade80;
+  --shift-bg: rgba(74, 222, 128, 0.16);
+}
+
+/* День со сменой: полупрозрачная заливка и тонкое цветное кольцо внутри */
+.cal-day.has-shift:not(.is-selected) {
+  background: linear-gradient(180deg, var(--shift-bg, rgba(255, 255, 255, 0.14)), var(--glass-subcard-bg, rgba(255, 255, 255, 0.1)));
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow: inset 0 0 0 1px var(--shift-accent, rgba(255, 255, 255, 0.2)), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+.cal-day.has-shift.is-today:not(.is-selected) {
+  box-shadow: inset 0 0 0 1px var(--shift-accent, rgba(255, 255, 255, 0.24)), 0 0 18px var(--aero-glow);
+}
+
+/* Темы стекла (Воздушное Aero / Тёмное стекло) задают ячейкам собственный фон
+   с более высокой специфичностью — повторяем заливку смены, чтобы цветной
+   рабочий день был виден в обеих темах. */
+html[data-glass-theme='airy'] .cal-day.has-shift:not(.is-selected):not(.is-today),
+html[data-glass-theme='dark'] .cal-day.has-shift:not(.is-selected):not(.is-today) {
+  background: linear-gradient(180deg, var(--shift-bg, rgba(255, 255, 255, 0.14)), var(--glass-subcard-bg, rgba(255, 255, 255, 0.1)));
+  border-color: rgba(255, 255, 255, 0.34);
+}
+
+/* Hover по дню со сменой сохраняет цветную заливку и цветную грань */
+.cal-day.has-shift:not(.is-selected):not(.is-today):hover,
+html[data-glass-theme='airy'] .cal-day.has-shift:not(.is-selected):not(.is-today):hover,
+html[data-glass-theme='dark'] .cal-day.has-shift:not(.is-selected):not(.is-today):hover {
+  background: linear-gradient(180deg, var(--shift-bg, rgba(255, 255, 255, 0.16)), var(--glass-subcard-bg, rgba(255, 255, 255, 0.12)));
+  border-color: rgba(255, 255, 255, 0.4);
+  box-shadow: inset 0 0 0 1px var(--shift-accent, rgba(255, 255, 255, 0.24)), 0 8px 20px rgba(0, 0, 0, 0.22);
+}
+
+/* Точка «сегодня» в углу уступает место бейджу смены */
+.cal-day.has-shift.is-today::after {
+  display: none;
+}
+
+.cal-day.is-selected .cal-day__shift {
+  background: var(--shift-accent, #ffffff);
+  color: #08131f;
+  border-color: rgba(4, 18, 29, 0.3);
+}
+
+.cal-day.is-outside .cal-day__shift {
+  opacity: 0.55;
+}
+
+/* Режим разметки: ячейки становятся «полотном» кисти */
+#view-calendar.is-shift-mode .cal-day {
+  cursor: crosshair;
+}
+
+#view-calendar.is-shift-mode .cal-day:hover {
+  border-color: var(--shift-accent, rgba(255, 255, 255, 0.45));
+}
+
+/* =========================================================
+   Панель-кисть режима «График» и автозаполнение по циклу
+   ========================================================= */
+.calendar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.calendar-shift-toggle.is-active {
+  color: #06131f;
+  background: linear-gradient(180deg, #ffffff, rgba(255, 255, 255, 0.72));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.24), inset 0 1px 0 #ffffff;
+  text-shadow: none;
+}
+
+.shift-brush {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0 16px 10px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--glass-subcard-bg, rgba(255, 255, 255, 0.14));
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-top-color: rgba(255, 255, 255, 0.44);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.22), 0 8px 22px rgba(0, 0, 0, 0.18);
+}
+
+.shift-brush[hidden] {
+  display: none;
+}
+
+.shift-brush__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+}
+
+.shift-brush__title {
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--aero-text-soft);
+}
+
+.shift-brush__hint {
+  font-size: 0.72rem;
+  line-height: 1.35;
+  color: var(--aero-text-dim);
+}
+
+.shift-brush__tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shift-tool {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: var(--aero-radius-pill);
+  background: var(--glass-subcard-bg, rgba(255, 255, 255, 0.1));
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: var(--aero-text-dim);
+  font-size: 0.74rem;
+  font-weight: 600;
+  transition: background var(--aero-transition), color var(--aero-transition), box-shadow var(--aero-transition), border-color var(--aero-transition);
+}
+
+.shift-tool b {
+  font-size: 0.78rem;
+  font-weight: 800;
+  color: var(--shift-accent, var(--aero-accent));
+  text-shadow: none;
+}
+
+.shift-tool:hover {
+  color: var(--aero-text);
+  background: var(--glass-subcard-bg, rgba(255, 255, 255, 0.18));
+}
+
+.shift-tool.is-active {
+  color: var(--aero-text);
+  background: var(--shift-bg, rgba(255, 255, 255, 0.18));
+  border-color: var(--shift-accent, rgba(255, 255, 255, 0.45));
+  box-shadow: 0 0 0 1px var(--shift-accent, rgba(255, 255, 255, 0.35)), 0 6px 16px rgba(0, 0, 0, 0.22);
+}
+
+.shift-tool--eraser {
+  --shift-accent: #cbd5e1;
+}
+
+.shift-tool--cycle {
+  --shift-accent: var(--aero-accent);
+}
+
+.shift-cycle {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 4px;
+  border-top: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.shift-cycle[hidden] {
+  display: none;
+}
+
+.shift-cycle__presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shift-preset {
+  padding: 5px 11px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(0, 0, 0, 0.18);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  color: var(--aero-text-dim);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.shift-preset.is-active {
+  color: #06131f;
+  background: linear-gradient(180deg, #ffffff, rgba(255, 255, 255, 0.7));
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.22), inset 0 1px 0 #ffffff;
+  text-shadow: none;
+}
+
+.shift-cycle__row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.shift-cycle__field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  flex: 1 1 140px;
+}
+
+.shift-cycle__label {
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--aero-text-soft);
+}
+
+.shift-cycle__date,
+.shift-cycle__days {
+  padding: 8px 10px;
+  font-size: 0.8rem;
+}
+
+.shift-cycle__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.shift-cycle__overwrite.is-active {
+  color: #06131f;
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.92), rgba(255, 255, 255, 0.66));
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.2), inset 0 1px 0 #ffffff;
+  text-shadow: none;
+}
+
+/* Бейдж смены рядом с датой в панели выбранного дня */
+.day-panel__shift {
+  margin-top: 6px;
+}
+
+.shift-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 11px;
+  border-radius: var(--aero-radius-pill);
+  background: var(--shift-bg, rgba(255, 255, 255, 0.12));
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--aero-text);
+}
+
+.shift-badge b {
+  font-weight: 800;
+  color: var(--shift-accent, var(--aero-accent));
+  text-shadow: none;
+}
+
+.shift-badge--work {
+  --shift-accent: #f59e0b;
+  --shift-bg: rgba(245, 158, 11, 0.22);
+}
+
+.shift-badge--day {
+  --shift-accent: #38bdf8;
+  --shift-bg: rgba(56, 189, 248, 0.22);
+}
+
+.shift-badge--night {
+  --shift-accent: #818cf8;
+  --shift-bg: rgba(129, 140, 248, 0.26);
+}
+
+.shift-badge--off {
+  --shift-accent: #4ade80;
+  --shift-bg: rgba(74, 222, 128, 0.16);
+}
+
+/* =========================================================
+   Категории событий: пилюли в форме и бейдж в карточке дня
+   ========================================================= */
+.category-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.category-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: var(--aero-radius-pill);
+  background: var(--glass-subcard-bg, rgba(255, 255, 255, 0.12));
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-top-color: rgba(255, 255, 255, 0.4);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  color: var(--aero-text-dim);
+  font-size: 0.78rem;
+  font-weight: 600;
+  transition: background var(--aero-transition), color var(--aero-transition), border-color var(--aero-transition), box-shadow var(--aero-transition);
+}
+
+.category-pill:hover {
+  color: var(--aero-text);
+  background: var(--glass-subcard-bg, rgba(255, 255, 255, 0.18));
+}
+
+.category-pill__dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--category-color, var(--aero-accent));
+  box-shadow: 0 0 8px var(--category-color, var(--aero-glow));
+}
+
+.category-pill.is-active {
+  color: var(--aero-text);
+  border-color: var(--category-color, rgba(255, 255, 255, 0.45));
+  box-shadow: inset 0 0 0 1px var(--category-color, rgba(255, 255, 255, 0.35)), 0 6px 16px rgba(0, 0, 0, 0.2);
+  background: var(--glass-subcard-bg, rgba(255, 255, 255, 0.18));
+}
+
+.event-item__category {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: var(--aero-radius-pill);
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid var(--category-color, rgba(255, 255, 255, 0.28));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16);
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--aero-text);
+  white-space: nowrap;
+}
+
+.event-item__category-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex: none;
+  background: var(--category-color, var(--aero-accent));
+  box-shadow: 0 0 6px var(--category-color, var(--aero-glow));
 }
 
 /* =========================================================
@@ -767,8 +1165,10 @@ html[data-live-glass='off'] .aero-subcard::before {
   overflow-y: auto;
 }
 
-/* Карточки событий дня — тонкое полупрозрачное стекло внутри панели дня */
+/* Карточки событий дня — тонкое полупрозрачное стекло внутри панели дня.
+   Слева — тонкая цветная полоска категории (--category-color из state.js). */
 .event-item {
+  position: relative;
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: start;
@@ -779,6 +1179,19 @@ html[data-live-glass='off'] .aero-subcard::before {
   border: 1px solid rgba(255, 255, 255, 0.22);
   border-top-color: rgba(255, 255, 255, 0.34);
   box-shadow: 0 6px 16px rgba(0, 0, 0, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+
+.event-item::before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  bottom: 9px;
+  left: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--category-color, var(--aero-accent));
+  box-shadow: 0 0 8px var(--category-color, transparent);
+  opacity: 0.9;
 }
 
 .event-item.is-done {

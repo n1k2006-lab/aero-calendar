@@ -4,11 +4,16 @@
  */
 
 import {
+  EVENT_CATEGORIES,
+  EVENT_CATEGORY_IDS,
+  SHIFT_TYPES,
   addEvent,
   formatISODate,
   getEventsByDate,
   getEventsMap,
+  getShiftsMap,
   getState,
+  normalizeEventCategory,
   parseISODate,
   removeEvent,
   setSelectedDate,
@@ -19,6 +24,7 @@ import {
 } from './state.js';
 import { openModal } from './modal.js';
 import { speakDayBriefing } from './voice.js';
+import { applyToolToDate, isShiftMode } from './shifts.js';
 
 const MONTHS_NOMINATIVE = [
   'Январь', 'Февраль', 'Март', 'Апрель', 'Май', 'Июнь',
@@ -35,7 +41,7 @@ const WEEKDAYS_FULL = [
   'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота', 'воскресенье',
 ];
 
-const MAX_DOTS = 3;
+const MAX_DOTS = 4;
 
 const ICONS = {
   check: '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>',
@@ -99,6 +105,15 @@ function bindEvents() {
   refs.grid.addEventListener('click', (event) => {
     const cell = event.target.closest('[data-date]');
     if (!cell) return;
+
+    // Режим «График»: тап мгновенно ставит/снимает выбранную смену и не
+    // уводит пользователя к списку событий — подменную смену можно
+    // расставить за один проход по сетке.
+    if (isShiftMode()) {
+      applyToolToDate(cell.dataset.date);
+      return;
+    }
+
     focusMonth(cell.dataset.date);
     setSelectedDate(cell.dataset.date);
   });
@@ -175,6 +190,7 @@ function render() {
   const { selectedDate } = getState();
   const today = todayISO();
   const eventsMap = getEventsMap();
+  const shiftsMap = getShiftsMap();
 
   if (refs.title) refs.title.textContent = `${MONTHS_NOMINATIVE[viewMonth]} ${viewYear}`;
 
@@ -187,6 +203,8 @@ function render() {
     const date = new Date(gridStart.getFullYear(), gridStart.getMonth(), gridStart.getDate() + index);
     const iso = formatISODate(date);
     const dayEvents = eventsMap.get(iso) ?? [];
+    const shiftId = shiftsMap[iso] ?? null;
+    const shift = shiftId ? SHIFT_TYPES[shiftId] : null;
     const weekdayIndex = (date.getDay() + 6) % 7;
     const classes = ['cal-day'];
 
@@ -194,21 +212,33 @@ function render() {
     if (iso === today) classes.push('is-today');
     if (iso === selectedDate) classes.push('is-selected');
     if (weekdayIndex >= 5) classes.push('is-weekend');
+    // Цветная подсветка дня по смене: рабочие дни сразу отличаются от выходных
+    if (shift) classes.push('has-shift', `shift-${shift.id}`);
 
+    // Точки событий красятся в цвет их категории (до 4 штук + счётчик)
     const dots = dayEvents
       .slice(0, MAX_DOTS)
-      .map((event) => `<span class="cal-day__dot cal-day__dot--${event.type}${event.completed ? ' is-done' : ''}"></span>`)
+      .map((event) => {
+        const category = EVENT_CATEGORIES[event.category] ?? EVENT_CATEGORIES.personal;
+        return `<span class="cal-day__dot${event.completed ? ' is-done' : ''}" style="--dot-color: ${category.color}" title="${escapeHtml(category.label)}"></span>`;
+      })
       .join('');
 
     const more = dayEvents.length > MAX_DOTS
       ? `<span class="cal-day__more">+${dayEvents.length - MAX_DOTS}</span>`
       : '';
 
+    const shiftBadge = shift
+      ? `<span class="cal-day__shift cal-day__shift--${shift.id}" aria-hidden="true">${shift.short}</span>`
+      : '';
+
     const dateLabel = `${date.getDate()} ${MONTHS_GENITIVE[date.getMonth()]} ${date.getFullYear()}, ${WEEKDAYS_FULL[weekdayIndex]}`;
     const eventsLabel = dayEvents.length ? `, событий: ${dayEvents.length}` : ', свободно';
+    const shiftLabel = shift ? `, смена: ${shift.label}` : '';
 
     cells.push(`
-      <button type="button" class="${classes.join(' ')}" data-date="${iso}" aria-pressed="${iso === selectedDate}" aria-label="${dateLabel}${eventsLabel}">
+      <button type="button" class="${classes.join(' ')}" data-date="${iso}" aria-pressed="${iso === selectedDate}" aria-label="${dateLabel}${eventsLabel}${shiftLabel}">
+        ${shiftBadge}
         <span class="cal-day__num">${date.getDate()}</span>
         ${dots || more ? `<span class="cal-day__dots">${dots}${more}</span>` : ''}
       </button>`);
@@ -237,6 +267,11 @@ function renderDayPanel(selectedISO) {
   const summary = events.length
     ? `${events.length} ${pluralize(events.length, ['запись', 'записи', 'записей'])}`
     : 'Свободный день';
+  const shiftId = getShiftsMap()[selectedISO] ?? null;
+  const shift = shiftId ? SHIFT_TYPES[shiftId] : null;
+  const shiftBadge = shift
+    ? `<p class="day-panel__shift"><span class="shift-badge shift-badge--${shift.id}">${shift.label} · <b>${shift.short}</b></span></p>`
+    : '';
 
   const list = events.length
     ? `<ul class="event-list">${events.map(renderEventItem).join('')}</ul>`
@@ -248,6 +283,7 @@ function renderDayPanel(selectedISO) {
         <p class="day-panel__kicker">Выбранный день</p>
         <h2 class="day-panel__date">${humanDate}</h2>
         <p class="day-panel__meta">${summary}</p>
+        ${shiftBadge}
       </div>
       <div class="day-panel__actions">
         <button type="button" class="aero-btn aero-btn--ghost day-panel__speak" data-action="speak-day"
@@ -266,17 +302,22 @@ function renderEventItem(event) {
   const isReminder = event.type === 'reminder';
   const typeLabel = isReminder ? 'Напоминание' : 'Событие';
   const toggleLabel = event.completed ? 'Вернуть в план' : 'Отметить выполненным';
+  const category = EVENT_CATEGORIES[event.category] ?? EVENT_CATEGORIES.personal;
   const timeLabel = event.time
     ? `<span class="event-item__time">${escapeHtml(event.time)}</span>`
     : '<span class="event-item__time event-item__time--none">—</span>';
 
   return `
-    <li class="event-item${event.completed ? ' is-done' : ''}" data-event-id="${escapeHtml(event.id)}" tabindex="0" title="Нажмите, чтобы изменить запись">
+    <li class="event-item${event.completed ? ' is-done' : ''}" data-event-id="${escapeHtml(event.id)}" tabindex="0"
+      style="--category-color: ${category.color}" title="Нажмите, чтобы изменить запись">
       ${timeLabel}
       <div class="event-item__body">
         <p class="event-item__title">${escapeHtml(event.title)}</p>
         ${event.notes ? `<p class="event-item__notes">${escapeHtml(event.notes)}</p>` : ''}
         <div class="event-item__meta">
+          <span class="event-item__category" style="--category-color: ${category.color}">
+            <span class="event-item__category-dot" aria-hidden="true"></span>${escapeHtml(category.label)}
+          </span>
           <span class="aero-badge aero-badge--${isReminder ? 'reminder' : 'event'}">${typeLabel}</span>
           ${!event.time ? '<span class="aero-badge aero-badge--soft">Без времени</span>' : ''}
         </div>
@@ -298,8 +339,10 @@ function openEventModal(eventId = null) {
     date: state.selectedDate || todayISO(),
     time: '',
     type: 'event',
+    category: 'personal',
     notes: '',
   };
+  const draftCategory = normalizeEventCategory(draft.category);
 
   const content = `
     <form class="aero-form" id="event-form" novalidate>
@@ -323,6 +366,19 @@ function openEventModal(eventId = null) {
         <div class="segmented" role="radiogroup" aria-label="Тип записи">
           <button type="button" class="segmented__btn" data-type="event" role="radio" aria-checked="${draft.type !== 'reminder'}">Событие</button>
           <button type="button" class="segmented__btn" data-type="reminder" role="radio" aria-checked="${draft.type === 'reminder'}">Напоминание</button>
+        </div>
+      </div>
+      <div class="field">
+        <span class="field__label">Категория</span>
+        <div class="category-pills" role="radiogroup" aria-label="Категория записи">
+          ${EVENT_CATEGORY_IDS.map((id) => {
+            const category = EVENT_CATEGORIES[id];
+            const active = id === draftCategory;
+            return `<button type="button" class="category-pill${active ? ' is-active' : ''}" data-category="${id}"
+              role="radio" aria-checked="${active}" style="--category-color: ${category.color}">
+              <span class="category-pill__dot" aria-hidden="true"></span>${category.label}
+            </button>`;
+          }).join('')}
         </div>
       </div>
       <label class="field">
@@ -354,7 +410,9 @@ function openEventModal(eventId = null) {
       const errorEl = form.querySelector('[data-role="error"]');
       const hintEl = form.querySelector('[data-role="event-hint"]');
       const typeButtons = Array.from(form.querySelectorAll('[data-type]'));
+      const categoryButtons = Array.from(form.querySelectorAll('[data-category]'));
       let selectedType = draft.type === 'reminder' ? 'reminder' : 'event';
+      let selectedCategory = draftCategory;
 
       const syncType = () => {
         typeButtons.forEach((button) => {
@@ -395,6 +453,7 @@ function openEventModal(eventId = null) {
           date: dateInput.value,
           time: timeInput.value || '',
           type: selectedType,
+          category: selectedCategory,
           notes: notesInput.value.trim(),
         };
 
@@ -411,6 +470,23 @@ function openEventModal(eventId = null) {
           syncType();
         });
       });
+
+      // Пилюли категорий: выбранная подсвечивается цветом своей категории
+      const syncCategory = () => {
+        categoryButtons.forEach((button) => {
+          const active = button.dataset.category === selectedCategory;
+          button.classList.toggle('is-active', active);
+          button.setAttribute('aria-checked', String(active));
+        });
+      };
+
+      categoryButtons.forEach((button) => {
+        button.addEventListener('click', () => {
+          selectedCategory = normalizeEventCategory(button.dataset.category);
+          syncCategory();
+        });
+      });
+
       timeInput.addEventListener('input', syncType);
       form.addEventListener('submit', (event) => {
         event.preventDefault();
@@ -427,8 +503,14 @@ function openEventModal(eventId = null) {
       });
 
       syncType();
+      syncCategory();
     },
   });
+}
+
+/** Текущий открытый месяц сетки — нужен панели «Очистить месяц». */
+export function getVisibleMonth() {
+  return { year: viewYear, month: viewMonth };
 }
 
 /* ===== Вспомогательные функции ===== */

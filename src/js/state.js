@@ -50,6 +50,112 @@ export const BG_STYLES = ['photo', 'gradient'];
  */
 export const DEFAULT_SEASON_MUSIC_VOLUME = 35;
 
+/* ===== Цветные категории событий =====
+   Каждая запись получает тег category (см. normalizeEvent): в сетке месяца
+   точки событий красятся в цвет категории, в карточке дня появляется
+   аккуратный цветной бейдж, а в форме записи — ряд стеклянных пилюль выбора.
+   Значения color — единственный источник цвета для CSS (--dot-color). */
+export const EVENT_CATEGORIES = {
+  work: { id: 'work', label: 'Работа', color: '#38bdf8' },
+  personal: { id: 'personal', label: 'Личное', color: '#4ade80' },
+  important: { id: 'important', label: 'Важное', color: '#fb7185' },
+  birthday: { id: 'birthday', label: 'День рождения', color: '#c084fc' },
+  health: { id: 'health', label: 'Здоровье', color: '#fbbf24' },
+};
+
+/** Порядок пилюль выбора категории в форме добавления/редактирования записи. */
+export const EVENT_CATEGORY_IDS = ['work', 'personal', 'important', 'birthday', 'health'];
+
+/** Категория по умолчанию: старые события без поля получают «Личное». */
+export const DEFAULT_EVENT_CATEGORY = 'personal';
+
+/** Категория записи: неизвестное или битое значение сводим к «Личному». */
+export function normalizeEventCategory(value) {
+  return typeof value === 'string' && EVENT_CATEGORIES[value] ? value : DEFAULT_EVENT_CATEGORY;
+}
+
+/* ===== Сменный рабочий график (подменные смены) =====
+   Словарь shifts в состоянии: { 'YYYY-MM-DD': 'work' | 'day' | 'night' | 'off' }.
+   Смены живут отдельно от событий: это разметка графика, а не записи дня. */
+export const SHIFT_TYPES = {
+  work: { id: 'work', short: 'Р', label: 'Рабочий', accent: '#f59e0b', bg: 'rgba(245, 158, 11, 0.22)' },
+  day: { id: 'day', short: 'Д', label: 'День', accent: '#38bdf8', bg: 'rgba(56, 189, 248, 0.22)' },
+  night: { id: 'night', short: 'Н', label: 'Ночь', accent: '#818cf8', bg: 'rgba(129, 140, 248, 0.26)' },
+  off: { id: 'off', short: 'В', label: 'Выходной', accent: '#4ade80', bg: 'rgba(74, 222, 128, 0.16)' },
+};
+
+/** ПОРЯДОК КНОПОК-КИСТЕЙ: Р · Д · Н · В. */
+export const SHIFT_IDS = ['work', 'day', 'night', 'off'];
+
+/** Рабочие смены: «Р», «Д» и «Н». «В» — выходной. */
+export const WORKING_SHIFT_IDS = ['work', 'day', 'night'];
+
+/** Заголовки недели для полоски в виджете (понедельник — первый день). */
+export const WEEKDAY_SHORT_UPPER = ['ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ', 'ВС'];
+
+/** Сколько дней по умолчанию раскладывает автозаполнение по циклу. */
+export const DEFAULT_SHIFT_CYCLE_DAYS = 60;
+
+/** Верхняя граница автозаполнения: год вперёд — уже перебор. */
+export const MAX_SHIFT_CYCLE_DAYS = 366;
+
+/** Смена по идентификатору: всё постороннее превращается в null. */
+export function normalizeShiftId(value) {
+  return typeof value === 'string' && SHIFT_TYPES[value] ? value : null;
+}
+
+/** Рабочий ли день: «Р», «Д» и «Н» — да, «В» и пустая отметка — нет. */
+export function isWorkingShift(shiftId) {
+  return WORKING_SHIFT_IDS.includes(shiftId);
+}
+
+/** Словарь смен: только ISO-даты и известные типы смен, остальное отбрасываем. */
+export function normalizeShifts(raw) {
+  const source = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const result = {};
+
+  Object.entries(source).forEach(([key, value]) => {
+    if (!ISO_DATE_RE.test(key)) return;
+    const shiftId = normalizeShiftId(value);
+    if (!shiftId) return;
+    result[key] = shiftId;
+  });
+
+  return result;
+}
+
+/**
+ * Полоска недели для календаря и Android-виджета: ровно 7 дней с ПН по ВС.
+ * Возвращает массив { dateKey, weekdayShort, dayNumber, isToday, shiftId,
+ * shiftShort, isWorking }. isToday — день отсчёта (по умолчанию реальный сегодня).
+ */
+export function computeWeekShifts(shifts, refDate = new Date()) {
+  const source = shifts && typeof shifts === 'object' ? shifts : {};
+  const base = refDate instanceof Date && !Number.isNaN(refDate.getTime()) ? refDate : new Date();
+  const mondayOffset = (base.getDay() + 6) % 7;
+  const monday = new Date(base.getFullYear(), base.getMonth(), base.getDate() - mondayOffset);
+  const todayKey = formatISODate(base);
+
+  const days = [];
+  for (let index = 0; index < 7; index += 1) {
+    const date = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + index);
+    const dateKey = formatISODate(date);
+    const shiftId = normalizeShiftId(source[dateKey]);
+
+    days.push({
+      dateKey,
+      weekdayShort: WEEKDAY_SHORT_UPPER[index],
+      dayNumber: date.getDate(),
+      isToday: dateKey === todayKey,
+      shiftId,
+      shiftShort: shiftId ? SHIFT_TYPES[shiftId].short : '',
+      isWorking: isWorkingShift(shiftId),
+    });
+  }
+
+  return days;
+}
+
 /* ===== Настройки ИИ-ассистента (Этап 3) ===== */
 // OpenAI-совместимый шлюз и модель по умолчанию: после установки APK они уже
 // стоят в настройках, но пользователь может заменить их на любые свои —
@@ -287,6 +393,7 @@ export function createDefaultState() {
         date: today,
         time: '09:30',
         type: 'event',
+        category: 'work',
         completed: false,
         notes: 'Обсудить релиз Aero Calendar',
       },
@@ -296,11 +403,15 @@ export function createDefaultState() {
         date: today,
         time: '18:00',
         type: 'reminder',
+        category: 'work',
         completed: false,
         notes: '',
       },
     ],
     alarms: [],
+    // Сменный график: { 'YYYY-MM-DD': 'work' | 'day' | 'night' | 'off' }.
+    // Пустой словарь — график ещё не размечен.
+    shifts: {},
   };
 }
 
@@ -427,6 +538,8 @@ function normalizeEvent(raw) {
     // Время необязательно: пустая строка = запись без времени («весь день»).
     time: typeof event.time === 'string' && TIME_RE.test(event.time) ? event.time : '',
     type: event.type === 'reminder' ? 'reminder' : 'event',
+    // Миграция: у старых записей поля нет — становится «Личное»
+    category: normalizeEventCategory(event.category),
     completed: Boolean(event.completed),
     notes: typeof event.notes === 'string' ? event.notes : '',
   };
@@ -507,6 +620,8 @@ function normalizeState(raw) {
     seasonMusicVolume: normalizeSeasonMusicVolume(raw.seasonMusicVolume),
     events: Array.isArray(raw.events) ? raw.events.map(normalizeEvent) : [],
     alarms: Array.isArray(raw.alarms) ? raw.alarms.map(normalizeAlarm) : [],
+    // Миграция: в старых сохранениях словаря смен нет — график пуст
+    shifts: normalizeShifts(raw.shifts),
   };
 }
 
@@ -751,6 +866,97 @@ export function toggleEventCompleted(id) {
   }, { type: 'event-toggle', id });
 }
 
+/* ===== Сменный рабочий график ===== */
+
+/**
+ * Ставит смену на дату. Повторный тап тем же типом и shiftId === null
+ * снимают отметку — так работает и «Ластик», и тап по уже отмеченному дню.
+ * @param {string} dateKey — ISO-дата YYYY-MM-DD
+ * @param {'work'|'day'|'night'|'off'|null} shiftId
+ */
+export function setShift(dateKey, shiftId) {
+  const key = ISO_DATE_RE.test(String(dateKey ?? '')) ? String(dateKey) : null;
+  if (!key) return state;
+
+  const requested = normalizeShiftId(shiftId);
+  const clear = requested === null || state.shifts[key] === requested;
+
+  return commit((draft) => {
+    if (!draft.shifts || typeof draft.shifts !== 'object') draft.shifts = {};
+    if (clear) delete draft.shifts[key];
+    else draft.shifts[key] = requested;
+  }, { type: 'shift-set', date: key, shift: clear ? null : requested });
+}
+
+/**
+ * Автозаполнение графика по циклу: раскладывает pattern (например
+ * ['day','night','off','off'] или ['work','work','off','off']) вперёд от
+ * startDateKey на daysCount дней (по умолчанию 60).
+ * overwrite: false — уже отмеченные дни не трогаем.
+ */
+export function applyShiftCycle({
+  startDateKey,
+  pattern,
+  daysCount = DEFAULT_SHIFT_CYCLE_DAYS,
+  overwrite = true,
+} = {}) {
+  const cycle = (Array.isArray(pattern) ? pattern : [])
+    .map((item) => normalizeShiftId(item))
+    .filter((item) => Boolean(item));
+
+  if (!cycle.length) return state;
+
+  const startIso = ISO_DATE_RE.test(String(startDateKey ?? '')) ? String(startDateKey) : todayISO();
+  const start = parseISODate(startIso);
+  const numericDays = Math.round(Number(daysCount));
+  const total = Number.isFinite(numericDays)
+    ? Math.max(1, Math.min(MAX_SHIFT_CYCLE_DAYS, numericDays))
+    : DEFAULT_SHIFT_CYCLE_DAYS;
+
+  const applied = {};
+  for (let index = 0; index < total; index += 1) {
+    const date = new Date(start.getFullYear(), start.getMonth(), start.getDate() + index);
+    const key = formatISODate(date);
+    if (!overwrite && state.shifts[key]) continue;
+    applied[key] = cycle[index % cycle.length];
+  }
+
+  return commit((draft) => {
+    if (!draft.shifts || typeof draft.shifts !== 'object') draft.shifts = {};
+    Object.entries(applied).forEach(([key, shiftId]) => {
+      draft.shifts[key] = shiftId;
+    });
+  }, { type: 'shift-cycle', count: Object.keys(applied).length, overwrite: overwrite !== false });
+}
+
+/**
+ * Очищает разметку графика конкретного месяца.
+ * @param {number} year — например, 2027
+ * @param {number} month — номер месяца как в Date (0 = январь)
+ */
+export function clearMonthShifts(year, month) {
+  const safeYear = Number(year);
+  const safeMonth = Number(month);
+  if (!Number.isInteger(safeYear) || !Number.isInteger(safeMonth) || safeMonth < 0 || safeMonth > 11) {
+    return state;
+  }
+
+  const prefix = `${String(safeYear).padStart(4, '0')}-${String(safeMonth + 1).padStart(2, '0')}-`;
+  const removed = Object.keys(state.shifts).filter((key) => key.startsWith(prefix)).length;
+
+  return commit((draft) => {
+    if (!draft.shifts) return;
+    Object.keys(draft.shifts).forEach((key) => {
+      if (key.startsWith(prefix)) delete draft.shifts[key];
+    });
+  }, { type: 'shifts-clear', year: safeYear, month: safeMonth, removed });
+}
+
+/** Полоска текущей недели (ПН…ВС) по сохранённому графику. */
+export function getCurrentWeekShifts(refDate = new Date()) {
+  return computeWeekShifts(state.shifts, refDate);
+}
+
 export function addAlarm(input = {}) {
   const alarm = normalizeAlarm(input);
   commit((draft) => {
@@ -795,4 +1001,14 @@ export function getEventsMap() {
     map.get(event.date).push(event);
   });
   return map;
+}
+
+/** Смена дня: 'work' | 'day' | 'night' | 'off' | null. */
+export function getShift(date) {
+  return normalizeShiftId(state.shifts?.[date]);
+}
+
+/** Копия словаря смен для сетки месяца. */
+export function getShiftsMap() {
+  return { ...state.shifts };
 }

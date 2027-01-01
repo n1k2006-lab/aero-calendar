@@ -37,14 +37,15 @@ import {
   getEffectiveSeason,
   initSeasons,
 } from './seasons.js';
-import { initCalendar } from './calendar.js';
+import { initCalendar, getVisibleMonth } from './calendar.js';
 import { initWeather, clearWeatherCache } from './weather.js';
 import { initAlarms } from './alarms.js';
 import { initAssistant, checkConnection } from './ai-assistant.js';
 import { detectVoiceBackend, getRussianVoices, initVoice, onVoicesChanged, refreshTtsStatus, startListening } from './voice.js';
 import { clearNewsCache, getFreshNews } from './news.js';
 import { initNewsFeed } from './news-ui.js';
-import { initWidgetBridge } from './widget-bridge.js';
+import { initWidgetBridge, syncWidgetSnapshot } from './widget-bridge.js';
+import { initShiftTools } from './shifts.js';
 import { triggerHaptic } from './haptics.js';
 import { initGyroGlass, getGlassStatus } from './gyro-glass.js';
 import {
@@ -98,6 +99,8 @@ function init() {
   initSeasons();
   initWeather();
   initCalendar();
+  // Режим «График»: кнопка над сеткой, панель-кисть Р/Д/Н/В и автозаполнение по циклу
+  initShiftTools({ getVisibleMonth });
   initAlarms();
   initAssistant();
   initVoice();
@@ -292,9 +295,17 @@ function initClock() {
   let timerId = 0;
   let lastClockText = '';
   let lastDateText = '';
+  // Смена календарного дня: виджет должен перерисовать полоску недели и «сегодня»
+  let lastDayIso = todayISO();
 
   const tick = () => {
     const now = new Date();
+
+    const currentDayIso = todayISO();
+    if (currentDayIso !== lastDayIso) {
+      lastDayIso = currentDayIso;
+      void syncWidgetSnapshot({ force: true });
+    }
 
     if (clockEl) {
       const text = now.toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' });

@@ -1084,6 +1084,201 @@ check(
   bridgeSource.includes('syncWidgetSnapshot({ force: true })'),
 );
 
+/* ===== Тест 9: недельные плитки смен в снимке виджета ===== */
+
+console.log('\nТест 9 — weekDays и todayShiftLabel в снимке виджета');
+
+state.clearMonthShifts(2026, 11);
+state.clearMonthShifts(2027, 0);
+
+const weekSnapshot = bridge.buildWidgetSnapshot(state.getState(), weather, NOW);
+check(
+  'снимок: weekDays — ровно 7 дней',
+  Array.isArray(weekSnapshot.weekDays) && weekSnapshot.weekDays.length === 7,
+  String(weekSnapshot.weekDays?.length),
+);
+check(
+  'снимок: дни недели с ПН по ВС',
+  weekSnapshot.weekDays.map((day) => day.weekday).join(',') === 'ПН,ВТ,СР,ЧТ,ПТ,СБ,ВС',
+  weekSnapshot.weekDays.map((day) => day.weekday).join(','),
+);
+check(
+  'снимок: числа дней недели 28…03',
+  weekSnapshot.weekDays.map((day) => day.day).join(',') === '28,29,30,31,1,2,3',
+  weekSnapshot.weekDays.map((day) => day.day).join(','),
+);
+check(
+  'снимок: без графика метки пустые и не рабочие',
+  weekSnapshot.weekDays.every((day) => day.shift === '' && day.isWorking === false),
+  JSON.stringify(weekSnapshot.weekDays),
+);
+check(
+  'снимок: isToday только у среды 30.12',
+  weekSnapshot.weekDays[2].isToday === true
+    && weekSnapshot.weekDays.filter((day) => day.isToday).length === 1,
+);
+check('снимок: todayShiftLabel пуст без смены', weekSnapshot.todayShiftLabel === '', weekSnapshot.todayShiftLabel);
+
+state.setShift('2026-12-28', 'work');
+state.setShift('2026-12-30', 'night');
+state.setShift('2027-01-02', 'off');
+
+const shiftSnapshot = bridge.buildWidgetSnapshot(state.getState(), weather, NOW);
+const byWeekday = Object.fromEntries(shiftSnapshot.weekDays.map((day) => [day.weekday, day]));
+
+check('снимок: «Р» в понедельник — рабочий', byWeekday['ПН']?.shift === 'Р' && byWeekday['ПН']?.isWorking === true);
+check('снимок: «Н» в среду — рабочий', byWeekday['СР']?.shift === 'Н' && byWeekday['СР']?.isWorking === true);
+check('снимок: «В» в субботу — не рабочий', byWeekday['СБ']?.shift === 'В' && byWeekday['СБ']?.isWorking === false);
+check('снимок: todayShiftLabel = «Ночь»', shiftSnapshot.todayShiftLabel === 'Ночь', shiftSnapshot.todayShiftLabel);
+
+const weekCalls = [];
+// Снимок для рабочего стола строится по реальному «сегодня», поэтому ставим
+// ночную смену именно на сегодняшнюю дату.
+state.setShift(state.todayISO(), 'night');
+globalThis.Capacitor = {
+  isNativePlatform: () => true,
+  Plugins: {
+    AeroWidget: {
+      updateSnapshot: async ({ snapshot: payload }) => {
+        weekCalls.push(payload);
+        return { ok: true };
+      },
+    },
+  },
+};
+await bridge.syncWidgetSnapshot({ force: true });
+delete globalThis.Capacitor;
+
+let weekPayload = {};
+try {
+  weekPayload = JSON.parse(weekCalls.at(-1) ?? '{}');
+} catch (error) {
+  weekPayload = {};
+}
+check(
+  'payload: weekDays из 7 объектов уходят в натив',
+  Array.isArray(weekPayload.weekDays) && weekPayload.weekDays.length === 7,
+  String(weekPayload.weekDays?.length),
+);
+check(
+  'payload: поля плитки weekday / day / shift / isWorking / isToday',
+  ['weekday', 'day', 'shift', 'isWorking', 'isToday']
+    .every((field) => Object.prototype.hasOwnProperty.call(weekPayload.weekDays?.[0] ?? {}, field)),
+  JSON.stringify(weekPayload.weekDays?.[0] ?? {}),
+);
+check('payload: todayShiftLabel = «Ночь»', weekPayload.todayShiftLabel === 'Ночь', String(weekPayload.todayShiftLabel));
+
+/* ===== Тест 10: недельная полоска в нативном виджете ===== */
+
+console.log('\nТест 10 — плитки недели в layouts, провайдере и drawable-ресурсах');
+
+const TILE_NUMBERS = [1, 2, 3, 4, 5, 6, 7];
+
+check(
+  'provider: читает weekDays и todayShiftLabel из снимка',
+  provider.includes('readWeekDays(json.optJSONArray("weekDays"))')
+    && provider.includes('json.optString("todayShiftLabel", "")'),
+);
+check(
+  'provider: pickShiftTileRes(String mark, boolean isToday)',
+  /static int pickShiftTileRes\(String mark, boolean isToday\)/.test(provider),
+);
+check(
+  'provider: normalizeShiftMark для Р/Д/Н/В и полных id',
+  /static String normalizeShiftMark\(String raw\)/.test(provider)
+    && provider.includes('"work".equalsIgnoreCase(mark)')
+    && provider.includes('SHIFT_NONE = "·"'),
+);
+check(
+  'provider: фолбэк-неделя при старом JSON',
+  provider.includes('static List<ShiftDay> buildFallbackWeek()')
+    && provider.includes('if (raw == null || raw.length() == 0) return buildFallbackWeek();'),
+);
+check(
+  'provider: полоска рисуется в try/catch и не роняет виджет',
+  provider.includes('private static void bindWeekStrip')
+    && /catch \(Exception error\)[\s\S]{0,140}Не удалось нарисовать полоску смен/.test(provider),
+);
+check(
+  'provider: семь плиток, дней недели и меток в массивах',
+  TILE_NUMBERS.every((number) => provider.includes(`R.id.widget_shift_tile_${number}`))
+    && TILE_NUMBERS.every((number) => provider.includes(`R.id.widget_shift_weekday_${number}`))
+    && TILE_NUMBERS.every((number) => provider.includes(`R.id.widget_shift_mark_${number}`))
+    && provider.includes('WEEKDAY_TITLES'),
+);
+check(
+  'provider: компактный макет печатает смену дня словами',
+  provider.includes('compactDateText(now, snapshot)') && provider.includes('snapshot.todayShiftLabel'),
+);
+check(
+  'provider: сегодняшняя плитка ярче обычной',
+  provider.includes('R.drawable.widget_shift_tile_work_today')
+    && provider.includes('R.drawable.widget_shift_tile_today')
+    && provider.includes('R.drawable.widget_shift_tile_night'),
+);
+
+['medium', 'large'].forEach((key) => {
+  const layout = layoutBody[key];
+  const weights = (layout.match(/android:layout_weight="1"/g) || []).length;
+
+  check(
+    `${key}: 7 плиток недели с layout_weight="1"`,
+    TILE_NUMBERS.every((number) => layout.includes(`@+id/widget_shift_tile_${number}`)) && weights >= 7,
+    String(weights),
+  );
+  check(
+    `${key}: подписи ПН…ВС в плитках`,
+    ['ПН', 'ВТ', 'СР', 'ЧТ', 'ПТ', 'СБ', 'ВС'].every((day) => layout.includes(`android:text="${day}"`)),
+  );
+  check(
+    `${key}: у каждой плитки день недели, число и метка смены`,
+    TILE_NUMBERS.every((number) => layout.includes(`@+id/widget_shift_weekday_${number}`)
+      && layout.includes(`@+id/widget_shift_day_${number}`)
+      && layout.includes(`@+id/widget_shift_mark_${number}`)),
+  );
+  check(`${key}: фон плитки из @drawable/widget_shift_tile`, layout.includes('@drawable/widget_shift_tile'));
+});
+
+check('compact: без недельной полоски (4×1 остаётся компактным)', !compact.includes('widget_shift_tile_1'));
+
+const SHIFT_TILE_DRAWABLES = [
+  'widget_shift_tile',
+  'widget_shift_tile_work',
+  'widget_shift_tile_day',
+  'widget_shift_tile_night',
+  'widget_shift_tile_off',
+  'widget_shift_tile_today',
+  'widget_shift_tile_work_today',
+  'widget_shift_tile_day_today',
+  'widget_shift_tile_night_today',
+  'widget_shift_tile_off_today',
+];
+
+SHIFT_TILE_DRAWABLES.forEach((name) => {
+  const status = readXml(join(resDir, 'drawable', `${name}.xml`));
+  check(
+    `drawable ${name}: валидная стеклянная плитка с радиусом 10dp`,
+    status.ok && status.text.includes('<shape') && /android:radius="10dp"/.test(status.text),
+    status.error,
+  );
+});
+
+const tileWork = readXml(join(resDir, 'drawable', 'widget_shift_tile_work.xml')).text;
+const tileDay = readXml(join(resDir, 'drawable', 'widget_shift_tile_day.xml')).text;
+const tileNight = readXml(join(resDir, 'drawable', 'widget_shift_tile_night.xml')).text;
+const tileOff = readXml(join(resDir, 'drawable', 'widget_shift_tile_off.xml')).text;
+const tileToday = readXml(join(resDir, 'drawable', 'widget_shift_tile_today.xml')).text;
+
+check('плитка Р — янтарная #38F59E0B', tileWork.includes('#38F59E0B'), tileWork);
+check('плитка Д — голубая #3838BDF8', tileDay.includes('#3838BDF8'), tileDay);
+check('плитка Н — индиго #42818CF8', tileNight.includes('#42818CF8'), tileNight);
+check('плитка В — зелёная #294ADE80', tileOff.includes('#294ADE80'), tileOff);
+check(
+  'плитка «сегодня» — яркая светлая рамка 2dp',
+  /android:width="2dp"/.test(tileToday) && tileToday.includes('#F2FFFFFF'),
+  tileToday,
+);
+
 /* ===== Итог ===== */
 
 console.log(`\nИтого: ${passed} успешно, ${failed} провалено`);

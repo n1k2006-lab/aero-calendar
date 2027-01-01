@@ -156,6 +156,42 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         R.id.widget_task_title_4, R.id.widget_task_title_5, R.id.widget_task_title_6,
     };
 
+    /* ===== Недельная полоска смен: 7 плиток ПН–ВС ===== */
+
+    /** Подписи дней недели: понедельник первый — как в календаре и в JS. */
+    private static final String[] WEEKDAY_TITLES = {
+        "ПН", "ВТ", "СР", "ЧТ", "ПТ", "СБ", "ВС",
+    };
+
+    /** Плитки полоски (medium/large): в compact их нет, привязка пропускается. */
+    private static final int[] SHIFT_TILES = {
+        R.id.widget_shift_tile_1, R.id.widget_shift_tile_2, R.id.widget_shift_tile_3,
+        R.id.widget_shift_tile_4, R.id.widget_shift_tile_5, R.id.widget_shift_tile_6,
+        R.id.widget_shift_tile_7,
+    };
+    private static final int[] SHIFT_WEEKDAYS = {
+        R.id.widget_shift_weekday_1, R.id.widget_shift_weekday_2, R.id.widget_shift_weekday_3,
+        R.id.widget_shift_weekday_4, R.id.widget_shift_weekday_5, R.id.widget_shift_weekday_6,
+        R.id.widget_shift_weekday_7,
+    };
+    private static final int[] SHIFT_DAYS = {
+        R.id.widget_shift_day_1, R.id.widget_shift_day_2, R.id.widget_shift_day_3,
+        R.id.widget_shift_day_4, R.id.widget_shift_day_5, R.id.widget_shift_day_6,
+        R.id.widget_shift_day_7,
+    };
+    private static final int[] SHIFT_MARKS = {
+        R.id.widget_shift_mark_1, R.id.widget_shift_mark_2, R.id.widget_shift_mark_3,
+        R.id.widget_shift_mark_4, R.id.widget_shift_mark_5, R.id.widget_shift_mark_6,
+        R.id.widget_shift_mark_7,
+    };
+
+    /** Метки смен (совпадают с SHIFT_TYPES в state.js) и пустая метка дня. */
+    private static final String SHIFT_WORK = "Р";
+    private static final String SHIFT_DAY = "Д";
+    private static final String SHIFT_NIGHT = "Н";
+    private static final String SHIFT_OFF = "В";
+    private static final String SHIFT_NONE = "·";
+
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
         if (appWidgetIds == null) return;
@@ -265,7 +301,7 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         views.setTextViewText(R.id.widget_temp, snapshot.tempText);
 
         if (mode == MODE_COMPACT) {
-            views.setTextViewText(R.id.widget_date, shortDateText(now));
+            views.setTextViewText(R.id.widget_date, compactDateText(now, snapshot));
 
             Task first = tasks.isEmpty() ? null : tasks.get(0);
             CharSequence line = first == null
@@ -276,8 +312,43 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         }
 
         views.setTextViewText(R.id.widget_info_line, infoText(now, snapshot, mode));
+        bindWeekStrip(views, snapshot);
         bindTasks(views, context, tasks, mode, snapshot.widgetStyle);
         return views;
+    }
+
+    /**
+     * Полоска недели ПН–ВС: короткий день недели, число и метка смены.
+     * Плитка красится по смене (Р — янтарь, Д — лазурь, Н — индиго,
+     * В — зелёный, без смены — нейтральное стекло), сегодняшний день
+     * получает яркую светлую рамку. Любая ошибка RemoteViews не должна
+     * ронять виджет — только пишем предупреждение в лог.
+     */
+    private static void bindWeekStrip(RemoteViews views, Snapshot snapshot) {
+        try {
+            List<ShiftDay> days = snapshot.weekDays;
+
+            for (int index = 0; index < SHIFT_TILES.length; index += 1) {
+                ShiftDay day = index < days.size() ? days.get(index) : null;
+
+                String weekday = day == null || TextUtils.isEmpty(day.weekday)
+                    ? WEEKDAY_TITLES[index]
+                    : day.weekday;
+                String number = day == null ? "" : day.day;
+                String mark = day == null || TextUtils.isEmpty(day.mark) ? SHIFT_NONE : day.mark;
+
+                views.setTextViewText(SHIFT_WEEKDAYS[index], weekday);
+                views.setTextViewText(SHIFT_DAYS[index], number);
+                views.setTextViewText(SHIFT_MARKS[index], mark);
+                views.setInt(
+                    SHIFT_TILES[index],
+                    "setBackgroundResource",
+                    pickShiftTileRes(day == null ? "" : day.mark, day != null && day.isToday)
+                );
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "Не удалось нарисовать полоску смен", error);
+        }
     }
 
     private static void bindTasks(RemoteViews views, Context context, List<Task> tasks, int mode, String widgetStyle) {
@@ -347,6 +418,17 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         return new SimpleDateFormat("d MMMM, EEEE", RU).format(now);
     }
 
+    /**
+     * Строка даты компактного виджета: «ср, 30 дек.» плюс сегодняшняя смена
+     * словами («· Рабочий»), если график на сегодня размечен.
+     */
+    private static String compactDateText(Date now, Snapshot snapshot) {
+        String base = shortDateText(now);
+        if (snapshot == null || TextUtils.isEmpty(snapshot.todayShiftLabel)) return base;
+
+        return base + " · " + snapshot.todayShiftLabel;
+    }
+
     private static String isoDate(Calendar calendar) {
         return String.format(
             Locale.US,
@@ -388,6 +470,10 @@ public class AeroWidgetProvider extends AppWidgetProvider {
             // Стиль прозрачности из настроек приложения (по умолчанию «лёгкое стекло»)
             String widgetStyle = json.optString("widgetStyle", "glass");
             snapshot.widgetStyle = normalizeWidgetStyle(widgetStyle);
+            // Подпись сегодняшней смены для компактного макета: «Рабочий», «Ночь»…
+            snapshot.todayShiftLabel = json.optString("todayShiftLabel", "").trim();
+            // Полоска недели: 7 плиток ПН–ВС (старый JSON без поля — фолбэк)
+            snapshot.weekDays = readWeekDays(json.optJSONArray("weekDays"));
 
             JSONArray tasks = json.optJSONArray("tasks");
             if (tasks == null) return snapshot;
@@ -410,6 +496,81 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         }
 
         return snapshot;
+    }
+
+    /**
+     * Полоска недели из снимка: массив weekDays (ровно 7 объектов).
+     * Если JSON старый и поля нет — безопасно собираем пустую текущую неделю
+     * на стороне Android, чтобы виджет не падал и не обрезал плитки.
+     */
+    private static List<ShiftDay> readWeekDays(JSONArray raw) {
+        List<ShiftDay> days = new ArrayList<>();
+        if (raw == null || raw.length() == 0) return buildFallbackWeek();
+
+        for (int index = 0; index < raw.length() && index < 7; index += 1) {
+            JSONObject item = raw.optJSONObject(index);
+            ShiftDay day = new ShiftDay();
+
+            if (item != null) {
+                day.weekday = item.optString("weekday", "").trim();
+                day.day = item.optString("day", "").trim();
+                day.mark = normalizeShiftMark(item.optString("shift", "").trim());
+                day.isWorking = item.optBoolean("isWorking", false);
+                day.isToday = item.optBoolean("isToday", false);
+            }
+
+            if (TextUtils.isEmpty(day.weekday)) day.weekday = WEEKDAY_TITLES[index];
+            if (TextUtils.isEmpty(day.mark)) day.mark = SHIFT_NONE;
+            days.add(day);
+        }
+
+        // Снимок короче семи плиток — дополняем нейтральными днями
+        while (days.size() < 7) {
+            ShiftDay filler = new ShiftDay();
+            filler.weekday = WEEKDAY_TITLES[days.size()];
+            filler.mark = SHIFT_NONE;
+            days.add(filler);
+        }
+
+        return days;
+    }
+
+    /**
+     * Пустая текущая неделя ПН–ВС по системным часам: дата и «сегодня» верные,
+     * смен нет. Используется, если SharedPreferences ещё хранит старый JSON.
+     */
+    static List<ShiftDay> buildFallbackWeek() {
+        List<ShiftDay> days = new ArrayList<>();
+        Calendar calendar = Calendar.getInstance();
+        int mondayOffset = (calendar.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+        calendar.add(Calendar.DAY_OF_YEAR, -mondayOffset);
+
+        for (int index = 0; index < 7; index += 1) {
+            ShiftDay day = new ShiftDay();
+            day.weekday = WEEKDAY_TITLES[index];
+            day.day = String.valueOf(calendar.get(Calendar.DAY_OF_MONTH));
+            day.mark = SHIFT_NONE;
+            day.isWorking = false;
+            day.isToday = index == mondayOffset;
+            days.add(day);
+            calendar.add(Calendar.DAY_OF_YEAR, 1);
+        }
+
+        return days;
+    }
+
+    /** Метка смены из снимка: «Р»/«Д»/«Н»/«В» либо полный id, иначе «·». */
+    static String normalizeShiftMark(String raw) {
+        if (raw == null) return SHIFT_NONE;
+
+        String mark = raw.trim();
+        if (mark.isEmpty()) return SHIFT_NONE;
+        if (SHIFT_WORK.equals(mark) || "work".equalsIgnoreCase(mark)) return SHIFT_WORK;
+        if (SHIFT_DAY.equals(mark) || "day".equalsIgnoreCase(mark)) return SHIFT_DAY;
+        if (SHIFT_NIGHT.equals(mark) || "night".equalsIgnoreCase(mark)) return SHIFT_NIGHT;
+        if (SHIFT_OFF.equals(mark) || "off".equalsIgnoreCase(mark)) return SHIFT_OFF;
+
+        return SHIFT_NONE;
     }
 
     /** «Гомель, Gomelskaya Oblast» → «Гомель»: обрезаем регион и страну. */
@@ -492,6 +653,31 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         if (STYLE_FLOATING.equals(style)) return STYLE_FLOATING;
 
         return STYLE_GLASS;
+    }
+
+    /**
+     * Фон плитки недельной полоски по метке смены:
+     *   Р — янтарная, Д — голубая, Н — индиго, В — мягкая зелёная,
+     *   без смены — нейтральное стекло. Сегодняшний день получает вариант
+     *   с яркой светлой рамкой.
+     */
+    static int pickShiftTileRes(String mark, boolean isToday) {
+        String shift = normalizeShiftMark(mark);
+
+        if (SHIFT_WORK.equals(shift)) {
+            return isToday ? R.drawable.widget_shift_tile_work_today : R.drawable.widget_shift_tile_work;
+        }
+        if (SHIFT_DAY.equals(shift)) {
+            return isToday ? R.drawable.widget_shift_tile_day_today : R.drawable.widget_shift_tile_day;
+        }
+        if (SHIFT_NIGHT.equals(shift)) {
+            return isToday ? R.drawable.widget_shift_tile_night_today : R.drawable.widget_shift_tile_night;
+        }
+        if (SHIFT_OFF.equals(shift)) {
+            return isToday ? R.drawable.widget_shift_tile_off_today : R.drawable.widget_shift_tile_off;
+        }
+
+        return isToday ? R.drawable.widget_shift_tile_today : R.drawable.widget_shift_tile;
     }
 
     /* ===== Выбор задач: сегодня по времени, затем ближайшее завтра ===== */
@@ -633,7 +819,21 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         int weatherCode = -1;
         boolean isDay = true;
         String widgetStyle = STYLE_GLASS;
+        /** «Рабочий» / «День» / «Ночь» / «Выходной» / '' для компактного макета. */
+        String todayShiftLabel = "";
         final List<Task> tasks = new ArrayList<>();
+        /** Семь плиток недели ПН–ВС; без данных — пустая текущая неделя. */
+        List<ShiftDay> weekDays = buildFallbackWeek();
+    }
+
+    /** Один день недельной полоски смен в виджете. */
+    private static class ShiftDay {
+
+        String weekday = "";
+        String day = "";
+        String mark = SHIFT_NONE;
+        boolean isWorking = false;
+        boolean isToday = false;
     }
 
     private static class Task {

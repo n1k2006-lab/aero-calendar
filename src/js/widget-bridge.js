@@ -13,7 +13,14 @@
  * при отсутствии нативного плагина вызовы просто ничего не делают.
  */
 
-import { WIDGET_STYLES, formatISODate, getState, subscribe } from './state.js';
+import {
+  SHIFT_TYPES,
+  WIDGET_STYLES,
+  computeWeekShifts,
+  formatISODate,
+  getState,
+  subscribe,
+} from './state.js';
 import { describeWeather, getWeather } from './weather.js';
 
 const WEATHER_CACHE_KEY = 'aero_weather_cache_v1';
@@ -21,6 +28,12 @@ const SYNC_DEBOUNCE_MS = 250;
 const TASK_LIMIT = 12;
 const TASK_DAYS_AHEAD = 3;
 const WIDGET_ACTIONS = ['voice', 'calendar'];
+/**
+ * Изменения сменного графика должны доезжать до рабочего стола без дебаунса:
+ * плитки недели перерисовываются мгновенно, даже если пользователь тапает
+ * по дням подряд.
+ */
+const SHIFT_META_TYPES = ['shift-set', 'shift-cycle', 'shifts-clear'];
 /** Окно дедупликации кликов виджета: тёплый notify и pending не срабатывают дважды. */
 const ACTION_DEDUPE_MS = 1500;
 
@@ -151,6 +164,11 @@ export function buildWidgetSnapshot(state = getState(), weatherData = null, now 
   const hasCode = Boolean(data) && Number.isFinite(code);
   const isDay = widgetIsDay(weather, current);
 
+  // Полоска недели ПН…ВС и подпись сегодняшней смены: нативный виджет рисует
+  // семь стеклянных плиток с датой и меткой Р/Д/Н/В.
+  const week = computeWeekShifts(state?.shifts, current);
+  const todayShift = week.find((day) => day.isToday)?.shiftId ?? null;
+
   return {
     updatedAt: current.getTime(),
     todayIso,
@@ -163,6 +181,16 @@ export function buildWidgetSnapshot(state = getState(), weatherData = null, now 
     season: String(state?.seasonMode ?? 'auto'),
     // Стиль прозрачности виджета: glass | solid | floating (Часть 3)
     widgetStyle: resolveWidgetStyle(state),
+    // Сегодняшняя смена словами: «Рабочий» / «День» / «Ночь» / «Выходной» / ''
+    todayShiftLabel: todayShift ? (SHIFT_TYPES[todayShift]?.label ?? '') : '',
+    // Семь плиток текущей недели: { weekday, day, shift, isWorking, isToday }
+    weekDays: week.map((day) => ({
+      weekday: day.weekdayShort,
+      day: String(day.dayNumber),
+      shift: day.shiftShort,
+      isWorking: day.isWorking,
+      isToday: day.isToday,
+    })),
     tasks,
   };
 }
@@ -223,7 +251,16 @@ export function initWidgetBridge({ onAction } = {}) {
 
   lastWidgetStyle = resolveWidgetStyle(getState());
 
-  subscribe(() => scheduleSync());
+  subscribe((state, meta) => {
+    // Любая разметка смены — мгновенный force-снимок: плитки недели на
+    // рабочем столе обновляются сразу после тапа по дню.
+    if (SHIFT_META_TYPES.includes(meta?.type)) {
+      void syncWidgetSnapshot({ force: true });
+      return;
+    }
+
+    scheduleSync();
+  });
 
   // Смена стиля прозрачности должна доехать до рабочего стола мгновенно:
   // JSON снимка уже изменился, поэтому идём мимо дебаунса и дедупликации.
