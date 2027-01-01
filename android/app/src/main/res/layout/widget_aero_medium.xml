@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Aero-виджет 4×2: hero-зона с крупными часами, живой погодой и тремя плашками задач -->
+<!-- Aero-виджет 4×2: компактные часы, скользящие 7 дней смен и до трёх задач на сегодня -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_root"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@drawable/widget_aero_bg"
     android:contentDescription="@string/aero_widget_open"
-    android:padding="12dp">
+    android:padding="10dp">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical">
 
-        <!-- Hero-зона: часы слева, погода с температурой справа, микрофон в углу -->
+        <!-- Шапка: часы слева, погода справа, микрофон в углу — одна высота -->
         <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content">
@@ -23,7 +23,7 @@
                 android:layout_height="wrap_content"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingEnd="56dp">
+                android:paddingEnd="40dp">
 
                 <TextClock
                     android:id="@+id/widget_clock"
@@ -40,20 +40,20 @@
                     android:shadowDy="2"
                     android:shadowRadius="6"
                     android:textColor="#FFFFFFFF"
-                    android:textSize="48sp" />
+                    android:textSize="32sp" />
 
                 <LinearLayout
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="12dp"
+                    android:layout_marginStart="8dp"
                     android:layout_weight="1"
                     android:gravity="end|center_vertical"
                     android:orientation="horizontal">
 
                     <ViewFlipper
                         android:id="@+id/widget_weather_flipper"
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
                         android:autoStart="true"
                         android:flipInterval="850">
 
@@ -83,7 +83,8 @@
                         android:id="@+id/widget_temp"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginStart="8dp"
+                        android:layout_marginStart="4dp"
+                        android:includeFontPadding="false"
                         android:maxLines="1"
                         android:shadowColor="#B3000000"
                         android:shadowDx="0"
@@ -91,67 +92,71 @@
                         android:shadowRadius="6"
                         android:text="--°"
                         android:textColor="#FFFFFFFF"
-                        android:textSize="28sp"
+                        android:textSize="20sp"
                         android:textStyle="bold" />
                 </LinearLayout>
             </LinearLayout>
 
             <FrameLayout
                 android:id="@+id/widget_mic_btn"
-                android:layout_width="46dp"
-                android:layout_height="46dp"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
                 android:layout_gravity="top|end"
                 android:background="@drawable/widget_mic_orb"
                 android:contentDescription="@string/aero_widget_mic">
 
                 <ImageView
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
+                    android:layout_width="17dp"
+                    android:layout_height="17dp"
                     android:layout_gravity="center"
                     android:contentDescription="@string/aero_widget_mic"
                     android:src="@drawable/ic_widget_mic" />
             </FrameLayout>
         </FrameLayout>
 
-        <!-- Компактная строка: дата · город · погода -->
+        <!-- Строка «дата · город · погода» плотно под часами -->
         <TextView
             android:id="@+id/widget_info_line"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="2dp"
+            android:layout_marginTop="1dp"
             android:ellipsize="end"
+            android:includeFontPadding="false"
             android:maxLines="1"
             android:shadowColor="#B3000000"
             android:shadowDx="0"
             android:shadowDy="2"
             android:shadowRadius="6"
             android:textColor="#DCECF8"
-            android:textSize="13sp" />
+            android:textSize="12sp" />
 
-        <!-- Недельная полоска смен ПН–ВС: семь компактных стеклянных плиток.
-             Цвет плитки и метка Р/Д/Н/В приходят из снимка JS (weekDays),
-             сегодняшний день получает яркую светлую рамку. -->
+        <!-- Скользящие 7 дней «Сегодня + 6»: дата и метка смены Р/Д/Н/В.
+             Первая плитка (сегодня) с яркой рамкой, рабочие дни — в своих цветах. -->
         <LinearLayout
             android:id="@+id/widget_shift_strip"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="6dp"
+            android:layout_marginTop="4dp"
             android:baselineAligned="false"
             android:orientation="horizontal">
 
             <LinearLayout android:id="@+id/widget_shift_tile_1"
                 android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
-                android:background="@drawable/widget_shift_tile" android:gravity="center_horizontal"
-                android:orientation="vertical" android:paddingTop="3dp" android:paddingBottom="3dp">
+                android:background="@drawable/widget_shift_tile"
+                android:gravity="center_horizontal" android:orientation="vertical"
+                android:paddingTop="3dp" android:paddingBottom="3dp">
                 <TextView android:id="@+id/widget_shift_weekday_1" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="8sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="ПН" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="ПН" />
                 <TextView android:id="@+id/widget_shift_day_1" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="12sp"
-                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="1" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="13sp" android:textColor="#FFFFFFFF" android:textStyle="bold"
+                    android:text="1" />
                 <TextView android:id="@+id/widget_shift_mark_1" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="·" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/widget_shift_tile_2"
@@ -160,14 +165,17 @@
                 android:gravity="center_horizontal" android:orientation="vertical"
                 android:paddingTop="3dp" android:paddingBottom="3dp">
                 <TextView android:id="@+id/widget_shift_weekday_2" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="8sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="ВТ" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="ВТ" />
                 <TextView android:id="@+id/widget_shift_day_2" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="12sp"
-                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="2" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="13sp" android:textColor="#FFFFFFFF" android:textStyle="bold"
+                    android:text="2" />
                 <TextView android:id="@+id/widget_shift_mark_2" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="·" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/widget_shift_tile_3"
@@ -176,14 +184,17 @@
                 android:gravity="center_horizontal" android:orientation="vertical"
                 android:paddingTop="3dp" android:paddingBottom="3dp">
                 <TextView android:id="@+id/widget_shift_weekday_3" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="8sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="СР" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="СР" />
                 <TextView android:id="@+id/widget_shift_day_3" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="12sp"
-                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="3" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="13sp" android:textColor="#FFFFFFFF" android:textStyle="bold"
+                    android:text="3" />
                 <TextView android:id="@+id/widget_shift_mark_3" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="·" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/widget_shift_tile_4"
@@ -192,14 +203,17 @@
                 android:gravity="center_horizontal" android:orientation="vertical"
                 android:paddingTop="3dp" android:paddingBottom="3dp">
                 <TextView android:id="@+id/widget_shift_weekday_4" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="8sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="ЧТ" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="ЧТ" />
                 <TextView android:id="@+id/widget_shift_day_4" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="12sp"
-                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="4" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="13sp" android:textColor="#FFFFFFFF" android:textStyle="bold"
+                    android:text="4" />
                 <TextView android:id="@+id/widget_shift_mark_4" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="·" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/widget_shift_tile_5"
@@ -208,14 +222,17 @@
                 android:gravity="center_horizontal" android:orientation="vertical"
                 android:paddingTop="3dp" android:paddingBottom="3dp">
                 <TextView android:id="@+id/widget_shift_weekday_5" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="8sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="ПТ" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="ПТ" />
                 <TextView android:id="@+id/widget_shift_day_5" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="12sp"
-                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="5" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="13sp" android:textColor="#FFFFFFFF" android:textStyle="bold"
+                    android:text="5" />
                 <TextView android:id="@+id/widget_shift_mark_5" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="·" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/widget_shift_tile_6"
@@ -224,14 +241,17 @@
                 android:gravity="center_horizontal" android:orientation="vertical"
                 android:paddingTop="3dp" android:paddingBottom="3dp">
                 <TextView android:id="@+id/widget_shift_weekday_6" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="8sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="СБ" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="СБ" />
                 <TextView android:id="@+id/widget_shift_day_6" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="12sp"
-                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="6" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="13sp" android:textColor="#FFFFFFFF" android:textStyle="bold"
+                    android:text="6" />
                 <TextView android:id="@+id/widget_shift_mark_6" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="·" />
             </LinearLayout>
 
             <LinearLayout android:id="@+id/widget_shift_tile_7"
@@ -240,170 +260,180 @@
                 android:gravity="center_horizontal" android:orientation="vertical"
                 android:paddingTop="3dp" android:paddingBottom="3dp">
                 <TextView android:id="@+id/widget_shift_weekday_7" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="8sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="ВС" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="ВС" />
                 <TextView android:id="@+id/widget_shift_day_7" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="12sp"
-                    android:textColor="#FFFFFFFF" android:textStyle="bold" android:text="7" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="13sp" android:textColor="#FFFFFFFF" android:textStyle="bold"
+                    android:text="7" />
                 <TextView android:id="@+id/widget_shift_mark_7" android:layout_width="wrap_content"
-                    android:layout_height="wrap_content" android:maxLines="1" android:textSize="9sp"
-                    android:textColor="#B3E4F4FF" android:textStyle="bold" android:text="·" />
+                    android:layout_height="wrap_content" android:includeFontPadding="false" android:maxLines="1"
+                    android:textSize="9sp" android:textColor="#B3E4F4FF" android:textStyle="bold"
+                    android:text="·" />
             </LinearLayout>
         </LinearLayout>
 
-        <!-- Задачи: до трёх компактных стеклянных плашек -->
+        <!-- Задачи на сегодня: одна стеклянная карточка, до трёх плотных строк.
+             Неиспользуемые строки и бейдж «+N» прячутся через View.GONE. -->
         <LinearLayout
             android:id="@+id/widget_tasks_container"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:background="@drawable/widget_task_chip"
             android:orientation="vertical"
-            android:paddingTop="8dp">
+            android:paddingStart="8dp"
+            android:paddingTop="4dp"
+            android:paddingEnd="8dp"
+            android:paddingBottom="4dp">
 
+            <!-- Строка события 1 (event_row_1): точка категории · время · название -->
             <LinearLayout
                 android:id="@+id/widget_task_row_1"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="@drawable/widget_task_chip"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="9dp"
-                android:paddingTop="4dp"
-                android:paddingEnd="9dp"
-                android:paddingBottom="4dp">
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp">
+
+                <View
+                    android:id="@+id/widget_task_dot_1"
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:background="@drawable/widget_event_dot_work" />
 
                 <TextView
                     android:id="@+id/widget_task_time_1"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="#FFB9ECFF"
                     android:textSize="11sp"
                     android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/widget_task_day_1"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:maxLines="1"
-                    android:text="@string/aero_widget_tomorrow"
-                    android:textColor="#FF8FD8FF"
-                    android:textSize="9sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/widget_task_title_1"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
+                    android:layout_marginStart="6dp"
                     android:layout_weight="1"
                     android:ellipsize="end"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="#FFFFFFFF"
                     android:textSize="12sp" />
             </LinearLayout>
 
+            <!-- Строка события 2 (event_row_2): точка категории · время · название -->
             <LinearLayout
                 android:id="@+id/widget_task_row_2"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:background="@drawable/widget_task_chip"
+                android:layout_marginTop="2dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="9dp"
-                android:paddingTop="4dp"
-                android:paddingEnd="9dp"
-                android:paddingBottom="4dp">
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp">
+
+                <View
+                    android:id="@+id/widget_task_dot_2"
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:background="@drawable/widget_event_dot_work" />
 
                 <TextView
                     android:id="@+id/widget_task_time_2"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="#FFB9ECFF"
                     android:textSize="11sp"
                     android:textStyle="bold" />
-
-                <TextView
-                    android:id="@+id/widget_task_day_2"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:maxLines="1"
-                    android:text="@string/aero_widget_tomorrow"
-                    android:textColor="#FF8FD8FF"
-                    android:textSize="9sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
 
                 <TextView
                     android:id="@+id/widget_task_title_2"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
+                    android:layout_marginStart="6dp"
                     android:layout_weight="1"
                     android:ellipsize="end"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="#FFFFFFFF"
                     android:textSize="12sp" />
             </LinearLayout>
 
+            <!-- Строка события 3 (event_row_3): точка категории · время · название -->
             <LinearLayout
                 android:id="@+id/widget_task_row_3"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="4dp"
-                android:background="@drawable/widget_task_chip"
+                android:layout_marginTop="2dp"
                 android:gravity="center_vertical"
                 android:orientation="horizontal"
-                android:paddingStart="9dp"
-                android:paddingTop="4dp"
-                android:paddingEnd="9dp"
-                android:paddingBottom="4dp">
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp">
+
+                <View
+                    android:id="@+id/widget_task_dot_3"
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:background="@drawable/widget_event_dot_work" />
 
                 <TextView
                     android:id="@+id/widget_task_time_3"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="#FFB9ECFF"
                     android:textSize="11sp"
                     android:textStyle="bold" />
 
                 <TextView
-                    android:id="@+id/widget_task_day_3"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
-                    android:maxLines="1"
-                    android:text="@string/aero_widget_tomorrow"
-                    android:textColor="#FF8FD8FF"
-                    android:textSize="9sp"
-                    android:textStyle="bold"
-                    android:visibility="gone" />
-
-                <TextView
                     android:id="@+id/widget_task_title_3"
                     android:layout_width="0dp"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp"
+                    android:layout_marginStart="6dp"
                     android:layout_weight="1"
                     android:ellipsize="end"
+                    android:includeFontPadding="false"
                     android:maxLines="1"
                     android:textColor="#FFFFFFFF"
                     android:textSize="12sp" />
+                <TextView
+                    android:id="@+id/widget_task_more"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="6dp"
+                    android:background="@drawable/widget_more_pill"
+                    android:includeFontPadding="false"
+                    android:maxLines="1"
+                    android:paddingStart="6dp"
+                    android:paddingTop="1dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="1dp"
+                    android:text="+2"
+                    android:textColor="#E6FFFFFF"
+                    android:textSize="9sp"
+                    android:textStyle="bold"
+                    android:visibility="gone" />
             </LinearLayout>
 
             <TextView
                 android:id="@+id/widget_tasks_empty"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="2dp"
                 android:ellipsize="end"
+                android:includeFontPadding="false"
                 android:maxLines="1"
-                android:paddingStart="2dp"
                 android:text="@string/aero_widget_tasks_empty"
                 android:textColor="#99FFFFFF"
                 android:textSize="11sp"

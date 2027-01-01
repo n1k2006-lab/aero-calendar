@@ -478,9 +478,9 @@ const provider = readFileSync(files.provider, 'utf8');
 const plugin = readFileSync(files.plugin, 'utf8');
 const activity = readFileSync(files.activity, 'utf8');
 
-check('info: minWidth 180dp', /android:minWidth="180dp"/.test(info));
-check('info: minHeight 60dp', /android:minHeight="60dp"/.test(info));
-check('info: minResize 180×56dp', /android:minResizeWidth="180dp"/.test(info) && /android:minResizeHeight="56dp"/.test(info));
+check('info: minWidth 250dp (4 колонки, 7 плиток без обрезки)', /android:minWidth="250dp"/.test(info));
+check('info: minHeight 110dp — основной макет 4×2', /android:minHeight="110dp"/.test(info));
+check('info: minResize 180×60dp', /android:minResizeWidth="180dp"/.test(info) && /android:minResizeHeight="60dp"/.test(info));
 check('info: targetCell 4×2', /android:targetCellWidth="4"/.test(info) && /android:targetCellHeight="2"/.test(info));
 check('info: resizeMode horizontal|vertical', /android:resizeMode="horizontal\|vertical"/.test(info));
 check('info: updatePeriodMillis 1800000', /android:updatePeriodMillis="1800000"/.test(info));
@@ -527,45 +527,61 @@ check(
 );
 
 check(
-  'medium: часы 48sp, погода 40dp, температура 28sp, микрофон 46dp',
-  /<TextClock[\s\S]{0,1200}android:textSize="48sp"/.test(medium)
-    && /<ViewFlipper[\s\S]{0,400}android:layout_width="40dp"/.test(medium)
-    && /@\+id\/widget_temp"[\s\S]{0,900}android:textSize="28sp"/.test(medium)
-    && /@\+id\/widget_mic_btn"[\s\S]{0,200}android:layout_width="46dp"/.test(medium),
+  'medium: компактная шапка — часы 32sp, погода 28dp, температура 20sp, микрофон 34dp',
+  /<TextClock[\s\S]{0,1200}android:textSize="32sp"/.test(medium)
+    && /<ViewFlipper[\s\S]{0,400}android:layout_width="28dp"/.test(medium)
+    && /@\+id\/widget_temp"[\s\S]{0,900}android:textSize="20sp"/.test(medium)
+    && /@\+id\/widget_mic_btn"[\s\S]{0,200}android:layout_width="34dp"/.test(medium),
+);
+check(
+  'medium: часы без лишнего внутреннего отступа (includeFontPadding="false")',
+  /<TextClock[\s\S]{0,1400}android:includeFontPadding="false"/.test(medium),
 );
 
 check(
-  'medium: строка дата · город · погода',
+  'medium: строка дата · город · погода в одну строку',
   /@\+id\/widget_info_line"[\s\S]{0,900}android:ellipsize="end"/.test(medium)
-    && /@\+id\/widget_info_line"[\s\S]{0,900}android:textSize="13sp"/.test(medium),
+    && /@\+id\/widget_info_line"[\s\S]{0,900}android:maxLines="1"/.test(medium)
+    && /@\+id\/widget_info_line"[\s\S]{0,900}android:textSize="12sp"/.test(medium),
 );
 check(
-  'medium: три плашки задач и строка «задач нет»',
+  'medium: три строки задач, точки категорий и пилюля «+N»',
   /@\+id\/widget_task_row_3/.test(medium)
     && !/@\+id\/widget_task_row_4/.test(medium)
+    && [1, 2, 3].every((n) => medium.includes(`@+id/widget_task_dot_${n}`))
+    && medium.includes('@+id/widget_task_more')
     && medium.includes('@+id/widget_tasks_empty'),
 );
 check(
-  'medium: контейнер задач с отступом 8dp',
-  /@\+id\/widget_tasks_container"[\s\S]{0,400}android:paddingTop="8dp"/.test(medium),
+  'medium: плотная карточка задач (paddingTop 4dp, строки 2dp)',
+  /@\+id\/widget_tasks_container"[\s\S]{0,400}android:paddingTop="4dp"/.test(medium)
+    && (medium.match(/android:paddingTop="2dp"/g) || []).length >= 3,
+);
+check(
+  'medium: 7 плиток смен с weight="1" и компактными подписями',
+  [1, 2, 3, 4, 5, 6, 7].every((n) => medium.includes(`@+id/widget_shift_tile_${n}`))
+    && (medium.match(/android:layout_weight="1"/g) || []).length >= 7
+    && /widget_shift_weekday_1"[\s\S]{0,300}android:textSize="9sp"/.test(medium)
+    && /widget_shift_day_1"[\s\S]{0,300}android:textSize="13sp"/.test(medium),
 );
 
 check(
-  'large: часы 54sp, погода 46dp, температура 30sp, микрофон 48dp',
-  /<TextClock[\s\S]{0,1200}android:textSize="54sp"/.test(large)
-    && /<ViewFlipper[\s\S]{0,400}android:layout_width="46dp"/.test(large)
-    && /@\+id\/widget_temp"[\s\S]{0,900}android:textSize="30sp"/.test(large)
-    && /@\+id\/widget_mic_btn"[\s\S]{0,200}android:layout_width="48dp"/.test(large),
+  'large: часы 34sp, погода 32dp, температура 22sp, микрофон 38dp',
+  /<TextClock[\s\S]{0,1200}android:textSize="34sp"/.test(large)
+    && /<ViewFlipper[\s\S]{0,400}android:layout_width="32dp"/.test(large)
+    && /@\+id\/widget_temp"[\s\S]{0,900}android:textSize="22sp"/.test(large)
+    && /@\+id\/widget_mic_btn"[\s\S]{0,200}android:layout_width="38dp"/.test(large),
 );
 check(
-  'large: шесть строк задач и строка «задач нет»',
-  /@\+id\/widget_task_row_6/.test(large)
-    && !/@\+id\/widget_task_row_7/.test(large)
+  'large: те же три строки задач и пилюля «+N»',
+  /@\+id\/widget_task_row_3/.test(large)
+    && !/@\+id\/widget_task_row_4/.test(large)
+    && large.includes('@+id/widget_task_more')
     && large.includes('@+id/widget_tasks_empty'),
 );
 check(
-  'large: контейнер задач с отступом 8dp и полная строка погоды',
-  /@\+id\/widget_tasks_container"[\s\S]{0,400}android:paddingTop="8dp"/.test(large)
+  'large: контейнер задач и полная строка погоды',
+  /@\+id\/widget_tasks_container"[\s\S]{0,400}android:paddingTop="5dp"/.test(large)
     && large.includes('@+id/widget_info_line'),
 );
 
@@ -1007,8 +1023,8 @@ check(
   provider.includes('pickRootBackgroundRes(snapshot.widgetStyle, snapshot.weatherCode, snapshot.isDay)'),
 );
 check(
-  'provider: пилюли строк перекрашиваются под стиль',
-  provider.includes('views.setInt(rows[index], "setBackgroundResource", chipRes)'),
+  'provider: карточка задач перекрашивается под стиль',
+  provider.includes('views.setInt(R.id.widget_tasks_container, "setBackgroundResource", pickTaskChipRes(snapshot.widgetStyle))'),
 );
 check(
   'provider: неизвестный стиль нормализуется в glass',
@@ -1084,12 +1100,67 @@ check(
   bridgeSource.includes('syncWidgetSnapshot({ force: true })'),
 );
 
-/* ===== Тест 9: недельные плитки смен в снимке виджета ===== */
+/* ===== Тест 9: скользящие 7 дней и задачи на сегодня в снимке виджета ===== */
 
-console.log('\nТест 9 — weekDays и todayShiftLabel в снимке виджета');
+console.log('\nТест 9 — getUpcomingWeekShifts(), weekDays, todayTasks и moreEventsCount');
 
 state.clearMonthShifts(2026, 11);
 state.clearMonthShifts(2027, 0);
+
+// Скользящая полоска начинается строго с даты отсчёта (NOW = ср, 30.12.2026)
+const upcoming = state.getUpcomingWeekShifts(NOW, 7);
+check('скользящие дни: ровно 7 без прошедших дат', upcoming.length === 7, String(upcoming.length));
+check(
+  'скользящие дни: первый — сегодня (30.12, СР, isToday)',
+  upcoming[0].dateKey === '2026-12-30'
+    && upcoming[0].weekdayShort === 'СР'
+    && upcoming[0].dayNumber === 30
+    && upcoming[0].isToday === true,
+  JSON.stringify(upcoming[0]),
+);
+check(
+  'скользящие дни: дальше идут 31.12 ЧТ … 05.01 ВТ',
+  upcoming.map((day) => day.dateKey).join(',') ===
+    '2026-12-30,2026-12-31,2027-01-01,2027-01-02,2027-01-03,2027-01-04,2027-01-05',
+  upcoming.map((day) => day.dateKey).join(','),
+);
+check(
+  'скользящие дни: isToday только у первого элемента',
+  upcoming.filter((day) => day.isToday).length === 1 && upcoming.slice(1).every((day) => day.isToday === false),
+);
+check(
+  'скользящие дни: день недели по реальной дате (01.01 — ПТ, 04.01 — ПН)',
+  upcoming[2].weekdayShort === 'ПТ' && upcoming[5].weekdayShort === 'ПН',
+  `${upcoming[2].weekdayShort}/${upcoming[5].weekdayShort}`,
+);
+
+// Явная проверка из задания: 1 января 2027 — пятница, 4 января — понедельник
+const newYear = state.getUpcomingWeekShifts(new Date('2027-01-01T12:00:00'), 7);
+check(
+  'getUpcomingWeekShifts(2027-01-01): первый день — 01.01 (ПТ, isToday)',
+  newYear[0].dateKey === '2027-01-01'
+    && newYear[0].weekdayShort === 'ПТ'
+    && newYear[0].isToday === true
+    && newYear[0].dayNumber === 1,
+  JSON.stringify(newYear[0]),
+);
+check(
+  'getUpcomingWeekShifts(2027-01-01): всего 7 дней без прошедших дат',
+  newYear.length === 7 && newYear[6].dateKey === '2027-01-07',
+  newYear.map((day) => day.dateKey).join(','),
+);
+state.clearMonthShifts(2026, 11);
+state.clearMonthShifts(2027, 0);
+state.setShift('2027-01-04', 'work');
+const newYearShifted = state.getUpcomingWeekShifts(new Date('2027-01-01T12:00:00'), 7);
+check(
+  'getUpcomingWeekShifts(2027-01-01): 4-й день — 04.01, ПН, isWorking',
+  newYearShifted[3].dateKey === '2027-01-04'
+    && newYearShifted[3].weekdayShort === 'ПН'
+    && newYearShifted[3].shiftShort === 'Р'
+    && newYearShifted[3].isWorking === true,
+  JSON.stringify(newYearShifted[3]),
+);
 
 const weekSnapshot = bridge.buildWidgetSnapshot(state.getState(), weather, NOW);
 check(
@@ -1098,38 +1169,30 @@ check(
   String(weekSnapshot.weekDays?.length),
 );
 check(
-  'снимок: дни недели с ПН по ВС',
-  weekSnapshot.weekDays.map((day) => day.weekday).join(',') === 'ПН,ВТ,СР,ЧТ,ПТ,СБ,ВС',
-  weekSnapshot.weekDays.map((day) => day.weekday).join(','),
+  'снимок: weekDays начинаются с сегодня (СР, 30)',
+  weekSnapshot.weekDays[0].weekday === 'СР' && weekSnapshot.weekDays[0].day === '30',
+  JSON.stringify(weekSnapshot.weekDays[0]),
 );
 check(
-  'снимок: числа дней недели 28…03',
-  weekSnapshot.weekDays.map((day) => day.day).join(',') === '28,29,30,31,1,2,3',
+  'снимок: числа дней 30,31,1,2,3,4,5 — без прошедшей недели',
+  weekSnapshot.weekDays.map((day) => day.day).join(',') === '30,31,1,2,3,4,5',
   weekSnapshot.weekDays.map((day) => day.day).join(','),
 );
 check(
-  'снимок: без графика метки пустые и не рабочие',
-  weekSnapshot.weekDays.every((day) => day.shift === '' && day.isWorking === false),
-  JSON.stringify(weekSnapshot.weekDays),
-);
-check(
-  'снимок: isToday только у среды 30.12',
-  weekSnapshot.weekDays[2].isToday === true
+  'снимок: isToday только у первой плитки',
+  weekSnapshot.weekDays[0].isToday === true
     && weekSnapshot.weekDays.filter((day) => day.isToday).length === 1,
 );
-check('снимок: todayShiftLabel пуст без смены', weekSnapshot.todayShiftLabel === '', weekSnapshot.todayShiftLabel);
 
-state.setShift('2026-12-28', 'work');
-state.setShift('2026-12-30', 'night');
+state.setShift('2026-12-31', 'work');
 state.setShift('2027-01-02', 'off');
 
 const shiftSnapshot = bridge.buildWidgetSnapshot(state.getState(), weather, NOW);
 const byWeekday = Object.fromEntries(shiftSnapshot.weekDays.map((day) => [day.weekday, day]));
 
-check('снимок: «Р» в понедельник — рабочий', byWeekday['ПН']?.shift === 'Р' && byWeekday['ПН']?.isWorking === true);
-check('снимок: «Н» в среду — рабочий', byWeekday['СР']?.shift === 'Н' && byWeekday['СР']?.isWorking === true);
-check('снимок: «В» в субботу — не рабочий', byWeekday['СБ']?.shift === 'В' && byWeekday['СБ']?.isWorking === false);
-check('снимок: todayShiftLabel = «Ночь»', shiftSnapshot.todayShiftLabel === 'Ночь', shiftSnapshot.todayShiftLabel);
+check('снимок: «Р» в четверг 31.12 — рабочий', byWeekday['ЧТ']?.shift === 'Р' && byWeekday['ЧТ']?.isWorking === true);
+check('снимок: «В» в субботу 02.01 — не рабочий', byWeekday['СБ']?.shift === 'В' && byWeekday['СБ']?.isWorking === false);
+check('снимок: todayShiftLabel пуст, если смены сегодня нет', shiftSnapshot.todayShiftLabel === '', shiftSnapshot.todayShiftLabel);
 
 const weekCalls = [];
 // Снимок для рабочего стола строится по реальному «сегодня», поэтому ставим
@@ -1168,6 +1231,111 @@ check(
 );
 check('payload: todayShiftLabel = «Ночь»', weekPayload.todayShiftLabel === 'Ночь', String(weekPayload.todayShiftLabel));
 
+/* ===== Тест 9.1: задачи на сегодня в payload (до 3 строк + «+N») ===== */
+
+console.log('\nТест 9.1 — todayTasks, moreEventsCount и цвет категории');
+
+// Пять событий на дату снимка: 3 актуальных, одно прошедшее и одно выполненное
+const todayIsoNow = '2026-12-30';
+state.resetState();
+state.getState().events.slice().forEach((event) => state.removeEvent(event.id));
+state.getState().alarms.slice().forEach((alarm) => state.removeAlarm(alarm.id));
+
+state.addEvent({ title: 'Обед', date: todayIsoNow, time: '13:00', category: 'work' });
+state.addEvent({ title: 'Созвон', date: todayIsoNow, time: '15:00', category: 'personal' });
+state.addEvent({ title: 'Врач', date: todayIsoNow, time: '18:00', category: 'health' });
+state.addEvent({ title: 'Прошедшая', date: todayIsoNow, time: '08:00', category: 'important' });
+state.addEvent({ title: 'Готово', date: todayIsoNow, time: '07:00', category: 'birthday', completed: true });
+
+const tasksSnapshot = bridge.buildWidgetSnapshot(state.getState(), weather, NOW);
+check(
+  'payload: todayTasks — не больше трёх строк',
+  Array.isArray(tasksSnapshot.todayTasks) && tasksSnapshot.todayTasks.length === 3,
+  String(tasksSnapshot.todayTasks?.length),
+);
+check(
+  'payload: todayTotalCount = 5 событий на сегодня',
+  tasksSnapshot.todayTotalCount === 5,
+  String(tasksSnapshot.todayTotalCount),
+);
+check(
+  'payload: moreEventsCount = 5 − 3 = 2',
+  tasksSnapshot.moreEventsCount === 2,
+  String(tasksSnapshot.moreEventsCount),
+);
+check(
+  'payload: поля задачи time / title / categoryColor / done',
+  ['time', 'title', 'categoryColor', 'done']
+    .every((field) => Object.prototype.hasOwnProperty.call(tasksSnapshot.todayTasks[0] ?? {}, field)),
+  JSON.stringify(tasksSnapshot.todayTasks[0] ?? {}),
+);
+check(
+  'payload: актуальные задачи идут первыми по времени (13:00, 15:00, 18:00)',
+  tasksSnapshot.todayTasks.map((task) => task.time).join(',') === '13:00,15:00,18:00',
+  tasksSnapshot.todayTasks.map((task) => task.time).join(','),
+);
+check(
+  'payload: прошедшие и выполненные уходят ниже трёх строк',
+  !tasksSnapshot.todayTasks.some((task) => task.title === 'Прошедшая' || task.title === 'Готово'),
+  JSON.stringify(tasksSnapshot.todayTasks.map((task) => task.title)),
+);
+check(
+  'payload: categoryColor из EVENT_CATEGORIES (#38bdf8 / #4ade80 / #fbbf24)',
+  tasksSnapshot.todayTasks[0]?.categoryColor === '#38bdf8'
+    && tasksSnapshot.todayTasks[1]?.categoryColor === '#4ade80'
+    && tasksSnapshot.todayTasks[2]?.categoryColor === '#fbbf24',
+  JSON.stringify(tasksSnapshot.todayTasks.map((task) => task.categoryColor)),
+);
+check(
+  'payload: done = false у актуальных задач',
+  tasksSnapshot.todayTasks.every((task) => task.done === false),
+);
+
+// Выполненная задача не теряется, если других нет: она попадает в строки
+state.resetState();
+state.getState().events.slice().forEach((event) => state.removeEvent(event.id));
+state.addEvent({ title: 'Одна выполненная', date: todayIsoNow, time: '07:00', category: 'birthday', completed: true });
+const singleDone = bridge.buildWidgetSnapshot(state.getState(), weather, NOW);
+check(
+  'payload: одна задача на сегодня — 1 строка и moreEventsCount = 0',
+  singleDone.todayTasks.length === 1 && singleDone.moreEventsCount === 0,
+  JSON.stringify(singleDone.todayTasks),
+);
+check('payload: done-флаг доезжает до натива', singleDone.todayTasks[0]?.done === true);
+check(
+  'payload: цвет категории «День рождения» — сиреневый',
+  singleDone.todayTasks[0]?.categoryColor === '#c084fc',
+  singleDone.todayTasks[0]?.categoryColor,
+);
+
+// Пустой день: строк нет, зато есть подсказка о следующей смене
+state.getState().events.slice().forEach((event) => state.removeEvent(event.id));
+state.clearMonthShifts(2026, 11);
+state.setShift('2027-01-04', 'work');
+const emptyDay = bridge.buildWidgetSnapshot(state.getState(), weather, NOW);
+check('payload: пустой день — todayTasks пуст', emptyDay.todayTasks.length === 0, JSON.stringify(emptyDay.todayTasks));
+check(
+  'payload: nextWorkShiftText — «След. смена: пн 4 (Р)»',
+  emptyDay.nextWorkShiftText === 'След. смена: пн 4 (Р)',
+  emptyDay.nextWorkShiftText,
+);
+check(
+  'collectTodayTasks(): прошедшие невыполненные идут после актуальных',
+  (() => {
+    const rows = bridge.collectTodayTasks([
+      { date: todayIsoNow, time: '08:00', title: 'Утро' },
+      { date: todayIsoNow, time: '20:00', title: 'Вечер' },
+      { date: todayIsoNow, time: '12:00', title: 'День', completed: true },
+    ], todayIsoNow, NOW);
+    return rows.map((row) => row.title).join(',') === 'Вечер,Утро,День';
+  })(),
+);
+check(
+  'resolveTaskColor(): неизвестная категория → #38bdf8',
+  bridge.resolveTaskColor({ category: 'нечто' }) === '#38bdf8'
+    && bridge.resolveTaskColor({ category: 'important' }) === '#fb7185',
+);
+
 /* ===== Тест 10: недельная полоска в нативном виджете ===== */
 
 console.log('\nТест 10 — плитки недели в layouts, провайдере и drawable-ресурсах');
@@ -1190,9 +1358,11 @@ check(
     && provider.includes('SHIFT_NONE = "·"'),
 );
 check(
-  'provider: фолбэк-неделя при старом JSON',
+  'provider: фолбэк-неделя при старом JSON начинается с сегодня',
   provider.includes('static List<ShiftDay> buildFallbackWeek()')
-    && provider.includes('if (raw == null || raw.length() == 0) return buildFallbackWeek();'),
+    && provider.includes('if (raw == null || raw.length() == 0) return buildFallbackWeek();')
+    && /buildFallbackWeek\(\)[\s\S]{0,900}day\.isToday = index == 0;/.test(provider)
+    && !provider.includes('mondayOffset'),
 );
 check(
   'provider: полоска рисуется в try/catch и не роняет виджет',
@@ -1215,6 +1385,54 @@ check(
   provider.includes('R.drawable.widget_shift_tile_work_today')
     && provider.includes('R.drawable.widget_shift_tile_today')
     && provider.includes('R.drawable.widget_shift_tile_night'),
+);
+
+/* --- Блок задач: три строки, точки категорий и «+N» --- */
+
+check(
+  'provider: три строки задач и точки категорий в массивах',
+  [1, 2, 3].every((number) => provider.includes(`R.id.widget_task_row_${number}`))
+    && [1, 2, 3].every((number) => provider.includes(`R.id.widget_task_dot_${number}`))
+    && !provider.includes('R.id.widget_task_row_4')
+    && provider.includes('TODAY_TASK_ROWS = 3'),
+);
+check(
+  'provider: неиспользуемые строки уходят в View.GONE (без сплющенных рамок)',
+  /views\.setViewVisibility\(TASK_ROWS\[index\], show \? View\.VISIBLE : View\.GONE\)/.test(provider)
+    && /boolean show = index < visible;/.test(provider),
+);
+check(
+  'provider: пилюля «+N» показывается только при скрытых задачах',
+  provider.includes('R.id.widget_task_more')
+    && /boolean showMore = more > 0 && visible >= TODAY_TASK_ROWS;/.test(provider)
+    && provider.includes('"+" + more'),
+);
+check(
+  'provider: цвет точки задачи из categoryColor (pickEventDotRes)',
+  /static int pickEventDotRes\(String categoryColor\)/.test(provider)
+    && provider.includes('R.drawable.widget_event_dot_personal')
+    && provider.includes('R.drawable.widget_event_dot_health')
+    && provider.includes('R.drawable.widget_event_dot_important'),
+);
+check(
+  'provider: todayTasks и moreEventsCount читаются из снимка',
+  provider.includes('json.optJSONArray("todayTasks")')
+    && provider.includes('"moreEventsCount"')
+    && provider.includes('json.optString("nextWorkShiftText", "")'),
+);
+check(
+  'provider: старый JSON без todayTasks — задачи собираются из tasks',
+  provider.includes('applyLegacyTodayTasks(snapshot)')
+    && /applyLegacyTodayTasks\(Snapshot snapshot\)[\s\S]{0,600}snapshot\.moreEventsCount = Math\.max\(0, total - rows\.size\(\)\);/.test(provider),
+);
+check(
+  'provider: пустой блок задач подсказывает следующую смену',
+  provider.includes('private static CharSequence emptyTasksText')
+    && /emptyTasksText\(Context context, Snapshot snapshot\)[\s\S]{0,200}snapshot\.nextWorkShiftText/.test(provider),
+);
+check(
+  'provider: карточка задач получает подложку по стилю виджета',
+  provider.includes('views.setInt(R.id.widget_tasks_container, "setBackgroundResource", pickTaskChipRes(snapshot.widgetStyle))'),
 );
 
 ['medium', 'large'].forEach((key) => {
@@ -1277,6 +1495,42 @@ check(
   'плитка «сегодня» — яркая светлая рамка 2dp',
   /android:width="2dp"/.test(tileToday) && tileToday.includes('#F2FFFFFF'),
   tileToday,
+);
+
+/* --- Точки категорий и пилюля «+N» --- */
+
+const EVENT_DOT_DRAWABLES = {
+  widget_event_dot_work: '#38BDF8',
+  widget_event_dot_personal: '#4ADE80',
+  widget_event_dot_important: '#FB7185',
+  widget_event_dot_birthday: '#C084FC',
+  widget_event_dot_health: '#FBBF24',
+  widget_event_dot: '#8FD8FF',
+};
+
+Object.entries(EVENT_DOT_DRAWABLES).forEach(([name, color]) => {
+  const status = readXml(join(resDir, 'drawable', `${name}.xml`));
+  check(
+    `drawable ${name}: круглая точка 6dp ${color}`,
+    status.ok
+      && status.text.includes('<shape')
+      && /android:shape="oval"/.test(status.text)
+      && status.text.includes(color)
+      && /android:width="6dp"/.test(status.text),
+    status.error,
+  );
+});
+
+const morePill = readXml(join(resDir, 'drawable', 'widget_more_pill.xml'));
+check(
+  'drawable widget_more_pill: стеклянная пилюля «+N»',
+  morePill.ok && morePill.text.includes('#33FFFFFF') && /android:radius="10dp"/.test(morePill.text),
+  morePill.error,
+);
+
+check(
+  'strings: aero_widget_tasks_empty на месте',
+  strings.includes('aero_widget_tasks_empty'),
 );
 
 /* ===== Итог ===== */

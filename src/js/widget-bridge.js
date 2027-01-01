@@ -14,11 +14,14 @@
  */
 
 import {
+  EVENT_CATEGORIES,
   SHIFT_TYPES,
   WIDGET_STYLES,
-  computeWeekShifts,
+  computeUpcomingShifts,
   formatISODate,
   getState,
+  getUpcomingWeekShifts,
+  isWorkingShift,
   subscribe,
 } from './state.js';
 import { describeWeather, getWeather } from './weather.js';
@@ -27,6 +30,15 @@ const WEATHER_CACHE_KEY = 'aero_weather_cache_v1';
 const SYNC_DEBOUNCE_MS = 250;
 const TASK_LIMIT = 12;
 const TASK_DAYS_AHEAD = 3;
+/** Сколько задач на сегодня влезает в виджет (строки 1–3) и сколько дней в полоске. */
+const TODAY_TASK_ROWS = 3;
+const WEEK_DAYS = 7;
+/** Насколько вперёд ищем ближайшую рабочую смену для подсказки. */
+const NEXT_SHIFT_SCAN_DAYS = 14;
+/** Цвет точки задачи, если категория неизвестна: голубой «Работа». */
+const DEFAULT_TASK_COLOR = '#38bdf8';
+/** Короткие дни недели для подсказки «След. смена: пн 4 (Р)». */
+const WEEKDAY_SHORT_LOWER = ['вс', 'пн', 'вт', 'ср', 'чт', 'пт', 'сб'];
 const WIDGET_ACTIONS = ['voice', 'calendar'];
 /**
  * Изменения сменного графика должны доезжать до рабочего стола без дебаунса:
@@ -140,6 +152,9 @@ export function buildWidgetSnapshot(state = getState(), weatherData = null, now 
       time: String(event.time ?? ''),
       title: String(event.title).trim(),
       category: event.type === 'reminder' ? 'reminder' : 'event',
+      // Цветная точка и признак выполнения для компактных строк виджета
+      categoryColor: resolveTaskColor(event),
+      done: Boolean(event.completed),
     }))
     .sort(compareTasks)
     .slice(0, TASK_LIMIT);
@@ -153,10 +168,25 @@ export function buildWidgetSnapshot(state = getState(), weatherData = null, now 
         time: alarm.time,
         title: alarm.label,
         category: 'alarm',
+        categoryColor: DEFAULT_TASK_COLOR,
+        done: false,
       });
       if (tasks.length > TASK_LIMIT) tasks.length = TASK_LIMIT;
     }
   }
+
+  // ===== Блок «Задачи на сегодня»: до трёх строк + счётчик скрытых =====
+  const todayRows = collectTodayTasks(events, todayIso, current);
+  const todayTasks = todayRows.slice(0, TODAY_TASK_ROWS).map((task) => ({
+    time: task.time,
+    title: task.title,
+    categoryColor: task.categoryColor,
+    done: task.done,
+  }));
+  const todayTotalCount = todayRows.length;
+  const moreEventsCount = Math.max(0, todayTotalCount - todayTasks.length);
+  // Ближайшая рабочая смена: подсказка, если в полоске из 7 дней смен нет
+  const nextWorkShiftText = nextWorkShiftLabel(state?.shifts, current);
 
   const weather = weatherData ?? readWeatherCache() ?? safeWeather();
   const data = weather?.current ?? null;
@@ -164,10 +194,10 @@ export function buildWidgetSnapshot(state = getState(), weatherData = null, now 
   const hasCode = Boolean(data) && Number.isFinite(code);
   const isDay = widgetIsDay(weather, current);
 
-  // Полоска недели ПН…ВС и подпись сегодняшней смены: нативный виджет рисует
-  // семь стеклянных плиток с датой и меткой Р/Д/Н/В.
-  const week = computeWeekShifts(state?.shifts, current);
-  const todayShift = week.find((day) => day.isToday)?.shiftId ?? null;
+  // Скользящие 7 дней «сегодня + 6»: прошедших дней в полоске нет, поэтому на
+  // рабочем столе всегда видны ближайшие смены. Первая плитка — сегодня.
+  const week = upcomingWeekFor(state, current);
+  const todayShift = week[0]?.shiftId ?? null;
 
   return {
     updatedAt: current.getTime(),
@@ -183,7 +213,7 @@ export function buildWidgetSnapshot(state = getState(), weatherData = null, now 
     widgetStyle: resolveWidgetStyle(state),
     // Сегодняшняя смена словами: «Рабочий» / «День» / «Ночь» / «Выходной» / ''
     todayShiftLabel: todayShift ? (SHIFT_TYPES[todayShift]?.label ?? '') : '',
-    // Семь плиток текущей недели: { weekday, day, shift, isWorking, isToday }
+    // Полоска «Сегодня + 6 дней»: { weekday, day, shift, isWorking, isToday }
     weekDays: week.map((day) => ({
       weekday: day.weekdayShort,
       day: String(day.dayNumber),
@@ -191,8 +221,93 @@ export function buildWidgetSnapshot(state = getState(), weatherData = null, now 
       isWorking: day.isWorking,
       isToday: day.isToday,
     })),
+    // Блок задач на сегодня: до трёх строк { time, title, categoryColor, done }
+    todayTasks,
+    todayTotalCount,
+    moreEventsCount,
+    // «След. смена: пн 4 (Р)» — подсказка, если ближайшая смена дальше 6 дней
+    nextWorkShiftText,
     tasks,
   };
+}
+
+/**
+ * Скользящая полоска для виджета: живое состояние берём через публичный
+ * getUpcomingWeekShifts(), подготовленный объект (тесты) — через ту же чистую
+ * логику computeUpcomingShifts(). Оба пути дают «сегодня + 6 дней».
+ */
+function upcomingWeekFor(state, current) {
+  if (!state || state === getState()) return getUpcomingWeekShifts(current, WEEK_DAYS);
+
+  return computeUpcomingShifts(state.shifts, current, WEEK_DAYS);
+}
+
+/** Цвет точки категории события для виджета (дефолт — голубой «Работа»). */
+export function resolveTaskColor(event) {
+  const category = EVENT_CATEGORIES[event?.category];
+  return category?.color ?? DEFAULT_TASK_COLOR;
+}
+
+/**
+ * Задачи на сегодня для виджета: сначала невыполненные и актуальные по времени,
+ * ниже — прошедшие и выполненные. Сортировка внутри групп по времени.
+ * @returns {Array<{ time: string, title: string, categoryColor: string, done: boolean, past: boolean }>}
+ */
+export function collectTodayTasks(events, todayIso, now = new Date()) {
+  const list = Array.isArray(events) ? events : [];
+  const nowMinutes = now.getHours() * 60 + now.getMinutes();
+
+  const rows = list
+    .filter((event) => event
+      && String(event.date ?? '') === todayIso
+      && String(event.title ?? '').trim())
+    .map((event) => {
+      const time = typeof event.time === 'string' ? event.time : '';
+      const minutes = time ? toMinutes(time) : Number.POSITIVE_INFINITY;
+      const done = Boolean(event.completed);
+      const past = !done && Number.isFinite(minutes) && minutes < nowMinutes;
+
+      return {
+        time,
+        title: String(event.title).trim(),
+        categoryColor: resolveTaskColor(event),
+        done,
+        past,
+        minutes,
+      };
+    });
+
+  rows.sort((left, right) => {
+    // 0 — актуальные, 1 — прошедшие невыполненные, 2 — уже выполненные
+    const leftRank = left.done ? 2 : (left.past ? 1 : 0);
+    const rightRank = right.done ? 2 : (right.past ? 1 : 0);
+    if (leftRank !== rightRank) return leftRank - rightRank;
+    if (left.minutes !== right.minutes) return left.minutes < right.minutes ? -1 : 1;
+    return left.title.localeCompare(right.title, 'ru');
+  });
+
+  return rows;
+}
+
+/**
+ * Ближайшая рабочая смена в 14 днях начиная с завтрашнего: «След. смена: пн 4 (Р)».
+ * Пустая строка — рабочих смен впереди нет.
+ */
+export function nextWorkShiftLabel(shifts, now = new Date()) {
+  const source = shifts && typeof shifts === 'object' ? shifts : {};
+
+  for (let offset = 1; offset <= NEXT_SHIFT_SCAN_DAYS; offset += 1) {
+    const date = addDays(now, offset);
+    const dateKey = formatISODate(date);
+    const shiftId = source[dateKey];
+    if (!isWorkingShift(shiftId)) continue;
+
+    const weekday = WEEKDAY_SHORT_LOWER[date.getDay()];
+    const shift = SHIFT_TYPES[shiftId];
+    return `След. смена: ${weekday} ${date.getDate()} (${shift.short})`;
+  }
+
+  return '';
 }
 
 /** Стиль виджета из состояния: неизвестное значение → «лёгкое стекло». */

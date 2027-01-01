@@ -1955,7 +1955,66 @@ check(
   })(),
 );
 
-console.log('\nТест 13.2 — разметка, CSS и модуль режима «График»');
+console.log('\nТест 13.2 — скользящие дни графика для виджета (Сегодня + 6)');
+
+const upcomingRef = new Date('2027-01-01T12:00:00');
+state.clearMonthShifts(2026, 11);
+state.clearMonthShifts(2027, 0);
+state.setShift('2027-01-04', 'work');
+
+const upcomingWeek = state.getUpcomingWeekShifts(upcomingRef, 7);
+check('getUpcomingWeekShifts: ровно 7 дней', upcomingWeek.length === 7, String(upcomingWeek.length));
+check(
+  'getUpcomingWeekShifts: первый день — сегодня 01.01 (ПТ, isToday)',
+  upcomingWeek[0].dateKey === '2027-01-01'
+    && upcomingWeek[0].weekdayShort === 'ПТ'
+    && upcomingWeek[0].dayNumber === 1
+    && upcomingWeek[0].isToday === true,
+  JSON.stringify(upcomingWeek[0]),
+);
+check(
+  'getUpcomingWeekShifts: 4-й день — 04.01 (ПН) с рабочей сменой',
+  upcomingWeek[3].dateKey === '2027-01-04'
+    && upcomingWeek[3].weekdayShort === 'ПН'
+    && upcomingWeek[3].shiftId === 'work'
+    && upcomingWeek[3].shiftShort === 'Р'
+    && upcomingWeek[3].isWorking === true,
+  JSON.stringify(upcomingWeek[3]),
+);
+check(
+  'getUpcomingWeekShifts: прошедших дат нет (все ≥ 01.01)',
+  upcomingWeek.every((day) => day.dateKey >= '2027-01-01')
+    && upcomingWeek[6].dateKey === '2027-01-07',
+  upcomingWeek.map((day) => day.dateKey).join(','),
+);
+check(
+  'getUpcomingWeekShifts: isToday только у первого элемента',
+  upcomingWeek.filter((day) => day.isToday).length === 1,
+);
+check(
+  'getUpcomingWeekShifts: дни недели идут подряд по календарю',
+  upcomingWeek.map((day) => day.weekdayShort).join(',') === 'ПТ,СБ,ВС,ПН,ВТ,СР,ЧТ',
+  upcomingWeek.map((day) => day.weekdayShort).join(','),
+);
+check(
+  'getUpcomingWeekShifts: daysCount = 3 обрезает полоску',
+  state.getUpcomingWeekShifts(upcomingRef, 3).length === 3,
+);
+check(
+  'getCurrentWeekShifts не сломан (ПН–ВС по-прежнему)',
+  state.getCurrentWeekShifts(upcomingRef).length === 7
+    && state.getCurrentWeekShifts(upcomingRef)[0].weekdayShort === 'ПН',
+);
+check(
+  'computeUpcomingShifts: пустой словарь — 7 дней без смен',
+  (() => {
+    const empty = state.computeUpcomingShifts({}, upcomingRef, 7);
+    return empty.length === 7 && empty.every((day) => day.shiftId === null && day.isWorking === false);
+  })(),
+);
+
+console.log('\nТест 13.3 — разметка, CSS и модуль режима «График»');
+
 
 const shiftsSource = readText('src/js/shifts.js');
 const calendarSource = readText('src/js/calendar.js');

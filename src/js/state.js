@@ -156,6 +156,48 @@ export function computeWeekShifts(shifts, refDate = new Date()) {
   return days;
 }
 
+/**
+ * Скользящие дни графика для виджета: ровно daysCount дней, начиная со
+ * refDate (индекс 0 — сегодня). Прошедшие дни в полоску не попадают, поэтому
+ * на рабочем столе всегда видны ближайшие смены.
+ */
+export function computeUpcomingShifts(shifts, refDate = new Date(), daysCount = 7) {
+  const source = shifts && typeof shifts === 'object' ? shifts : {};
+  const base = refDate instanceof Date && !Number.isNaN(refDate.getTime()) ? refDate : new Date();
+  const numericDays = Math.round(Number(daysCount));
+  const total = Number.isFinite(numericDays)
+    ? Math.max(1, Math.min(MAX_SHIFT_CYCLE_DAYS, numericDays))
+    : 7;
+
+  const days = [];
+  for (let index = 0; index < total; index += 1) {
+    const date = new Date(base.getFullYear(), base.getMonth(), base.getDate() + index);
+    const dateKey = formatISODate(date);
+    const shiftId = normalizeShiftId(source[dateKey]);
+
+    days.push({
+      dateKey,
+      // Реальный день недели именно этой даты, а не позиция в неделе
+      weekdayShort: WEEKDAY_SHORT_UPPER[(date.getDay() + 6) % 7],
+      dayNumber: date.getDate(),
+      isToday: index === 0,
+      shiftId,
+      shiftShort: shiftId ? SHIFT_TYPES[shiftId].short : '',
+      isWorking: isWorkingShift(shiftId),
+    });
+  }
+
+  return days;
+}
+
+/**
+ * Полоска «Сегодня + 6 дней» по сохранённому графику — данные для виджета.
+ * Первый элемент всегда сегодняшний день с isToday: true.
+ */
+export function getUpcomingWeekShifts(refDate = new Date(), daysCount = 7) {
+  return computeUpcomingShifts(state.shifts, refDate, daysCount);
+}
+
 /* ===== Настройки ИИ-ассистента (Этап 3) ===== */
 // OpenAI-совместимый шлюз и модель по умолчанию: после установки APK они уже
 // стоят в настройках, но пользователь может заменить их на любые свои —

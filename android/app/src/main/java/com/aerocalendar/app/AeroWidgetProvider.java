@@ -29,8 +29,9 @@ import java.util.Locale;
 
 /**
  * AeroWidgetProvider — адаптивный Aero Glass виджет, который заменяет верхние
- * системные часы: крупный TextClock, цветная трёхкадровая анимация погоды
- * (ViewFlipper), динамический оттенок стекла под погоду и плашки задач.
+ * системные часы: компактные часы, цветная трёхкадровая анимация погоды
+ * (ViewFlipper), динамический оттенок стекла под погоду, скользящая полоска
+ * «Сегодня + 6 дней» со сменами Р/Д/Н/В и до трёх задач на сегодня.
  *
  * Три макета подбираются по OPTION_APPWIDGET_MIN_HEIGHT:
  *   &lt; 110dp   → widget_aero_compact (4×1)
@@ -38,7 +39,7 @@ import java.util.Locale;
  *   &gt;= 216dp → widget_aero_large   (4×3+)
  *
  * В RemoteViews используются только @RemoteView-классы: LinearLayout,
- * FrameLayout, TextView, ImageView, TextClock и ViewFlipper. Кадры погоды
+ * FrameLayout, TextView, ImageView, TextClock, ViewFlipper и View. Кадры погоды
  * переключаются штатным автопереключением (autoStart + flipInterval) — без
  * android:inAnimation / android:outAnimation, чтобы гарантированно избежать
  * InflateException на лаунчерах Honor MagicOS и Android.
@@ -126,35 +127,31 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         R.id.widget_weather_f1, R.id.widget_weather_f2, R.id.widget_weather_f3,
     };
 
-    private static final int[] MEDIUM_ROWS = {
+    /* ===== Блок «Задачи на сегодня»: максимум три компактные строки ===== */
+
+    /** Три строки событий (event_row_1..3) — и в 4×2, и в 4×3. */
+    private static final int[] TASK_ROWS = {
         R.id.widget_task_row_1, R.id.widget_task_row_2, R.id.widget_task_row_3,
     };
-    private static final int[] MEDIUM_TIMES = {
+    private static final int[] TASK_DOTS = {
+        R.id.widget_task_dot_1, R.id.widget_task_dot_2, R.id.widget_task_dot_3,
+    };
+    private static final int[] TASK_TIMES = {
         R.id.widget_task_time_1, R.id.widget_task_time_2, R.id.widget_task_time_3,
     };
-    private static final int[] MEDIUM_DAYS = {
-        R.id.widget_task_day_1, R.id.widget_task_day_2, R.id.widget_task_day_3,
-    };
-    private static final int[] MEDIUM_TITLES = {
+    private static final int[] TASK_TITLES = {
         R.id.widget_task_title_1, R.id.widget_task_title_2, R.id.widget_task_title_3,
     };
 
-    private static final int[] LARGE_ROWS = {
-        R.id.widget_task_row_1, R.id.widget_task_row_2, R.id.widget_task_row_3,
-        R.id.widget_task_row_4, R.id.widget_task_row_5, R.id.widget_task_row_6,
-    };
-    private static final int[] LARGE_TIMES = {
-        R.id.widget_task_time_1, R.id.widget_task_time_2, R.id.widget_task_time_3,
-        R.id.widget_task_time_4, R.id.widget_task_time_5, R.id.widget_task_time_6,
-    };
-    private static final int[] LARGE_DAYS = {
-        R.id.widget_task_day_1, R.id.widget_task_day_2, R.id.widget_task_day_3,
-        R.id.widget_task_day_4, R.id.widget_task_day_5, R.id.widget_task_day_6,
-    };
-    private static final int[] LARGE_TITLES = {
-        R.id.widget_task_title_1, R.id.widget_task_title_2, R.id.widget_task_title_3,
-        R.id.widget_task_title_4, R.id.widget_task_title_5, R.id.widget_task_title_6,
-    };
+    /** Сколько строк задач на сегодня помещается в виджет без обрезки. */
+    private static final int TODAY_TASK_ROWS = 3;
+
+    /** Цвета категорий из state.js (EVENT_CATEGORIES) для точек строк задач. */
+    private static final String CATEGORY_COLOR_WORK = "#38bdf8";
+    private static final String CATEGORY_COLOR_PERSONAL = "#4ade80";
+    private static final String CATEGORY_COLOR_IMPORTANT = "#fb7185";
+    private static final String CATEGORY_COLOR_BIRTHDAY = "#c084fc";
+    private static final String CATEGORY_COLOR_HEALTH = "#fbbf24";
 
     /* ===== Недельная полоска смен: 7 плиток ПН–ВС ===== */
 
@@ -313,7 +310,9 @@ public class AeroWidgetProvider extends AppWidgetProvider {
 
         views.setTextViewText(R.id.widget_info_line, infoText(now, snapshot, mode));
         bindWeekStrip(views, snapshot);
-        bindTasks(views, context, tasks, mode, snapshot.widgetStyle);
+        // Одна стеклянная карточка под задачи: подложка выбирается по стилю виджета
+        views.setInt(R.id.widget_tasks_container, "setBackgroundResource", pickTaskChipRes(snapshot.widgetStyle));
+        bindTodayTasks(views, context, snapshot);
         return views;
     }
 
@@ -346,49 +345,56 @@ public class AeroWidgetProvider extends AppWidgetProvider {
                     pickShiftTileRes(day == null ? "" : day.mark, day != null && day.isToday)
                 );
             }
+
+            // Если рабочих смен в ближайших 7 днях нет — подсказываем следующую
+            if (!TextUtils.isEmpty(snapshot.nextWorkShiftText)) {
+                views.setContentDescription(R.id.widget_shift_strip, snapshot.nextWorkShiftText);
+            }
         } catch (Exception error) {
             Log.w(TAG, "Не удалось нарисовать полоску смен", error);
         }
     }
 
-    private static void bindTasks(RemoteViews views, Context context, List<Task> tasks, int mode, String widgetStyle) {
-        int chipRes = pickTaskChipRes(widgetStyle);
+    /**
+     * Блок «Задачи на сегодня»: до трёх компактных строк внутри одной стеклянной
+     * карточки. В строке — цветная точка категории, время и название события.
+     * Неиспользуемые строки жёстко уходят в View.GONE, чтобы на рабочем столе
+     * никогда не рисовались сплющенные пустые рамки. Если задач больше трёх,
+     * на третьей строке появляется пилюля «+N»; если задач нет — одна спокойная
+     * строка «На сегодня задач нет» либо подсказка о следующей смене.
+     */
+    private static void bindTodayTasks(RemoteViews views, Context context, Snapshot snapshot) {
+        List<Task> tasks = snapshot.todayTasks;
+        int visible = Math.min(TODAY_TASK_ROWS, tasks.size());
 
-        if (mode == MODE_LARGE) {
-            bindRows(views, context, tasks, LARGE_ROWS, LARGE_TIMES, LARGE_DAYS, LARGE_TITLES, LARGE_TASKS, chipRes);
-        } else {
-            bindRows(views, context, tasks, MEDIUM_ROWS, MEDIUM_TIMES, MEDIUM_DAYS, MEDIUM_TITLES, MEDIUM_TASKS, chipRes);
-        }
+        for (int index = 0; index < TASK_ROWS.length; index += 1) {
+            boolean show = index < visible;
+            views.setViewVisibility(TASK_ROWS[index], show ? View.VISIBLE : View.GONE);
 
-        boolean empty = tasks.isEmpty();
-        views.setViewVisibility(R.id.widget_tasks_empty, empty ? View.VISIBLE : View.GONE);
-        views.setTextViewText(R.id.widget_tasks_empty, context.getString(R.string.aero_widget_tasks_empty));
-    }
-
-    /** Заполняет фиксированные слоты строк и прячет всё, что не поместилось. */
-    private static void bindRows(RemoteViews views, Context context, List<Task> tasks, int[] rows,
-                                 int[] times, int[] days, int[] titles, int limit, int chipRes) {
-        for (int index = 0; index < rows.length; index += 1) {
-            // Подложка строки под выбранный стиль: лёгкая, плотная или парящая
-            views.setInt(rows[index], "setBackgroundResource", chipRes);
-
-            boolean visible = index < limit && index < tasks.size();
-
-            if (!visible) {
-                views.setViewVisibility(rows[index], View.GONE);
-                continue;
-            }
+            if (!show) continue;
 
             Task task = tasks.get(index);
-            views.setViewVisibility(rows[index], View.VISIBLE);
-            views.setTextViewText(times[index], task.timeText(context));
-            views.setTextViewText(titles[index], task.title);
-            views.setTextColor(titles[index], task.past ? COLOR_PAST : COLOR_TITLE);
-
-            boolean tomorrow = task.tomorrow;
-            views.setTextViewText(days[index], context.getString(R.string.aero_widget_tomorrow));
-            views.setViewVisibility(days[index], tomorrow ? View.VISIBLE : View.GONE);
+            views.setInt(TASK_DOTS[index], "setBackgroundResource", pickEventDotRes(task.categoryColor));
+            views.setTextViewText(TASK_TIMES[index], task.timeText(context));
+            views.setTextViewText(TASK_TITLES[index], task.title);
+            views.setTextColor(TASK_TITLES[index], task.done || task.past ? COLOR_PAST : COLOR_TITLE);
         }
+
+        // Пилюля «+N» живёт на третьей строке: там же, где заканчивается список
+        int more = Math.max(0, snapshot.moreEventsCount);
+        boolean showMore = more > 0 && visible >= TODAY_TASK_ROWS;
+        views.setTextViewText(R.id.widget_task_more, "+" + more);
+        views.setViewVisibility(R.id.widget_task_more, showMore ? View.VISIBLE : View.GONE);
+
+        boolean empty = visible == 0;
+        views.setViewVisibility(R.id.widget_tasks_empty, empty ? View.VISIBLE : View.GONE);
+        views.setTextViewText(R.id.widget_tasks_empty, emptyTasksText(context, snapshot));
+    }
+
+    /** Текст пустого блока задач: подсказка о смене важнее сухого «задач нет». */
+    private static CharSequence emptyTasksText(Context context, Snapshot snapshot) {
+        if (!TextUtils.isEmpty(snapshot.nextWorkShiftText)) return snapshot.nextWorkShiftText;
+        return context.getString(R.string.aero_widget_tasks_empty);
     }
 
     /**
@@ -472,24 +478,33 @@ public class AeroWidgetProvider extends AppWidgetProvider {
             snapshot.widgetStyle = normalizeWidgetStyle(widgetStyle);
             // Подпись сегодняшней смены для компактного макета: «Рабочий», «Ночь»…
             snapshot.todayShiftLabel = json.optString("todayShiftLabel", "").trim();
-            // Полоска недели: 7 плиток ПН–ВС (старый JSON без поля — фолбэк)
+            // Полоска «Сегодня + 6 дней»: 7 плиток (старый JSON без поля — фолбэк)
             snapshot.weekDays = readWeekDays(json.optJSONArray("weekDays"));
 
             JSONArray tasks = json.optJSONArray("tasks");
-            if (tasks == null) return snapshot;
+            if (tasks != null) {
+                for (int index = 0; index < tasks.length(); index += 1) {
+                    JSONObject item = tasks.optJSONObject(index);
+                    if (item == null) continue;
 
-            for (int index = 0; index < tasks.length(); index += 1) {
-                JSONObject item = tasks.optJSONObject(index);
-                if (item == null) continue;
+                    Task task = readTask(item);
+                    if (task.date.isEmpty() || task.title.isEmpty()) continue;
+                    snapshot.tasks.add(task);
+                }
+            }
 
-                Task task = new Task();
-                task.date = item.optString("date", "").trim();
-                task.time = item.optString("time", "").trim();
-                task.title = item.optString("title", "").trim();
-                task.category = item.optString("category", "").trim();
-
-                if (task.date.isEmpty() || task.title.isEmpty()) continue;
-                snapshot.tasks.add(task);
+            // Блок «Задачи на сегодня»: до трёх строк и счётчик «+N»
+            snapshot.nextWorkShiftText = json.optString("nextWorkShiftText", "").trim();
+            if (json.has("todayTasks")) {
+                snapshot.todayTasks = readTodayTasks(json.optJSONArray("todayTasks"));
+                snapshot.todayTotalCount = json.optInt("todayTotalCount", snapshot.todayTasks.size());
+                snapshot.moreEventsCount = json.optInt(
+                    "moreEventsCount",
+                    Math.max(0, snapshot.todayTotalCount - snapshot.todayTasks.size())
+                );
+            } else {
+                // Старый JSON без todayTasks: собираем сегодняшние задачи сами
+                applyLegacyTodayTasks(snapshot);
             }
         } catch (JSONException error) {
             Log.w(TAG, "Некорректный снимок виджета", error);
@@ -498,10 +513,62 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         return snapshot;
     }
 
+    /** Одна задача из снимка: время, название, цвет категории и признак «готово». */
+    private static Task readTask(JSONObject item) {
+        Task task = new Task();
+        task.date = item.optString("date", "").trim();
+        task.time = item.optString("time", "").trim();
+        task.title = item.optString("title", "").trim();
+        task.category = item.optString("category", "").trim();
+        task.categoryColor = item.optString("categoryColor", "").trim();
+        task.done = item.optBoolean("done", false);
+        task.past = isPastMoreThan(task.time, PAST_GRACE_MINUTES);
+        return task;
+    }
+
+    /** Готовый список задач на сегодня: не больше трёх строк. */
+    private static List<Task> readTodayTasks(JSONArray raw) {
+        List<Task> rows = new ArrayList<>();
+        if (raw == null) return rows;
+
+        for (int index = 0; index < raw.length() && rows.size() < TODAY_TASK_ROWS; index += 1) {
+            JSONObject item = raw.optJSONObject(index);
+            if (item == null) continue;
+
+            Task task = readTask(item);
+            if (task.title.isEmpty()) continue;
+            // В блоке «на сегодня» дата не передаётся — это всегда текущий день
+            if (task.date.isEmpty()) task.date = todayIso();
+            rows.add(task);
+        }
+
+        return rows;
+    }
+
     /**
-     * Полоска недели из снимка: массив weekDays (ровно 7 объектов).
-     * Если JSON старый и поля нет — безопасно собираем пустую текущую неделю
-     * на стороне Android, чтобы виджет не падал и не обрезал плитки.
+     * Совместимость со старым JSON: если поля todayTasks нет, берём сегодняшние
+     * задачи из общего списка и считаем, сколько ещё не влезло в три строки.
+     */
+    private static void applyLegacyTodayTasks(Snapshot snapshot) {
+        String today = todayIso();
+        List<Task> rows = new ArrayList<>();
+        int total = 0;
+
+        for (Task task : snapshot.tasks) {
+            if (!today.equals(task.date)) continue;
+            total += 1;
+            if (rows.size() < TODAY_TASK_ROWS) rows.add(task);
+        }
+
+        snapshot.todayTasks = rows;
+        snapshot.todayTotalCount = total;
+        snapshot.moreEventsCount = Math.max(0, total - rows.size());
+    }
+
+    /**
+     * Полоска недели из снимка: массив weekDays (ровно 7 объектов, скользящие
+     * дни «сегодня + 6»). Если JSON старый и поля нет — безопасно собираем
+     * пустую неделю начиная с сегодня, чтобы виджет не падал.
      */
     private static List<ShiftDay> readWeekDays(JSONArray raw) {
         List<ShiftDay> days = new ArrayList<>();
@@ -519,15 +586,17 @@ public class AeroWidgetProvider extends AppWidgetProvider {
                 day.isToday = item.optBoolean("isToday", false);
             }
 
-            if (TextUtils.isEmpty(day.weekday)) day.weekday = WEEKDAY_TITLES[index];
+            if (TextUtils.isEmpty(day.weekday)) day.weekday = weekdayTitle(index);
             if (TextUtils.isEmpty(day.mark)) day.mark = SHIFT_NONE;
             days.add(day);
         }
 
         // Снимок короче семи плиток — дополняем нейтральными днями
+        List<ShiftDay> fallback = buildFallbackWeek();
         while (days.size() < 7) {
             ShiftDay filler = new ShiftDay();
-            filler.weekday = WEEKDAY_TITLES[days.size()];
+            filler.weekday = fallback.get(days.size()).weekday;
+            filler.day = fallback.get(days.size()).day;
             filler.mark = SHIFT_NONE;
             days.add(filler);
         }
@@ -536,27 +605,38 @@ public class AeroWidgetProvider extends AppWidgetProvider {
     }
 
     /**
-     * Пустая текущая неделя ПН–ВС по системным часам: дата и «сегодня» верные,
-     * смен нет. Используется, если SharedPreferences ещё хранит старый JSON.
+     * Пустая полоска «сегодня + 6 дней» по системным часам: даты и «сегодня»
+     * верные, смен нет. Используется, если в SharedPreferences старый JSON.
      */
     static List<ShiftDay> buildFallbackWeek() {
         List<ShiftDay> days = new ArrayList<>();
         Calendar calendar = Calendar.getInstance();
-        int mondayOffset = (calendar.get(Calendar.DAY_OF_WEEK) + 5) % 7;
-        calendar.add(Calendar.DAY_OF_YEAR, -mondayOffset);
 
         for (int index = 0; index < 7; index += 1) {
             ShiftDay day = new ShiftDay();
-            day.weekday = WEEKDAY_TITLES[index];
+            day.weekday = weekdayTitle(calendar);
             day.day = String.valueOf(calendar.get(Calendar.DAY_OF_MONTH));
             day.mark = SHIFT_NONE;
             day.isWorking = false;
-            day.isToday = index == mondayOffset;
+            day.isToday = index == 0;
             days.add(day);
             calendar.add(Calendar.DAY_OF_YEAR, 1);
         }
 
         return days;
+    }
+
+    /** «ПН»…«ВС» для даты календаря (понедельник — первый день недели). */
+    static String weekdayTitle(Calendar calendar) {
+        int index = (calendar.get(Calendar.DAY_OF_WEEK) + 5) % 7;
+        return WEEKDAY_TITLES[index];
+    }
+
+    /** «ПН»…«ВС» для сегодня + offset дней. */
+    private static String weekdayTitle(int plusDays) {
+        Calendar calendar = Calendar.getInstance();
+        calendar.add(Calendar.DAY_OF_YEAR, plusDays);
+        return weekdayTitle(calendar);
     }
 
     /** Метка смены из снимка: «Р»/«Д»/«Н»/«В» либо полный id, иначе «·». */
@@ -644,6 +724,30 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         if (STYLE_SOLID.equals(widgetStyle)) return R.drawable.widget_task_chip_solid;
 
         return R.drawable.widget_task_chip;
+    }
+
+    /**
+     * Точка категории события: цвет приходит из EVENT_CATEGORIES (state.js),
+     * поэтому подбираем соответствующий drawable, а неизвестный цвет сводим
+     * к нейтральной точке. Так RemoteViews не требует setColorFilter.
+     */
+    static int pickEventDotRes(String categoryColor) {
+        String color = categoryColor == null ? "" : categoryColor.trim().toLowerCase(Locale.US);
+
+        switch (color) {
+            case CATEGORY_COLOR_PERSONAL:
+                return R.drawable.widget_event_dot_personal;
+            case CATEGORY_COLOR_IMPORTANT:
+                return R.drawable.widget_event_dot_important;
+            case CATEGORY_COLOR_BIRTHDAY:
+                return R.drawable.widget_event_dot_birthday;
+            case CATEGORY_COLOR_HEALTH:
+                return R.drawable.widget_event_dot_health;
+            case CATEGORY_COLOR_WORK:
+                return R.drawable.widget_event_dot_work;
+            default:
+                return R.drawable.widget_event_dot;
+        }
     }
 
     /** Любое неизвестное значение widgetStyle из JS сводим к «лёгкому стеклу». */
@@ -821,8 +925,16 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         String widgetStyle = STYLE_GLASS;
         /** «Рабочий» / «День» / «Ночь» / «Выходной» / '' для компактного макета. */
         String todayShiftLabel = "";
+        /** «След. смена: пн 4 (Р)» — подсказка, если смен в полоске нет. */
+        String nextWorkShiftText = "";
+        /** Общий список задач на 3 дня — для компактной строки 4×1. */
         final List<Task> tasks = new ArrayList<>();
-        /** Семь плиток недели ПН–ВС; без данных — пустая текущая неделя. */
+        /** До трёх задач именно на сегодня для блока строк 1–3. */
+        List<Task> todayTasks = new ArrayList<>();
+        /** Сколько всего задач на сегодня и сколько не влезло в три строки. */
+        int todayTotalCount = 0;
+        int moreEventsCount = 0;
+        /** Семь плиток «сегодня + 6 дней»; без данных — пустая неделя от сегодня. */
         List<ShiftDay> weekDays = buildFallbackWeek();
     }
 
@@ -842,6 +954,9 @@ public class AeroWidgetProvider extends AppWidgetProvider {
         String time = "";
         String title = "";
         String category = "";
+        /** Цвет точки категории из EVENT_CATEGORIES (state.js). */
+        String categoryColor = "";
+        boolean done = false;
         boolean tomorrow = false;
         boolean past = false;
 
